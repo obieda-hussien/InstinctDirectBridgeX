@@ -252,6 +252,11 @@
                                     <Button Content="Get the ngrok agent" Command="{Binding DownloadTunnelAgentCommand}"
                                             Visibility="{Binding TunnelAgentMissing, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
+                                <CheckBox Content="Reconnect automatically after a restart"
+                                          IsChecked="{Binding TunnelAutoConnect, Mode=TwoWay}"
+                                          Foreground="{StaticResource TextPrimary}" Margin="0,12,0,0" />
+                                <TextBlock Text="{Binding TunnelAutoConnectText}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
                                 <TextBlock Text="{Binding TunnelDetail}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0"

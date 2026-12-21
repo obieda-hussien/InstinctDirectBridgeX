@@ -151,6 +151,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool TunnelAgentMissing => !TunnelClientFound;
 
+    /// <summary>Whether the tunnel comes back by itself after a restart. Readable without clicking, and
+    /// one click to change. Setting it writes the flag the host reads at boot.</summary>
+    private bool _tunnelAutoConnect;
+    public bool TunnelAutoConnect
+    {
+        get => _tunnelAutoConnect;
+        set
+        {
+            if (!Set(ref _tunnelAutoConnect, value)) return;
+            Raise(nameof(TunnelAutoConnectText));
+            _ = SetAutoConnectAsync(value);
+        }
+    }
+
+    public string TunnelAutoConnectText => TunnelAutoConnect
+        ? "Reconnect automatically after a restart: ON. The tunnel comes back when the bridge starts, without anyone pressing Connect."
+        : "Reconnect automatically after a restart: OFF. After a restart the machine stays local until someone presses Connect.";
+
+    private async Task SetAutoConnectAsync(bool enabled)
+    {
+        var result = await _api.SetAutoConnectAsync(enabled);
+        if (result is null)
+        {
+            ErrorText = "Could not change the reconnect setting: " + (_api.LastError ?? "no answer from the bridge");
+            return;
+        }
+        // The bridge is the source of truth: if it disagrees with what was clicked, show its answer.
+        if (result.AutoConnect != enabled)
+        {
+            _tunnelAutoConnect = result.AutoConnect;
+            Raise(nameof(TunnelAutoConnect));
+            Raise(nameof(TunnelAutoConnectText));
+        }
+    }
+
     private string _tunnelAgentPath = "";
     public string TunnelAgentPath
     {
@@ -314,6 +349,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelRunning = tunnel.Running;
         TunnelClientFound = tunnel.ClientFound;
         TunnelAgentPath = tunnel.AgentPath ?? "";
+        _tunnelAutoConnect = tunnel.AutoConnect;
+        Raise(nameof(TunnelAutoConnect));
+        Raise(nameof(TunnelAutoConnectText));
         TunnelOrigin = !string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? tunnel.PublicUrl!.TrimEnd('/')
             : !string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname) ? "https://" + tunnel.ConfiguredHostname.TrimEnd('/')
             : !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress) ? tunnel.LastKnownAddress!.TrimEnd('/')

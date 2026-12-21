@@ -18,10 +18,13 @@ public sealed record TunnelStatusDto(
     string? AgentVersion = null,
     bool CrashGuardActive = true,
     bool AddressAnswering = true,
-    string? AgentPath = null);
+    string? AgentPath = null,
+    bool AutoConnect = false);
 
 public sealed record TunnelTokenResultDto(bool Configured, string? Provider);
 public sealed record AgentDownloadResultDto(bool Ok, string? Path, string? Error);
 
 public sealed record TunnelStartResultDto(bool Ok, string? PublicUrl, string? Error);
 public sealed record TunnelStopResultDto(bool Ok, string? Error, bool Running, string? PublicUrl, string? Note);
+
+public sealed record AutoConnectDto(bool AutoConnect);

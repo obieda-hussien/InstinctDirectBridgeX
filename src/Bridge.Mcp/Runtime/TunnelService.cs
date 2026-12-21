@@ -98,7 +98,10 @@ public sealed class TunnelService : IAsyncDisposable
     public bool IsConfigured => _provider.IsConfigured;
     public string ConfigurationHint => _provider.ConfigurationHint;
 
-    public async Task<(bool Ok, string? Url, string? Error)> StartAsync(CancellationToken ct)
+    /// <param name="automatic">True when the host started this itself at boot rather than a person
+    /// pressing Connect. It changes only what the journal records, because "who opened this machine"
+    /// has a different answer in each case.</param>
+    public async Task<(bool Ok, string? Url, string? Error)> StartAsync(CancellationToken ct, bool automatic = false)
     {
         await _gate.WaitAsync(ct);
         try
@@ -107,12 +110,18 @@ public sealed class TunnelService : IAsyncDisposable
                 return (true, _state.PublicUrl, null);
 
             if (!_provider.IsConfigured)
+            {
+                if (automatic) _audit.Record("host", "tunnel", "auto-start-failed", detail: "no token configured: " + _provider.ConfigurationHint);
                 return Fail(_provider.ConfigurationHint);
+            }
 
             var client = _provider.ResolveClient();
             if (client is null)
+            {
+                if (automatic) _audit.Record("host", "tunnel", "auto-start-failed", detail: "the " + _provider.Name + " client was not found");
                 return Fail("the " + _provider.Name + " client was not found. Install it, or set Tunnel:ClientPath " +
                             "to the executable in bridge.config.json.");
+            }
 
             // The tunnel points at a separate loopback port, not at the main one. That port refuses the
             // admin API outright, so a public visitor cannot reach the dashboard token surface at all.
@@ -183,8 +192,13 @@ public sealed class TunnelService : IAsyncDisposable
             _state.MarkStarted(publicUrl);
             RememberAddress(publicUrl);
             StartHealthWatch(publicUrl);
-            _audit.Record("dashboard", "tunnel", "started", target: publicUrl,
-                detail: _provider.Name + ": the machine is reachable from the internet");
+            // Distinct events on purpose: "a person pressed Connect" and "the host brought it back by
+            // itself because the owner had asked for that" are different answers to "who opened this
+            // machine", and the journal has to be able to tell them apart.
+            _audit.Record(automatic ? "host" : "dashboard", "tunnel", automatic ? "auto-start" : "started",
+                target: publicUrl,
+                detail: _provider.Name + ": the machine is reachable from the internet"
+                          + (automatic ? " (started automatically at host start)" : ""));
             return (true, publicUrl, null);
         }
         finally { _gate.Release(); }

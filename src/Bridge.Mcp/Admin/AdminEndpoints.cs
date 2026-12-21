@@ -170,6 +170,7 @@ public static class AdminEndpoints
                 OriginPort = options.Tunnel.OriginPort,
                 ClientFound = tunnel.ClientAvailable,
                 AgentPath = tunnel.ClientPath,
+                AutoConnect = TunnelAutoConnect.Read(options.DataDirectory),
                 Provider = tunnel.ProviderName,
                 ConfiguredHostname = string.IsNullOrWhiteSpace(options.Tunnel.PublicHostname) ? null : options.Tunnel.PublicHostname,
                 LastKnownAddress = tunnel.LastKnownAddress,
@@ -223,7 +224,22 @@ public static class AdminEndpoints
         {
             var tunnel = app.Services.GetRequiredService<TunnelService>();
             var (ok, url, error) = await tunnel.StartAsync(CancellationToken.None);
-            return Results.Json(new { Ok = ok, PublicUrl = url, Error = error }, statusCode: ok ? 200 : 502);
+            // Connecting by hand is the owner saying "this machine may be reachable". From here on the
+            // bridge brings the tunnel back by itself after a restart, until they switch that off.
+            if (ok) TunnelAutoConnect.Write(options.DataDirectory, true);
+            return Results.Json(new { Ok = ok, PublicUrl = url, Error = error, AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) },
+                statusCode: ok ? 200 : 502);
+        });
+
+        group.MapPost("/tunnel/auto-connect", (AutoConnectRequest? request) =>
+        {
+            var enabled = request?.Enabled ?? false;
+            TunnelAutoConnect.Write(options.DataDirectory, enabled);
+            audit.Record("dashboard", "tunnel", enabled ? "auto-connect-on" : "auto-connect-off",
+                detail: enabled
+                    ? "the tunnel will come back by itself after a restart"
+                    : "the tunnel will stay down after a restart until it is connected by hand");
+            return Results.Json(new { autoConnect = TunnelAutoConnect.Read(options.DataDirectory) });
         });
 
         group.MapPost("/tunnel/stop", async () =>
@@ -254,6 +270,8 @@ public static class AdminEndpoints
     public sealed record ProfileChange(string? Name);
 
     public sealed record TunnelTokenRequest(string? Token);
+
+public sealed record AutoConnectRequest(bool Enabled);
 
     private static (int Running, int Pending) CountTasks(BridgeDatabase db)
     {

@@ -65,9 +65,10 @@ def ngrok_processes():
     return [line for line in out.splitlines() if "ngrok" in line.lower() and "tunnel_restart_e2e" not in line]
 
 
-def start_host():
+def start_host(config_enabled=True):
     env = dict(os.environ)
-    env["BRIDGE_Tunnel__Enabled"] = "true"
+    if config_enabled:
+        env["BRIDGE_Tunnel__Enabled"] = "true"
     log = open(os.path.join(DATA, "host-restart.log"), "ab")
     process = subprocess.Popen(["dotnet", DLL, "--data=" + DATA, "--port=%d" % PORT],
                                stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -87,6 +88,29 @@ def stop_host(process):
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=10)
+
+
+def audit_rows(limit=8):
+    """The journal, read straight from the database the host wrote it to."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(os.path.join(DATA, "bridge.db"))
+        rows = conn.execute("SELECT rowid, actor, action, decision, detail FROM audit_event ORDER BY rowid DESC LIMIT ?",
+                            (limit,)).fetchall()
+        conn.close()
+        return rows
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def audit_since(mark):
+    """Journal rows written after `mark` (a rowid), newest first."""
+    return [row for row in audit_rows(500) if row[0] > mark]
+
+
+def newest_rowid():
+    rows = audit_rows(1)
+    return rows[0][0] if rows else 0
 
 
 def tunnel_state():
@@ -139,6 +163,37 @@ def main():
         record("a refused start leaves no process behind", not ngrok_processes(), ngrok_processes()[:2])
     else:
         record("the agent is present on this machine, so the refusal path was not exercised", True, "skipped by design")
+
+    # ---- the reconnect flag: off by default, on after the owner asks for it ----
+    status, state = tunnel_state()
+    record("reconnect-after-restart starts off", state.get("autoConnect") is False, state.get("autoConnect"))
+
+    status, body = admin("/admin/tunnel/auto-connect", "POST", {"enabled": True})
+    record("the flag can be switched on", status == 200 and "true" in body, str(status) + " " + body[:120])
+
+    stop_host(host)
+    # Started WITHOUT the config switch this time: only the flag can bring the tunnel back.
+    host = start_host(config_enabled=False)
+    status, state = tunnel_state()
+    record("with the flag on the host tries to reconnect by itself",
+           state.get("autoConnect") is True, state.get("autoConnect"))
+    record("the reconnect attempt is journalled as automatic, not as a manual connect",
+           any(row[3] in ("auto-start", "auto-start-failed") for row in audit_rows()),
+           [row[1:4] for row in audit_rows(4)])
+    record("a failed reconnect leaves the tunnel off rather than half-up",
+           state.get("running") is False, state.get("running"))
+    record("a failed reconnect leaves no process behind", not ngrok_processes(), ngrok_processes()[:2])
+
+    status, body = admin("/admin/tunnel/auto-connect", "POST", {"enabled": False})
+    record("the flag can be switched off again", status == 200 and "false" in body, str(status) + " " + body[:120])
+    stop_host(host)
+    mark = newest_rowid()
+    host = start_host(config_enabled=False)
+    status, state = tunnel_state()
+    record("with the flag off a restart does not start the tunnel", state.get("running") is False, state.get("running"))
+    record("with the flag off nothing is journalled as an automatic start",
+           not any(row[3] in ("auto-start", "auto-start-failed") for row in audit_since(mark)),
+           [row[1:4] for row in audit_since(mark)])
 
     # ---- clearing the token and shutting down ----
     status, _body = admin("/admin/tunnel/token/clear", "POST", {})
