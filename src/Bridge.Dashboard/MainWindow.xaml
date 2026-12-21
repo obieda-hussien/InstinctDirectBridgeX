@@ -256,7 +256,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Style="{StaticResource MutedText}" Text="{Binding ErrorText}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Style="{StaticResource MutedText}" Text="v1.0.0  -  local admin API only" />
+                <TextBlock Grid.Column="1" Style="{StaticResource MutedText}" Text="{Binding VersionLabel}" />
             </Grid>
         </Border>
     </Grid>

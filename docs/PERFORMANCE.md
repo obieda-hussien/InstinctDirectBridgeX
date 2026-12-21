@@ -1,7 +1,26 @@
 # Measured performance
 
+Two sets of numbers, from two different machines. Neither is his laptop.
+
+## On Windows, both processes running (the real resting state)
+
+Measured 2026-12-21 on a GitHub Actions `windows-latest` runner: 2 vCPU, the shipping host started
+with its default configuration, the dashboard launched next to it, then both sampled over 10 seconds
+with nothing else happening. From the `windows e2e` run for commit 5ed1b42.
+
+| Process | Resident memory | CPU, percent of one core | CPU, percent of the 2-core machine |
+| --- | --- | --- | --- |
+| Bridge host (`InstinctBridgeX.exe`) | 80.8 MB | 7.03% | 3.52% |
+| Dashboard (`InstinctBridgeXDashboard.exe`) | 125.0 MB | 8.91% | 4.45% |
+
+Read these honestly: the dashboard polls the bridge for status, so "idle" here is not 0%. A runner's
+CPU accounting is also coarse, and two vCPUs make any percentage noisy. What the numbers do show is
+the order of magnitude - about 206 MB resident together, and single-digit percent of one core while
+sitting open doing nothing.
+
+## On Linux, the bridge host alone
+
 Measured 2026-12-21T15:37:35Z on the Linux build box, .NET 10.0.405, one shared vCPU.
-These are measurements of the **bridge host** (the process that actually runs on the laptop).
 
 | Phase | Resident memory | CPU |
 | --- | --- | --- |
@@ -13,10 +32,9 @@ Throughput under this load: 100.0 tool calls per second (0.60s for 60 calls), si
 
 ## What is NOT measured
 
-- **The WPF dashboard.** It is a Windows-only process and cannot run on this box. Its memory and CPU are
-  UNMEASURED. Do not quote a number for it until it has run on the actual laptop.
-- **The desktop engine under real use** (screenshots, UI Automation walks). It compiles but has never
-  executed, so any figure would be invented.
-- **Idle cost with the dashboard also open**, which is the real resting state on his machine.
+- **His laptop.** Every number above comes from a shared CI runner, not from his machine. Different CPU,
+  different RAM, different disk.
+- **The desktop engine under sustained real use** - a long UI Automation walk, repeated screenshots.
+  Single calls were timed in the audit journal (46 to 276 ms for a window capture), but nothing longer.
 - **Battery impact**, which is what he actually cares about for a gaming laptop. That needs Windows
-  powercfg / Energy reports on the device.
+  powercfg / Energy reports on the device itself.

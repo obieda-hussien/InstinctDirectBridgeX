@@ -21,8 +21,8 @@ Tools: 70 | Build verified: True | Live Linux integration tools: 23 | Windows ve
 
 | Surface | State | Evidence | What moves it |
 | --- | --- | --- | --- |
-| Dashboard window | **NOT_VERIFIED** | no run yet; the dashboard CI job writes the evidence for this file | `tests/dashboard_probe.py` on a Windows runner: render, tabs, buttons, cost |
-| Installer | **NOT_VERIFIED** | no run yet; the installer CI job writes the evidence for this file | the `installer` CI job: silent install, files, shortcuts, registry, start, uninstall, reinstall |
+| Dashboard window | **VERIFIED** | docs/evidence/dashboard (17 captures) from https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567 | `tests/dashboard_probe.py` on a Windows runner: render, tabs, buttons, cost |
+| Installer | **VERIFIED** | installer-report.txt from https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567 | the `installer` CI job: silent install, files, shortcuts, registry, start, uninstall, reinstall |
 | Elevated tools (UAC) | **NOT_VERIFIED** | no manual run yet; procedure at docs/UAC-TEST-PROCEDURE.md | `docs/UAC-TEST-PROCEDURE.md` run by hand on Windows |
 
 ## Per tool

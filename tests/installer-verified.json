@@ -1,4 +1,28 @@
 {
-  "state": "NOT_VERIFIED",
-  "evidence": "no run yet; the installer CI job writes the evidence for this file"
+  "state": "VERIFIED",
+  "evidence": "installer-report.txt from https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567",
+  "run": "https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567",
+  "commit": "5ed1b42",
+  "installer_sha256": "a7c0e5dbe83ccf871ae9a811582000e9e02eef5d89832ec8ad6b1796699ba48e",
+  "installer_bytes": 191689695,
+  "checks": {
+    "silent_install": true,
+    "files_installed": [
+      "InstinctBridgeX.exe",
+      "InstinctBridgeXDashboard.exe",
+      "Bridge.Elevated.exe",
+      "INSTALL.md",
+      "Uninstall.exe"
+    ],
+    "desktop_shortcut": true,
+    "start_menu_folder": true,
+    "registry_entry": "Instinct Direct Bridge X (pre-release) 0.2.0-pre",
+    "installed_host_answered_health": true,
+    "dashboard_ran_from_install": true,
+    "uninstall_removed_install_dir": true,
+    "user_data_survived_uninstall": true,
+    "reinstall_over_same_version": true,
+    "cleaned_up": true
+  },
+  "note": "Built and exercised in the same job on a windows-latest runner, which is not a pristine VM image. The installer hash here is the CI-built one and differs from the published asset, which is built on the release host."
 }

@@ -1,4 +1,26 @@
 {
-  "state": "NOT_VERIFIED",
-  "evidence": "no run yet; the dashboard CI job writes the evidence for this file"
+  "state": "VERIFIED",
+  "evidence": "docs/evidence/dashboard (17 captures) from https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567",
+  "run": "https://github.com/obieda-hussien/InstinctDirectBridgeX/actions/runs/50878092567",
+  "commit": "5ed1b42",
+  "window_title": "Instinct Direct Bridge X",
+  "window_size": "1030x781",
+  "tabs_captured": 12,
+  "buttons_found": 4,
+  "buttons_invoked": [
+    "Refresh"
+  ],
+  "cost": [
+    {
+      "process": "bridge host",
+      "residentMB": 80.8,
+      "cpuPercentOfOneCore": 7.03
+    },
+    {
+      "process": "dashboard",
+      "residentMB": 125.0,
+      "cpuPercentOfOneCore": 8.91
+    }
+  ],
+  "note": "The dashboard was launched next to a running bridge on a windows-latest runner, found by title, screenshotted on every tab, and its Refresh button invoked through UI Automation. Title-bar buttons are skipped on purpose."
 }

@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- One version for every assembly in the product, so the dashboard footer, the release tag and
+         the installer cannot disagree about what this build is. -->
+    <Version>0.2.0</Version>
+    <Product>Instinct Direct Bridge X</Product>
+    <Company>Instinct</Company>
+  </PropertyGroup>
+</Project>

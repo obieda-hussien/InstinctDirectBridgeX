@@ -10,6 +10,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _refreshing;
 
     public ObservableCollection<ConnectionRowDto> Connections { get; } = new();
+
+    /// <summary>The version the dashboard was built as, so the footer cannot drift from the release.</summary>
+    public string VersionLabel
+    {
+        get
+        {
+            var version = typeof(MainViewModel).Assembly.GetName().Version;
+            var text = version is null ? "unknown" : version.ToString(3);
+            return "v" + text + "  -  local admin API only";
+        }
+    }
     public ObservableCollection<PermissionRowDto> Permissions { get; } = new();
     public ObservableCollection<TaskRowDto> Tasks { get; } = new();
     public ObservableCollection<LogRowDto> Log { get; } = new();
