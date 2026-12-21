@@ -139,7 +139,7 @@ knows which client is running.
 ## Requirements and tests
 
 - .NET 10 SDK to build; Windows 11 x64 to run. Nothing else.
-- `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 98 unit tests.
+- `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 123 unit tests.
 - `bash scripts/collect-evidence.sh` - drives a live host and regenerates `docs/TOOL_MATRIX.md`.
 - `bash tests/reliability.sh` - concurrency, batch over the wire, hard-kill recovery.
 - `python3 tests/mcp_integration.py` - the live MCP surface on Linux.
@@ -157,6 +157,14 @@ knows which client is running.
 Two of those are gates on purpose: the pairing checks fail the build if the route does not issue a
 code, and the upgrade step fails the build if an install over an existing one leaves two copies or
 loses the data directory.
+
+**What is evidence and what is not.** Everything listed above either runs and fails the build when it
+fails. The one exception is the real-tunnel job in `.github/workflows/ci.yml`: obtaining a public
+address needs an `NGROK_AUTHTOKEN` secret, and without one the job skips. Its name says
+`(SKIPPED without NGROK_AUTHTOKEN)` and its skip branch raises an annotation, so a green tick on it is
+never read as coverage. The evidence that replaces it is the first real Connect: the dashboard's
+Internet Access tab before and after, and the public address answering `/health` while `/admin/status`
+answers 404 through it.
 
 ## Security model in one paragraph
 

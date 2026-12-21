@@ -128,7 +128,9 @@ jobs:
           if-no-files-found: warn
 
   tunnel:
-    name: real tunnel and kill switch (windows)
+    # The name carries the state on purpose: this job cannot obtain a public address without the
+    # secret, and a green tick called "real tunnel" would read as evidence it never produced.
+    name: real tunnel and kill switch (SKIPPED without NGROK_AUTHTOKEN)
     runs-on: windows-latest
     # Needs a real ngrok authtoken: without one there is no public address to test. The job says so and
     # skips rather than pretending. When the token is present it downloads the agent through the
@@ -150,6 +152,8 @@ jobs:
           if (-not $env:NGROK_AUTHTOKEN) {
             Write-Host "NGROK_AUTHTOKEN is not configured for this repository, so the real-tunnel job has nothing to test."
             Write-Host "It is skipped, not passed. The tunnel lifetime, the origin separation and the kill switch are covered by the unit tests in the linux job."
+            # An annotation, so the run summary says it where people actually look, not only in the log.
+            Write-Host "::warning title=No public address was obtained::This job skipped because NGROK_AUTHTOKEN is not set. It is not evidence that the tunnel works: no ngrok handshake ran, no public address answered, and the kill switch was not exercised against a real address."
             exit 0
           }
           $out = Join-Path $env:RUNNER_TEMP "host.out.log"
