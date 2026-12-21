@@ -46,6 +46,19 @@ jobs:
           run_probe 8842 python3 tests/remote_refresh_e2e.py || RC=1
           run_probe 8844 python3 tests/rate_limit_e2e.py || RC=1
           exit $RC
+      - name: arabic and accented text through shell.run (linux)
+        # The bug this locks down was found on the owner's machine: a command printing Arabic came back
+        # as question marks because the child emitted the OEM code page. ASCII looks perfect either way,
+        # so every check here uses Arabic and an accented Latin string.
+        run: |
+          DATA="$(mktemp -d /tmp/bridge-enc-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8862 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8862/health > /dev/null && break; done
+          python3 tests/shell_encoding_e2e.py http://127.0.0.1:8862 "$DATA/dashboard.token"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - name: restart with the tunnel configured (linux)
         # The dangerous shape of this feature is a bridge that comes back with the tunnel on without
         # anyone asking, or one that dies at boot because the tunnel cannot start. This drives three

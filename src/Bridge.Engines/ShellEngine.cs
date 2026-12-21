@@ -22,6 +22,10 @@ public sealed class ShellEngine : IShellEngine
             throw new BridgeToolException("shell.empty_command", "command must not be empty");
 
         var (shellPath, shellArgs) = ResolveShell(request.Shell);
+        // Which shell this is decides how the child is made to emit UTF-8. POSIX shells take it from the
+        // environment, which is a real process-start setting; cmd and PowerShell have no such setting and
+        // must be told in the command itself. See ShellUtf8 for why decoding differently cannot work.
+        var kind = ShellUtf8.KindOf(request.Shell, OperatingSystem.IsWindows());
         var workingDirectory = string.IsNullOrWhiteSpace(request.WorkingDirectory)
             ? Environment.CurrentDirectory
             : Path.GetFullPath(request.WorkingDirectory);
@@ -39,11 +43,14 @@ public sealed class ShellEngine : IShellEngine
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = workingDirectory,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
+            StandardOutputEncoding = ShellUtf8.ReaderEncoding,
+            StandardErrorEncoding = ShellUtf8.ReaderEncoding
         };
         foreach (var argument in shellArgs) psi.ArgumentList.Add(argument);
-        psi.ArgumentList.Add(request.Command);
+        psi.ArgumentList.Add(ShellUtf8.Wrap(request.Command, kind));
+
+        // The environment is applied first so an explicit request.Environment entry still wins.
+        ShellUtf8.ApplyEnvironment(psi.Environment, kind);
         if (request.Environment is not null)
             foreach (var (key, value) in request.Environment) psi.Environment[key] = value;
 
