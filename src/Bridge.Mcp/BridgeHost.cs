@@ -81,6 +81,7 @@ public static class BridgeHost
         builder.Services.AddSingleton<IFileSystemEngine>(_ => new FileSystemEngine(options.Execution));
         builder.Services.AddSingleton<IProcessEngine>(_ => new ProcessEngine(options.Execution));
         builder.Services.AddSingleton<ISystemEngine, SystemEngine>();
+        builder.Services.AddSingleton<INetworkEngine>(sp => new NetworkEngine(options.Network, sp.GetRequiredService<ISystemEngine>()));
         builder.Services.AddSingleton<ToolAuthorizer>();
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 

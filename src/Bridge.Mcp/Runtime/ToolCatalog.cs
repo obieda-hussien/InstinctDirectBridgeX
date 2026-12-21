@@ -69,7 +69,14 @@ public static class ToolCatalog
 
         new("applications.list_installed", "List installed applications", "Installed applications from the registry.", ToolCategory.Applications),
         new("applications.list_start_menu", "List Start Menu", "Start Menu shortcuts with resolved targets.", ToolCategory.Applications),
-        new("applications.launch", "Launch application", "Launches an application by name or path.", ToolCategory.Applications, Mutating: true)
+        new("applications.launch", "Launch application", "Launches an application by name or path.", ToolCategory.Applications, Mutating: true),
+        new("network.diagnose", "Network diagnosis", "Adapters, gateway, public address, UPnP, firewall and a NAT classification.", ToolCategory.Network, LongRunning: true),
+        new("network.public_ip", "Public IP", "The outside IPv4 address as probed over HTTPS.", ToolCategory.Network),
+        new("network.gateway", "UPnP gateway", "Discovers the internet gateway and its WAN address.", ToolCategory.Network),
+        new("network.port_map_add", "Add port mapping", "Creates a UPnP port mapping so an external port reaches this machine.", ToolCategory.Network, Mutating: true),
+        new("network.port_map_remove", "Remove port mapping", "Removes a UPnP port mapping.", ToolCategory.Network, Mutating: true),
+        new("network.firewall", "Firewall state", "Windows Defender Firewall state per profile.", ToolCategory.Network)
+
     };
 
     public static ToolDescriptor? Find(string name) => All.FirstOrDefault(t => t.Name == name);

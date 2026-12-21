@@ -48,7 +48,7 @@ async def main():
 
             listed = await session.list_tools()
             names = sorted(t.name for t in listed.tools)
-            record("tools/list", len(names) >= 55, str(len(names)) + " tools: " + ", ".join(names[:8]) + " ...")
+            record("tools/list", len(names) >= 61, str(len(names)) + " tools: " + ", ".join(names[:8]) + " ...")
 
             expected = [
                 "bridge.status", "bridge.ping", "bridge.capabilities", "bridge.health", "bridge.audit_tail",
@@ -67,6 +67,8 @@ async def main():
                 "desktop.send_keys", "desktop.clipboard_get", "desktop.clipboard_set", "desktop.uia_find",
                 "desktop.uia_action",
                 "applications.list_installed", "applications.list_start_menu", "applications.launch",
+                "network.diagnose", "network.public_ip", "network.gateway", "network.port_map_add",
+                "network.port_map_remove", "network.firewall",
             ]
             missing = [e for e in expected if e not in names]
             record("catalog completeness", not missing, "missing=" + str(missing))
@@ -75,7 +77,7 @@ async def main():
             record("bridge.ping", ping.get("ok") is True and ping["data"]["message"] == "pong", ping)
 
             status = await call(session, "bridge.status")
-            record("bridge.status", status.get("ok") is True and status["data"]["tools_total"] >= 55,
+            record("bridge.status", status.get("ok") is True and status["data"]["tools_total"] >= 61,
                    {"version": status.get("data", {}).get("bridge_version"),
                     "tools": status.get("data", {}).get("tools_total"),
                     "profile": status.get("data", {}).get("active_profile")})
@@ -171,6 +173,23 @@ async def main():
             record("key chord validation runs before the engine",
                    keys.get("ok") is False and keys["error"]["code"] in ("desktop.unavailable", "desktop.unknown_key"),
                    keys.get("error"))
+
+            diag = await call(session, "network.diagnose")
+            record("network.diagnose", diag.get("ok") is True and "classification" in diag["data"],
+                   {"classification": diag.get("data", {}).get("classification", {}).get("summary"),
+                    "public_ipv4": diag.get("data", {}).get("publicIPv4"),
+                    "gateway": diag.get("data", {}).get("defaultGateway"),
+                    "upnp": diag.get("data", {}).get("upnpAvailable")})
+
+            portmap = await call(session, "network.port_map_add", {"external_port": 8443, "internal_port": 8787})
+            record("network.port_map_add is gated by config",
+                   portmap.get("ok") is False and portmap["error"]["code"] == "network.upnp_disabled",
+                   portmap.get("error"))
+
+            firewall = await call(session, "network.firewall")
+            record("network.firewall answers honestly off Windows",
+                   firewall.get("ok") is True and firewall["data"]["platform"] == "non-windows",
+                   firewall.get("data"))
 
             deleted = await call(session, "filesystem.delete", {"path": target})
             record("filesystem.delete", deleted.get("ok") is True and deleted["data"]["deleted"] is True,
