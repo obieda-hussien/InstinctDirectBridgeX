@@ -8,6 +8,7 @@ using Bridge.Core.Contracts;
 using Bridge.Core.Data;
 using Bridge.Core.Domain;
 using Bridge.Core.Logging;
+using Bridge.Core.Security;
 using Bridge.Mcp.Runtime;
 using Bridge.Mcp.Security;
 
@@ -108,6 +109,19 @@ public static class AdminEndpoints
         });
 
         group.MapGet("/network", () => Results.Json(LastNetwork(db)));
+
+        group.MapPost("/pairing", () =>
+        {
+            var oauth = app.Services.GetRequiredService<OAuthService>();
+            var (code, expires) = oauth.CreatePairing("dashboard pairing");
+            audit.Record("dashboard", "pairing_code", "issued", detail: "expires " + expires.ToString("O"));
+            return Results.Json(new
+            {
+                code,
+                expires_at = expires.ToString("O"),
+                note = "Paste this one-time code into the client to pair it without a browser flow."
+            });
+        });
 
         group.MapGet("/profile", () => Results.Json(new
         {

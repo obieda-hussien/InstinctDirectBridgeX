@@ -82,6 +82,7 @@ public static class BridgeHost
         builder.Services.AddSingleton<IProcessEngine>(_ => new ProcessEngine(options.Execution));
         builder.Services.AddSingleton<ISystemEngine, SystemEngine>();
         builder.Services.AddSingleton<ToolAuthorizer>();
+        builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 
         configurePlatformEngines?.Invoke(builder.Services);
 
@@ -125,6 +126,8 @@ public static class BridgeHost
         });
 
         var authorizer = app.Services.GetRequiredService<ToolAuthorizer>();
+        var oauth = app.Services.GetRequiredService<OAuthService>();
+        app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
         app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
 
         app.MapGet("/health", () => Results.Json(new
@@ -136,6 +139,8 @@ public static class BridgeHost
         }));
 
         app.MapMcp(options.Server.McpPath);
+
+        app.MapOAuth(options, db, audit);
 
         if (options.Server.EnableDashboardApi)
             app.MapBridgeAdmin(options, adminToken, db, runtime, audit);
