@@ -141,8 +141,9 @@ async def main():
                 record("process.kill refuses bridge host", False, "bridge host not found in process list")
 
             elevated = await call(session, "shell.run_elevated", {"command": "whoami"})
-            record("shell.run_elevated reports unavailability",
-                   elevated.get("ok") is False and elevated["error"]["code"] == "shell.elevation_unavailable",
+            record("shell.run_elevated blocked by authorization or reports unavailability",
+                   elevated.get("ok") is False and elevated["error"]["code"] in
+                   ("authorization.denied", "shell.elevation_unavailable"),
                    elevated.get("error"))
 
             caps = await call(session, "bridge.capabilities", {"category": "Filesystem"})

@@ -9,6 +9,7 @@ using Bridge.Core.Data;
 using Bridge.Core.Domain;
 using Bridge.Core.Logging;
 using Bridge.Mcp.Runtime;
+using Bridge.Mcp.Security;
 
 namespace Bridge.Mcp.Admin;
 
@@ -76,13 +77,14 @@ public static class AdminEndpoints
                 SELECT t.tool_name, t.allowed, t.requires_elevation, p.name AS profile_name
                 FROM tool_authorization t
                 JOIN permission_profile p ON p.id = t.profile_id
+                WHERE p.name = $profile
                 ORDER BY t.tool_name
                 """, r => new PermissionRowDto(
                     r.GetString(0),
                     ToolCatalog.Find(r.GetString(0))?.Category.ToString() ?? "Unknown",
                     r.GetBool("allowed"),
                     r.GetBool("requires_elevation"),
-                    r.GetString(3)));
+                    r.GetString(3)), ("$profile", runtime.ActiveProfile));
             return Results.Json(rows);
         });
 
@@ -107,6 +109,34 @@ public static class AdminEndpoints
 
         group.MapGet("/network", () => Results.Json(LastNetwork(db)));
 
+        group.MapGet("/profile", () => Results.Json(new
+        {
+            active = runtime.ActiveProfile,
+            available = ToolAuthorizer.Profiles,
+            description = "Standard runs as the signed-in user. Elevated adds audited UAC elevation. OwnerFullTrust removes per-tool restrictions."
+        }));
+
+        group.MapPost("/profile", (ProfileChange request) =>
+        {
+            var normalized = ToolAuthorizer.Normalize(request?.Name);
+            if (!ToolAuthorizer.Profiles.Contains(normalized))
+                return Results.BadRequest(new { error = "unknown profile: " + request?.Name });
+
+            using (var conn = db.Open())
+            {
+                Sql.Exec(conn, """
+                    INSERT INTO settings (key, value, updated_at) VALUES ('permission.profile', $value, $ts)
+                    ON CONFLICT(key) DO UPDATE SET value = $value, updated_at = $ts
+                    """, ("$value", normalized), ("$ts", DateTimeOffset.UtcNow.ToString("O")));
+            }
+
+            var previous = runtime.ActiveProfile;
+            runtime.ActiveProfile = normalized;
+            audit.Record("dashboard", "profile_change", "accepted", target: normalized,
+                detail: "permission profile changed from " + previous + " to " + normalized);
+            return Results.Json(new { active = runtime.ActiveProfile, previous });
+        });
+
         group.MapGet("/health", () =>
         {
             using var conn = db.Open();
@@ -114,6 +144,8 @@ public static class AdminEndpoints
             return Results.Json(new { status = "ok", schema = runtime.SchemaVersion });
         });
     }
+
+    public sealed record ProfileChange(string? Name);
 
     private static (int Running, int Pending) CountTasks(BridgeDatabase db)
     {

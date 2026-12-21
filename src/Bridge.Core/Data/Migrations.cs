@@ -172,8 +172,19 @@ public static class Migrations
                 details_json TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS ix_netdiag_ts ON network_diagnostic(ts DESC);
+            """),
+        new(5, "per-tool-profile-authorization", """
+            DROP TABLE IF EXISTS tool_authorization;
+            CREATE TABLE tool_authorization (
+                tool_name TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                allowed INTEGER NOT NULL DEFAULT 0,
+                requires_elevation INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tool_name, profile_id)
+            );
             """)
     };
 
-    public static int LatestVersion => All.Count == 0 ? 0 : All[^1].Version;
+    public static int LatestVersion => All.Count == 0 ? 0 : All.Max(m => m.Version);
 }

@@ -12,6 +12,7 @@ using Bridge.Core.Security;
 using Bridge.Engines;
 using Bridge.Mcp.Admin;
 using Bridge.Mcp.Runtime;
+using Bridge.Mcp.Security;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp;
@@ -80,6 +81,7 @@ public static class BridgeHost
         builder.Services.AddSingleton<IFileSystemEngine>(_ => new FileSystemEngine(options.Execution));
         builder.Services.AddSingleton<IProcessEngine>(_ => new ProcessEngine(options.Execution));
         builder.Services.AddSingleton<ISystemEngine, SystemEngine>();
+        builder.Services.AddSingleton<ToolAuthorizer>();
 
         configurePlatformEngines?.Invoke(builder.Services);
 
@@ -93,7 +95,7 @@ public static class BridgeHost
         runtime.ListeningOn = listenUrl;
         runtime.McpEndpoint = listenUrl + options.Server.McpPath;
         runtime.ToolsTotal = CountRegisteredTools();
-        runtime.ActiveProfile = SeedPermissions(db, options.Security.DefaultProfile);
+        runtime.ActiveProfile = PermissionSeeder.Seed(db, options.Security.DefaultProfile, LoadProfileOverride(db) ?? options.Security.DefaultProfile);
 
         logger.LogInformation("MCP endpoint {Endpoint} with {ToolCount} tools", runtime.McpEndpoint, runtime.ToolsTotal);
         logger.LogInformation("Admin API {Endpoint} (dashboard token in {TokenFile})",
@@ -122,7 +124,8 @@ public static class BridgeHost
             }
         });
 
-        app.Use(async (context, next) => await ToolAudit.InvokeAsync(context, next, audit));
+        var authorizer = app.Services.GetRequiredService<ToolAuthorizer>();
+        app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
 
         app.MapGet("/health", () => Results.Json(new
         {
@@ -147,6 +150,18 @@ public static class BridgeHost
             AdminToken = adminToken,
             SchemaVersion = schemaVersion
         };
+    }
+
+    /// <summary>A profile chosen in the dashboard wins over the config file on every restart.</summary>
+    private static string? LoadProfileOverride(BridgeDatabase db)
+    {
+        try
+        {
+            using var conn = db.Open();
+            var value = Sql.ScalarString(conn, "SELECT value FROM settings WHERE key = 'permission.profile';");
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        catch { return null; }
     }
 
     private static string[] FilterArgs(string[] args)
@@ -175,58 +190,6 @@ public static class BridgeHost
         return typeof(BridgeHost).Assembly.GetTypes()
             .SelectMany(type => type.GetMethods())
             .Count(method => method.GetCustomAttributes(attribute, inherit: false).Length > 0);
-    }
-
-    /// <summary>Makes sure the three built-in profiles exist and every catalog tool has an authorization row.</summary>
-    private static string SeedPermissions(BridgeDatabase db, string defaultProfile)
-    {
-        var now = DateTimeOffset.UtcNow.ToString("O");
-        using var conn = db.Open();
-        using var tx = conn.BeginTransaction();
-
-        foreach (var (name, level, description) in new[]
-                 {
-                     ("Standard", 0, "Read and run as the signed-in user. No elevation, no machine-scope writes."),
-                     ("Elevated", 1, "Everything Standard allows plus audited elevation through the UAC helper."),
-                     ("OwnerFullTrust", 2, "No per-tool prompts. Intended for the machine owner only.")
-                 })
-        {
-            using var insert = conn.CreateCommand();
-            insert.Transaction = tx;
-            insert.CommandText = """
-                INSERT INTO permission_profile (id, name, level, description, created_at, updated_at)
-                VALUES ($id, $name, $level, $description, $now, $now)
-                ON CONFLICT(name) DO UPDATE SET level=$level, description=$description, updated_at=$now
-                """;
-            insert.Parameters.AddWithValue("$id", "profile-" + name.ToLowerInvariant());
-            insert.Parameters.AddWithValue("$name", name);
-            insert.Parameters.AddWithValue("$level", level);
-            insert.Parameters.AddWithValue("$description", description);
-            insert.Parameters.AddWithValue("$now", now);
-            insert.ExecuteNonQuery();
-        }
-
-        var profileId = "profile-" + (string.IsNullOrWhiteSpace(defaultProfile) ? "standard" : defaultProfile.ToLowerInvariant());
-        foreach (var tool in ToolCatalog.All)
-        {
-            using var row = conn.CreateCommand();
-            row.Transaction = tx;
-            row.CommandText = """
-                INSERT INTO tool_authorization (tool_name, profile_id, allowed, requires_elevation, updated_at)
-                VALUES ($tool, $profile, $allowed, $elevation, $now)
-                ON CONFLICT(tool_name) DO UPDATE SET
-                    requires_elevation=$elevation, updated_at=$now
-                """;
-            row.Parameters.AddWithValue("$tool", tool.Name);
-            row.Parameters.AddWithValue("$profile", profileId);
-            row.Parameters.AddWithValue("$allowed", tool.RequiresElevation ? 0 : 1);
-            row.Parameters.AddWithValue("$elevation", tool.RequiresElevation ? 1 : 0);
-            row.Parameters.AddWithValue("$now", now);
-            row.ExecuteNonQuery();
-        }
-
-        tx.Commit();
-        return defaultProfile;
     }
 
     private static void RecordConnection(BridgeDatabase db, string sessionId, HttpContext context)
