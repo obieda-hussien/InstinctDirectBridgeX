@@ -19,12 +19,32 @@ namespace Bridge.Desktop;
 public sealed class DesktopEngine : IDesktopEngine
 {
     private readonly string _artifactDirectory;
+    private readonly SessionMonitor? _session;
     private readonly ConcurrentDictionary<long, List<AutomationElement>> _elementCache = new();
 
-    public DesktopEngine(BridgeOptions options)
+    public DesktopEngine(BridgeOptions options, SessionMonitor? session = null)
     {
         _artifactDirectory = BridgePaths.ArtifactDirectory(options.DataDirectory);
+        _session = session;
         Directory.CreateDirectory(_artifactDirectory);
+    }
+
+    /// <summary>Refuses GUI work when there is no interactive desktop, so a locked host never looks usable.</summary>
+    private void EnsureDesktop()
+    {
+        RequireWindows();
+        _session?.EnsureDesktopAvailable();
+    }
+
+    public Task<DesktopSessionState> GetSessionStateAsync(CancellationToken ct)
+    {
+        if (_session is not null) return Task.FromResult(_session.Refresh());
+
+        var windows = OperatingSystem.IsWindows();
+        var sessionId = windows ? Process.GetCurrentProcess().SessionId : 0;
+        var console = windows ? (int)SessionMonitor.ActiveConsoleSessionId() : 0;
+        return Task.FromResult(SessionPolicy.Evaluate(sessionId, console, windows ? Environment.UserName : null,
+            locked: false, connected: windows, isServiceHost: !windows));
     }
 
     private static void RequireWindows()
@@ -37,7 +57,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<IReadOnlyList<ScreenInfo>> ListScreensAsync(CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var scale = SystemScale();
         var screens = Screen.AllScreens.Select((screen, index) => new ScreenInfo(
             index,
@@ -64,7 +84,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<ScreenshotResult> CaptureScreenAsync(int? screenIndex, bool includeBase64, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var screens = Screen.AllScreens;
         var index = screenIndex ?? 0;
         if (index < 0 || index >= screens.Length)
@@ -80,7 +100,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<ScreenshotResult> CaptureWindowAsync(long handle, bool includeBase64, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(handle);
         if (!NativeMethods.IsWindow(hwnd))
             throw new BridgeToolException("desktop.window_not_found", "no window with handle " + handle);
@@ -130,7 +150,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<IReadOnlyList<DesktopWindow>> ListWindowsAsync(bool visibleOnly, string? titleFilter, int max, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         max = Math.Clamp(max <= 0 ? 200 : max, 1, 2000);
         var foreground = NativeMethods.GetForegroundWindow();
         var results = new List<DesktopWindow>();
@@ -156,7 +176,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<DesktopWindow?> GetWindowAsync(long handle, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(handle);
         if (!NativeMethods.IsWindow(hwnd)) return Task.FromResult<DesktopWindow?>(null);
         return Task.FromResult<DesktopWindow?>(Describe(hwnd, GetTitle(hwnd), NativeMethods.GetForegroundWindow()));
@@ -164,7 +184,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<DesktopWindow?> GetForegroundWindowAsync(CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = NativeMethods.GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return Task.FromResult<DesktopWindow?>(null);
         return Task.FromResult<DesktopWindow?>(Describe(hwnd, GetTitle(hwnd), hwnd));
@@ -211,7 +231,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<bool> ActivateWindowAsync(long handle, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(handle);
         if (!NativeMethods.IsWindow(hwnd))
             throw new BridgeToolException("desktop.window_not_found", "no window with handle " + handle);
@@ -222,7 +242,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<DesktopWindow?> SetWindowStateAsync(long handle, string state, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(handle);
         if (!NativeMethods.IsWindow(hwnd))
             throw new BridgeToolException("desktop.window_not_found", "no window with handle " + handle);
@@ -243,7 +263,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<DesktopWindow?> MoveWindowAsync(long handle, int x, int y, int width, int height, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(handle);
         if (!NativeMethods.IsWindow(hwnd))
             throw new BridgeToolException("desktop.window_not_found", "no window with handle " + handle);
@@ -258,7 +278,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task MoveMouseAsync(int x, int y, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         if (!NativeMethods.SetCursorPos(x, y))
             throw new BridgeToolException("desktop.input_failed", "SetCursorPos failed");
         return Task.CompletedTask;
@@ -266,7 +286,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task ClickAsync(int x, int y, string button, int clicks, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         clicks = Math.Clamp(clicks <= 0 ? 1 : clicks, 1, 5);
         var flags = (button ?? "left").ToLowerInvariant() switch
         {
@@ -289,7 +309,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task ScrollAsync(int x, int y, int delta, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         NativeMethods.SetCursorPos(x, y);
         var input = new NativeMethods.INPUT
         {
@@ -319,7 +339,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task TypeTextAsync(string text, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         if (string.IsNullOrEmpty(text)) return Task.CompletedTask;
         foreach (var ch in text)
         {
@@ -350,7 +370,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task SendKeysAsync(string chord, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var parsed = KeyChordParser.Parse(chord);
 
         var held = new List<byte>();
@@ -404,7 +424,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<IReadOnlyList<UiElementInfo>> FindElementsAsync(long windowHandle, string? name, string? automationId, string? controlType, int max, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         var hwnd = new IntPtr(windowHandle);
         if (!NativeMethods.IsWindow(hwnd))
             throw new BridgeToolException("desktop.window_not_found", "no window with handle " + windowHandle);
@@ -510,7 +530,7 @@ public sealed class DesktopEngine : IDesktopEngine
 
     public Task<UiElementInfo> ActOnElementAsync(long windowHandle, int index, string action, string? value, CancellationToken ct)
     {
-        RequireWindows();
+        EnsureDesktop();
         if (!_elementCache.TryGetValue(windowHandle, out var cached))
             throw new BridgeToolException("desktop.no_element_cache", "run desktop.uia_find for this window first");
         if (index < 0 || index >= cached.Count)

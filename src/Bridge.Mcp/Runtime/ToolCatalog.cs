@@ -48,6 +48,7 @@ public static class ToolCatalog
         new("process.start_elevated", "Start process elevated", "Starts an executable elevated through the UAC helper. Requires elevation.", ToolCategory.Process, Mutating: true, RequiresElevation: true),
         new("process.kill", "Kill process", "Terminates a process, optionally its whole tree.", ToolCategory.Process, Mutating: true),
         new("process.wait", "Wait for process", "Waits for a process to exit with a timeout.", ToolCategory.Process, LongRunning: true),
+        new("desktop.session_state", "Desktop session state", "Interactive session availability: user, lock state, and why GUI work is refused.", ToolCategory.Desktop),
         new("desktop.list_screens", "List screens", "Monitors with bounds, primary flag and DPI scale.", ToolCategory.Desktop),
         new("desktop.screenshot", "Screenshot", "Captures a monitor to a PNG in the artifact directory.", ToolCategory.Desktop, LongRunning: true),
         new("desktop.screenshot_window", "Screenshot window", "Captures one window to a PNG.", ToolCategory.Desktop, LongRunning: true),

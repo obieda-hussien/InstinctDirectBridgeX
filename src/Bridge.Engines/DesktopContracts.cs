@@ -78,6 +78,7 @@ public sealed record AppInfo(
 /// </summary>
 public interface IDesktopEngine
 {
+    Task<DesktopSessionState> GetSessionStateAsync(CancellationToken ct);
     Task<IReadOnlyList<ScreenInfo>> ListScreensAsync(CancellationToken ct);
     Task<ScreenshotResult> CaptureScreenAsync(int? screenIndex, bool includeBase64, CancellationToken ct);
     Task<ScreenshotResult> CaptureWindowAsync(long handle, bool includeBase64, CancellationToken ct);

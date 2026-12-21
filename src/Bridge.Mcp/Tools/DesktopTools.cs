@@ -20,6 +20,27 @@ public sealed class DesktopTools
     private IDesktopEngine Engine => _services.GetService<IDesktopEngine>()
         ?? throw new BridgeToolException("desktop.unavailable", "this host has no desktop engine (non-Windows build)");
 
+    [McpServerTool(Name = "desktop.session_state"), Description("Whether an interactive desktop is available right now: session id, logged-on user, locked or disconnected state, recent logon/logoff/lock events, and the reason if automation must be refused.")]
+    public async Task<string> SessionState(CancellationToken cancellationToken = default)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            var state = await Engine.GetSessionStateAsync(cancellationToken);
+            return new
+            {
+                session_id = state.SessionId,
+                active_console_session_id = state.ActiveConsoleSessionId,
+                user = state.UserName,
+                locked = state.Locked,
+                connected = state.Connected,
+                availability = state.Availability.ToString(),
+                can_automate_desktop = state.CanAutomateDesktop,
+                reason = state.Reason,
+                last_event = state.LastEvent,
+                last_event_at = state.LastEventAt,
+                observed_at = state.ObservedAt
+            };
+        });
+
     [McpServerTool(Name = "desktop.list_screens"), Description("Monitors with bounds, primary flag and DPI scale.")]
     public async Task<string> ListScreens(CancellationToken cancellationToken = default)
         => await ToolResult.GuardAsync(async () =>
