@@ -194,13 +194,9 @@ public static class BridgeHost
         app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
         app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
 
-        app.MapGet("/health", () => Results.Json(new
-        {
-            status = "ok",
-            device = device.Name,
-            schema = schemaVersion,
-            tools = runtime.ToolsTotal
-        }));
+        // The tunnel-origin port serves this route to the internet, so it answers with the one thing a
+        // probe needs and nothing else: no device name, no schema version and no tool count.
+        app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();
@@ -286,3 +282,4 @@ public static class BridgeHost
         catch { /* connection logging must never break a request */ }
     }
 }
+
