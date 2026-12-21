@@ -46,7 +46,7 @@ Set in `src/Bridge.Mcp/Security/RateLimiter.cs` and configurable under `RateLimi
 | `/pair` | 5/minute | 10 failures → 15 minutes | A person pairs once per client. Ten failed redemptions in a row is a script, not a typo, and 15 minutes makes guessing a 72-bit code hopeless while a real user just waits. |
 | `/oauth/register` | 10/minute | none | Registration is free and stateless. The limit exists to stop a flood filling the database, not to protect a secret. |
 | `/oauth/token` | 20/minute | 30 failures → 5 minutes | A client refreshes once an hour. 20 a minute leaves room for several clients and a reconnect storm, while a refresh loop per second is a bug or an attack. |
-| `/admin/*` | 120/minute | none | The dashboard polls every 3 seconds, which is 20 a minute. 120 leaves room for a few tabs and a person clicking, and still bounds a loopback flood. |
+| `/admin/*` | 300/minute | none | The dashboard refreshes every 3 seconds: status, profile and tunnel every tick, the four lists every fifth tick, roughly 60 calls a minute per window. 300 leaves room for several windows and a person clicking, and still bounds a loopback flood. The first number here was 120, which one window plus a scripted probe exceeded; the Windows dashboard probe caught it. |
 | `/mcp` | 240/minute | none | A tool call takes tens of milliseconds; 4 a second sustained is a busy assistant. The cap stops one source exhausting the connection slots. |
 
 Sources are counted per address. Behind the tunnel every connection arrives from the tunnel client on

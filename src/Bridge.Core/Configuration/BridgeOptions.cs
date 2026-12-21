@@ -90,7 +90,7 @@ public sealed class RateLimitOptions
     public int TokenPerMinute { get; set; } = 20;
     public int TokenLockoutAfterFailures { get; set; } = 30;
     public int TokenLockoutMinutes { get; set; } = 5;
-    public int AdminPerMinute { get; set; } = 120;
+    public int AdminPerMinute { get; set; } = 300;
     public int McpPerMinute { get; set; } = 240;
 }
 

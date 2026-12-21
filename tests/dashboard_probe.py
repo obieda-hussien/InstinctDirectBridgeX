@@ -14,6 +14,7 @@ import os
 import ssl
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -220,11 +221,19 @@ def main():
         with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
             admin_token = handle.read().strip()
 
-        def admin_post(path, body):
+        def admin_post(path, body, attempt=0):
             request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
                                              headers={"Content-Type": "application/json", "X-Bridge-Admin-Token": admin_token})
-            with open_url(request, 30) as response:
-                return json.loads(response.read().decode())
+            try:
+                with open_url(request, 30) as response:
+                    return json.loads(response.read().decode())
+            except urllib.error.HTTPError as error:
+                # The dashboard is polling the same admin API while this runs. A 429 here is the limit
+                # doing its job, not a dashboard defect: back off once and try again.
+                if error.code == 429 and attempt < 2:
+                    time.sleep(5)
+                    return admin_post(path, body, attempt + 1)
+                raise
 
         # State 1: no token configured.
         admin_post("/admin/tunnel/token/clear", {})

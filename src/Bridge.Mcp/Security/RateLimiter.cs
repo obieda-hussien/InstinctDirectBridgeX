@@ -17,8 +17,12 @@ namespace Bridge.Mcp.Security;
 ///   /oauth/register  10 per minute. Registration is free and stateless, so this is purely anti-flood.
 ///   /oauth/token     20 per minute. A client refreshes hourly; a loop refreshing per second is a bug
 ///                    or an attack.
-///   /admin           120 per minute. The dashboard polls every 3 seconds, which is 20 per minute, so
-///                    this leaves room for a few tabs and a person clicking around.
+///   /admin           300 per minute. The dashboard polls every 3 seconds and one refresh is several
+///                    calls (status, profile, tunnel, and the lists), so a single window legitimately
+///                    reaches roughly 60 a minute now that the lists refresh every fifth tick; 300
+///                    leaves room for several windows and a person clicking. The first value was 120,
+///                    which one window plus a scripted probe exceeded - found by the Windows dashboard
+///                    probe, not by reasoning.
 /// Windows are per source address and are dropped when they go quiet, so the table cannot grow without
 /// bound from a scan.
 /// </summary>

@@ -8,6 +8,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly AdminApiClient _api = new();
     private bool _refreshing;
+    private int _tick;
 
     public ObservableCollection<ConnectionRowDto> Connections { get; } = new();
 
@@ -375,10 +376,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             await RefreshTunnelAsync();
-            Replace(Connections, await _api.GetConnectionsAsync());
-            Replace(Permissions, await _api.GetPermissionsAsync());
-            Replace(Tasks, await _api.GetTasksAsync());
-            Replace(Log, await _api.GetLogAsync());
+            // Status, profile and tunnel refresh every tick; the four lists every fifth. Each refresh is
+            // several admin calls, and a window that polls everything every 3 seconds is a small flood.
+            _tick++;
+            if (_tick == 1 || _tick % 5 == 0)
+            {
+                Replace(Connections, await _api.GetConnectionsAsync());
+                Replace(Permissions, await _api.GetPermissionsAsync());
+                Replace(Tasks, await _api.GetTasksAsync());
+                Replace(Log, await _api.GetLogAsync());
+            }
         }
         finally
         {
