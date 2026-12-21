@@ -1,6 +1,12 @@
+using Bridge.Desktop;
+using Bridge.Engines;
 using Bridge.Mcp;
 
 // The Windows host: mounts the shared bridge host and injects the Windows-only desktop engine.
 // Phase 3 adds the desktop engine registration here.
-var result = BridgeHost.Build(args);
+var result = BridgeHost.Build(args, services =>
+{
+    services.AddSingleton<IDesktopEngine, DesktopEngine>();
+    services.AddSingleton<IApplicationsEngine, ApplicationsEngine>();
+});
 await result.App.RunAsync();

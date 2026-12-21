@@ -47,7 +47,29 @@ public static class ToolCatalog
         new("process.start", "Start process", "Starts an executable as the interactive user.", ToolCategory.Process, Mutating: true),
         new("process.start_elevated", "Start process elevated", "Starts an executable elevated through the UAC helper. Requires elevation.", ToolCategory.Process, Mutating: true, RequiresElevation: true),
         new("process.kill", "Kill process", "Terminates a process, optionally its whole tree.", ToolCategory.Process, Mutating: true),
-        new("process.wait", "Wait for process", "Waits for a process to exit with a timeout.", ToolCategory.Process, LongRunning: true)
+        new("process.wait", "Wait for process", "Waits for a process to exit with a timeout.", ToolCategory.Process, LongRunning: true),
+        new("desktop.list_screens", "List screens", "Monitors with bounds, primary flag and DPI scale.", ToolCategory.Desktop),
+        new("desktop.screenshot", "Screenshot", "Captures a monitor to a PNG in the artifact directory.", ToolCategory.Desktop, LongRunning: true),
+        new("desktop.screenshot_window", "Screenshot window", "Captures one window to a PNG.", ToolCategory.Desktop, LongRunning: true),
+        new("desktop.list_windows", "List windows", "Top-level windows with handle, title, process and bounds.", ToolCategory.Desktop),
+        new("desktop.window", "Window details", "One window by handle.", ToolCategory.Desktop),
+        new("desktop.foreground_window", "Foreground window", "The window with focus.", ToolCategory.Desktop),
+        new("desktop.activate_window", "Activate window", "Restores and focuses a window.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.set_window_state", "Set window state", "Minimise, maximise, restore or close a window.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.move_window", "Move window", "Moves and resizes a window.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.move_mouse", "Move mouse", "Moves the pointer to absolute coordinates.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.click", "Click", "Clicks a mouse button at absolute coordinates.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.scroll", "Scroll", "Scrolls the wheel at absolute coordinates.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.type_text", "Type text", "Types unicode text into the focused control.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.send_keys", "Send keys", "Sends a key chord such as ctrl+c.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.clipboard_get", "Read clipboard", "Reads clipboard text.", ToolCategory.Desktop),
+        new("desktop.clipboard_set", "Write clipboard", "Writes clipboard text.", ToolCategory.Desktop, Mutating: true),
+        new("desktop.uia_find", "Find UI elements", "Finds UI Automation elements inside a window.", ToolCategory.Desktop),
+        new("desktop.uia_action", "Act on UI element", "Invokes, focuses or sets a value on a found element.", ToolCategory.Desktop, Mutating: true),
+
+        new("applications.list_installed", "List installed applications", "Installed applications from the registry.", ToolCategory.Applications),
+        new("applications.list_start_menu", "List Start Menu", "Start Menu shortcuts with resolved targets.", ToolCategory.Applications),
+        new("applications.launch", "Launch application", "Launches an application by name or path.", ToolCategory.Applications, Mutating: true)
     };
 
     public static ToolDescriptor? Find(string name) => All.FirstOrDefault(t => t.Name == name);

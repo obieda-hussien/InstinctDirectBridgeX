@@ -48,7 +48,7 @@ async def main():
 
             listed = await session.list_tools()
             names = sorted(t.name for t in listed.tools)
-            record("tools/list", len(names) >= 20, str(len(names)) + " tools: " + ", ".join(names[:8]) + " ...")
+            record("tools/list", len(names) >= 55, str(len(names)) + " tools: " + ", ".join(names[:8]) + " ...")
 
             expected = [
                 "bridge.status", "bridge.ping", "bridge.capabilities", "bridge.health", "bridge.audit_tail",
@@ -61,6 +61,12 @@ async def main():
                 "filesystem.tail",
                 "process.list", "process.details", "process.start", "process.start_elevated", "process.kill",
                 "process.wait",
+                "desktop.list_screens", "desktop.screenshot", "desktop.screenshot_window", "desktop.list_windows",
+                "desktop.window", "desktop.foreground_window", "desktop.activate_window", "desktop.set_window_state",
+                "desktop.move_window", "desktop.move_mouse", "desktop.click", "desktop.scroll", "desktop.type_text",
+                "desktop.send_keys", "desktop.clipboard_get", "desktop.clipboard_set", "desktop.uia_find",
+                "desktop.uia_action",
+                "applications.list_installed", "applications.list_start_menu", "applications.launch",
             ]
             missing = [e for e in expected if e not in names]
             record("catalog completeness", not missing, "missing=" + str(missing))
@@ -69,7 +75,7 @@ async def main():
             record("bridge.ping", ping.get("ok") is True and ping["data"]["message"] == "pong", ping)
 
             status = await call(session, "bridge.status")
-            record("bridge.status", status.get("ok") is True and status["data"]["tools_total"] >= 20,
+            record("bridge.status", status.get("ok") is True and status["data"]["tools_total"] >= 55,
                    {"version": status.get("data", {}).get("bridge_version"),
                     "tools": status.get("data", {}).get("tools_total"),
                     "profile": status.get("data", {}).get("active_profile")})
@@ -149,6 +155,21 @@ async def main():
             audit = await call(session, "bridge.audit_tail", {"limit": 5})
             record("bridge.audit_tail", audit.get("ok") is True and audit["data"]["count"] > 0,
                    {"count": audit.get("data", {}).get("count")})
+
+            desktop_probe = await call(session, "desktop.list_screens")
+            record("desktop tools degrade cleanly off Windows",
+                   desktop_probe.get("ok") is False and desktop_probe["error"]["code"] == "desktop.unavailable",
+                   desktop_probe.get("error"))
+
+            apps_probe = await call(session, "applications.list_installed")
+            record("applications tools degrade cleanly off Windows",
+                   apps_probe.get("ok") is False and apps_probe["error"]["code"] == "applications.unavailable",
+                   apps_probe.get("error"))
+
+            keys = await call(session, "desktop.send_keys", {"chord": "ctrl+banana"})
+            record("key chord validation runs before the engine",
+                   keys.get("ok") is False and keys["error"]["code"] in ("desktop.unavailable", "desktop.unknown_key"),
+                   keys.get("error"))
 
             deleted = await call(session, "filesystem.delete", {"path": target})
             record("filesystem.delete", deleted.get("ok") is True and deleted["data"]["deleted"] is True,
