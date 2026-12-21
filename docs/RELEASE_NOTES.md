@@ -1,16 +1,19 @@
-# Release notes - v0.2.2-pre
+# Release notes - v0.2.3-pre
 
 Pre-release. Not a finished product. Read the sections that follow: what works, what is proven on
 Windows, and what has never run at all.
 
-This build fixes the defect that made v0.2.0-pre and v0.2.1-pre unusable on a real machine: if the
+This build adds two things he asked for: the installer now upgrades an existing install in place,
+and the dashboard waits for the bridge host before it asks it anything.
+
+The previous build fixed the defect that made v0.2.0-pre and v0.2.1-pre unusable on a real machine: if the
 dashboard was opened before the bridge host had ever run, it never picked up the admin token, so every
 request came back 401 and the window sat at BRIDGE OFFLINE with empty lists. The dashboard now reads
 the token on every request and retries once on a 401, and there is a CI test that opens the dashboard
 first and starts the host afterwards to prove it recovers on its own.
 
-Installer: `InstinctDirectBridgeX-0.2.2-pre-setup.exe`, 191,765,452 bytes, SHA-256
-`d1ab25f09ea510eea724d401b1048dc7217a8d9edae8a56fbb37e002531b9f0c`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,772,207 bytes, SHA-256
+`a8cde784ad59b530ec803f5f540c013316491217cf7049ecbfb9dcfe9cd093b9`. Unsigned.
 
 ## Implemented
 
