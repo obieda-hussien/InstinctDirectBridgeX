@@ -102,7 +102,11 @@ If you want to reach the bridge from somewhere else:
 3. Paste your ngrok authtoken (from dashboard.ngrok.com, "Your Authtoken") into the field and press
    **Save token**. It is stored encrypted and is never shown again. `Clear token` removes it.
 4. Press **Connect to the internet**. A red strip appears across the top of the window with the public
-   address; that strip stays for as long as the address works. Give that address to the client.
+   address; that strip stays for as long as the address works.
+5. To let a client in from outside, use the **Pairing & Access** tab: press **Create pairing code** and
+   paste the code into the client along with the public address. The code is single use and expires in
+   five minutes. The browser OAuth flow is local only in this build, by design: its consent page is not
+   strong enough to expose yet, so it is not mounted on the tunnel at all.
 
 The address is your account's fixed dev domain, so it is the same every time you connect. To close it,
 press **Disconnect**. That is a kill switch: it stops the agent and then checks the address. If the

@@ -117,9 +117,9 @@ domain the hostname never disappears, so an answer means something is still serv
 also stopped on host shutdown, on a crash (the agent runs in a Windows job object with
 `KILL_ON_JOB_CLOSE`, so the kernel kills it), and by the uninstaller.
 
-The tunnel points at a second loopback listener on port 8788 that serves only `/mcp`, `/oauth/*`,
-`/.well-known/*`, `/pair` and `/health`; `/admin/*` is not mounted there, so the dashboard API stays
-loopback-only. Every public endpoint is rate limited and the pairing and token routes lock a source out
+The tunnel points at a second loopback listener on port 8788 that serves only `/mcp`, `/pair` and
+`/health`; `/admin/*` and the whole `/oauth/*` surface are not mounted there, so the dashboard API and
+the browser consent flow stay loopback-only. The remote path is a pairing code issued from the dashboard. Every public endpoint is rate limited and the pairing and token routes lock a source out
 after repeated failures. The hop from the agent to the bridge is verified: the agent is given
 `--upstream-tls-verify` with the bridge certificate as its CA, so nothing is accepted blindly.
 `docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits and the TLS

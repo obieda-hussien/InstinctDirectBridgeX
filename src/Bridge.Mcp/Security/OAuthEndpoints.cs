@@ -105,8 +105,12 @@ public static class OAuthEndpoints
             if (string.IsNullOrWhiteSpace(codeChallenge))
                 return Results.Content(ErrorPage("PKCE required", "The bridge only accepts authorization requests with a code_challenge (S256)."), "text/html");
 
+            // The page carries a nonce for this exact request. Without one, the POST below cannot tell a
+            // person clicking Allow from a script posting the form.
+            var consentNonce = oauth.CreateConsentRequest(clientId, redirectUri, codeChallenge, method,
+                string.IsNullOrWhiteSpace(scope) ? OAuthService.DefaultScope : scope, state);
             return Results.Content(ConsentPage(client.ClientName, string.IsNullOrWhiteSpace(scope) ? OAuthService.DefaultScope : scope,
-                clientId, redirectUri, codeChallenge, method, state), "text/html");
+                clientId, redirectUri, codeChallenge, method, state, consentNonce), "text/html");
         });
 
         app.MapPost("/oauth/authorize", async (HttpRequest request) =>
@@ -119,10 +123,23 @@ public static class OAuthEndpoints
             var state = form["state"].ToString();
             var scope = form["scope"].ToString();
             var approved = string.Equals(form["decision"].ToString(), "approve", StringComparison.OrdinalIgnoreCase);
+            var consentNonce = form["consent"].ToString();
 
             var client = oauth.GetClient(clientId);
             if (client is null || !oauth.IsRedirectUriAllowed(client, redirectUri))
                 return Results.Content(ErrorPage("Bad request", "Unknown client or redirect URI."), "text/html");
+
+            // Only the browser session that was shown this exact request can approve it: the nonce is
+            // single use, bound to every parameter, and expires. A POST with no nonce, a forged one, a
+            // replayed one, or different parameters is refused before any code exists.
+            if (approved && !oauth.TryRedeemConsent(consentNonce, clientId, redirectUri, codeChallenge, method, scope, state))
+            {
+                audit.Record("oauth", "authorization", "denied", target: clientId,
+                    detail: "approval refused: no valid consent for this request");
+                return Results.Content(ErrorPage("Approval refused",
+                    "This approval did not come from a consent page that was shown for this request. Open the client again."), "text/html",
+                    statusCode: 400);
+            }
 
             var separator = redirectUri.Contains('?') ? '&' : '?';
             if (!approved)
@@ -235,7 +252,7 @@ public static class OAuthEndpoints
     }
 
     private static string ConsentPage(string clientName, string scope, string clientId, string redirectUri,
-        string codeChallenge, string method, string state)
+        string codeChallenge, string method, string state, string consentNonce)
     {
         static string H(string value) => WebUtility.HtmlEncode(value ?? "");
         var builder = new StringBuilder();
@@ -264,6 +281,7 @@ public static class OAuthEndpoints
         builder.Append("<input type=\"hidden\" name=\"code_challenge_method\" value=\"").Append(H(method)).Append("\">");
         builder.Append("<input type=\"hidden\" name=\"scope\" value=\"").Append(H(scope)).Append("\">");
         builder.Append("<input type=\"hidden\" name=\"state\" value=\"").Append(H(state)).Append("\">");
+        builder.Append("<input type=\"hidden\" name=\"consent\" value=\"").Append(H(consentNonce)).Append("\">");
         builder.Append("<button class=\"approve\" name=\"decision\" value=\"approve\">Allow</button>");
         builder.Append("<button class=\"deny\" name=\"decision\" value=\"deny\">Deny</button>");
         builder.Append("</form></div></body></html>");

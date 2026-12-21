@@ -142,8 +142,11 @@ public static class BridgeHost
             listenUrl + options.Server.AdminPath, Path.Combine(options.DataDirectory, "dashboard.token"));
 
         // Anything arriving on the tunnel-origin port is, by definition, reachable from the internet.
-        // Only the client-facing endpoints are mounted there; the admin API answers 404, so the tunnel
-        // cannot be used to reach the dashboard token surface even if someone learns the port.
+        // Only three routes are mounted there: the MCP endpoint, the single-use pairing code (which only
+        // the dashboard can issue, so a person on the machine is always in the loop) and a bare health
+        // check. The admin API answers 404, and so does the whole OAuth surface: the consent page has no
+        // owner session behind it yet, and a consent page that any POST can approve is not a gate. The
+        // browser flow stays on loopback until that changes; the remote path is pairing.
         app.Use(async (context, next) =>
         {
             if (IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.Loopback) &&
@@ -151,8 +154,6 @@ public static class BridgeHost
             {
                 var path = context.Request.Path;
                 var allowed = path.StartsWithSegments(options.Server.McpPath)
-                              || path.StartsWithSegments("/oauth")
-                              || path.StartsWithSegments("/.well-known")
                               || path.StartsWithSegments("/pair")
                               || path.StartsWithSegments("/health");
                 if (!allowed)
@@ -194,13 +195,9 @@ public static class BridgeHost
         app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
         app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
 
-        app.MapGet("/health", () => Results.Json(new
-        {
-            status = "ok",
-            device = device.Name,
-            schema = schemaVersion,
-            tools = runtime.ToolsTotal
-        }));
+        // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
+        // and a tool count are free reconnaissance for anyone who finds the address.
+        app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();

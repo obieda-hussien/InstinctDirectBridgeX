@@ -66,7 +66,9 @@ def main():
     verifier = base64.urlsafe_b64encode(os.urandom(48)).decode().rstrip("=")
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
-    status, headers, body = request("POST", "/oauth/authorize", {
+    # A POST that approves a request nobody was shown must not produce a code. This is the check that
+    # fails the build if the consent page ever goes back to being decorative.
+    status_forged, headers_forged, _ = request("POST", "/oauth/authorize", {
         "client_id": client_id,
         "redirect_uri": "http://127.0.0.1:9999/cb",
         "code_challenge": challenge,
@@ -75,10 +77,68 @@ def main():
         "state": "xyz",
         "decision": "approve",
     }, form=True, follow=False)
+    forged_location = headers_forged.get("Location", "")
+    forged_code = urllib.parse.parse_qs(urllib.parse.urlparse(forged_location).query).get("code", [None])[0]
+    record("a forged approval produces no code", status_forged == 400 and forged_code is None,
+           {"status": status_forged, "location": forged_location[:120]})
+
+    status_bogus, headers_bogus, _ = request("POST", "/oauth/authorize", {
+        "client_id": client_id,
+        "redirect_uri": "http://127.0.0.1:9999/cb",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "scope": "bridge",
+        "state": "xyz",
+        "decision": "approve",
+        "consent": "0" * 48,
+    }, form=True, follow=False)
+    record("an invented consent nonce produces no code",
+           status_bogus == 400 and "code=" not in headers_bogus.get("Location", ""),
+           {"status": status_bogus})
+
+    # The real flow: load the consent page, take the nonce it carries, and approve that request.
+    status_page, _, page = request("GET",
+        "/oauth/authorize?client_id=" + urllib.parse.quote(client_id) +
+        "&redirect_uri=" + urllib.parse.quote("http://127.0.0.1:9999/cb") +
+        "&code_challenge=" + urllib.parse.quote(challenge) +
+        "&code_challenge_method=S256&scope=bridge&state=xyz")
+    import re as _re
+    found = _re.search(r'name="consent" value="([0-9a-f]+)"', page)
+    consent = found.group(1) if found else None
+    record("the consent page carries a nonce for this request", status_page == 200 and consent is not None, status_page)
+
+    status, headers, body = request("POST", "/oauth/authorize", {
+        "client_id": client_id,
+        "redirect_uri": "http://127.0.0.1:9999/cb",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "scope": "bridge",
+        "state": "xyz",
+        "decision": "approve",
+        "consent": consent or "",
+    }, form=True, follow=False)
     location = headers.get("Location", "")
     code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query).get("code", [None])[0]
     record("authorization request returns a code", status in (302, 303) and code is not None,
            {"status": status, "location": location[:120]})
+
+    status_replay, headers_replay, _ = request("POST", "/oauth/authorize", {
+        "client_id": client_id,
+        "redirect_uri": "http://127.0.0.1:9999/cb",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "scope": "bridge",
+        "state": "xyz",
+        "decision": "approve",
+        "consent": consent or "",
+    }, form=True, follow=False)
+    record("a consent nonce cannot be replayed",
+           status_replay == 400 and "code=" not in headers_replay.get("Location", ""), {"status": status_replay})
+
+    status_health, _, health_body = request("GET", "/health")
+    record("health says only that the bridge is up",
+           status_health == 200 and "device" not in health_body.lower() and "schema" not in health_body.lower()
+           and "tools" not in health_body.lower(), health_body[:120])
 
     status, _, body = request("POST", "/oauth/token", {
         "grant_type": "authorization_code",

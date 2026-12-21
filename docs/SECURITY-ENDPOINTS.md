@@ -16,7 +16,7 @@ on port 8788 that exists only as the tunnel's origin:
 | Listener | Serves | Reachable from the internet |
 | --- | --- | --- |
 | `127.0.0.1:8787` | everything, including the admin API the dashboard uses | no |
-| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair`, `/health` only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
+| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/pair`, `/health` only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
 
 Anything else on the origin port answers `404`. So a public visitor cannot reach `/admin/*` at all,
 even with the admin token, and the dashboard keeps its loopback-only assumption. `tests/rate_limit_e2e.py`
@@ -26,14 +26,14 @@ asserts this against a running host: `/admin/status` on the origin port returns 
 
 | Endpoint | Reachable through the tunnel | What protects it |
 | --- | --- | --- |
-| `GET /health` | yes | Nothing but obscurity of the address: it returns status, device name, schema version and tool count. No token, no user data, no configuration. It is here so a client can tell "up" from "wrong address". |
+| `GET /health` | yes | Nothing but obscurity of the address, and it returns `{"status":"ok"}` and nothing else. The device name, schema version and tool count it used to return are gone: free reconnaissance for anyone who found the address. |
 | `POST /mcp` | yes | Bearer access token from the OAuth flow (or a paired token), checked before any tool runs; per-tool authorization against the active permission profile; every call audited. Rate limited to 240 requests/minute per source. |
-| `GET/POST /oauth/authorize` | yes | A browser flow that requires a human to approve on the machine: the consent page is rendered locally and the redirect must match a registered client. Rate limited with the token bucket's shared source accounting. |
-| `POST /oauth/token` | yes | Client id + PKCE verifier + single-use code or rotating refresh token. 20 requests/minute per source; 30 failures in a row locks that source out for 5 minutes. |
-| `POST /oauth/revoke` | yes | Requires a valid token to revoke. |
-| `POST /oauth/register` | yes | Free and stateless by design (dynamic client registration), so the only protection is the flood limit: 10/minute per source. A registered client still cannot do anything without a user-approved authorize step. |
+| `GET/POST /oauth/authorize` | **no** | Not mounted on the tunnel origin: 404 there. On loopback: a single-use consent nonce minted when the page is rendered, bound to every parameter of that request, 5 minute expiry, plus 10 requests/minute per source. |
+| `POST /oauth/token` | **no** | Not mounted on the tunnel origin. On loopback: client id + PKCE verifier + single-use code or rotating refresh token; 20 requests/minute per source, 30 failures in a row locks that source out for 5 minutes. |
+| `POST /oauth/revoke` | **no** | Not mounted on the tunnel origin; on loopback it requires a valid token to revoke. |
+| `POST /oauth/register` | **no** | Not mounted on the tunnel origin. On loopback it is free and stateless by design, so the only protection is the flood limit: 10/minute per source. |
 | `POST /pair` | yes | A 72-bit single-use code that expires in 5 minutes and can only be issued from the dashboard (loopback + admin token). 5 attempts/minute per source; 10 failed redemptions locks that source out for 15 minutes. |
-| `GET /.well-known/oauth-*` | yes | Public by design; they describe where to authenticate. No secrets. |
+| `GET /.well-known/oauth-*` | **no** | Not mounted on the tunnel origin. On loopback they describe where to authenticate; no secrets. |
 | `/admin/*` (status, connections, permissions, tasks, log, network, pairing, profile, tunnel, tunnel/start, tunnel/stop, tunnel/token, tunnel/token/clear, tunnel/agent/download, health) | **no** | Not mounted on the tunnel origin port at all (404). On the loopback port: `X-Bridge-Admin-Token`, a 64-hex per-install secret in a user-only file, plus 120 requests/minute per source. The tunnel controls are here, so only the dashboard can switch the tunnel on. |
 
 ## The numbers, and why
@@ -45,14 +45,17 @@ Set in `src/Bridge.Mcp/Security/RateLimiter.cs` and configurable under `RateLimi
 | --- | --- | --- | --- |
 | `/pair` | 5/minute | 10 failures → 15 minutes | A person pairs once per client. Ten failed redemptions in a row is a script, not a typo, and 15 minutes makes guessing a 72-bit code hopeless while a real user just waits. |
 | `/oauth/register` | 10/minute | none | Registration is free and stateless. The limit exists to stop a flood filling the database, not to protect a secret. |
+| `/oauth/authorize` | 10/minute | 5 minutes after 10 failures | Loopback only, but a page that issues codes should not be free to hammer. |
 | `/oauth/token` | 20/minute | 30 failures → 5 minutes | A client refreshes once an hour. 20 a minute leaves room for several clients and a reconnect storm, while a refresh loop per second is a bug or an attack. |
 | `/admin/*` | 300/minute | none | The dashboard refreshes every 3 seconds: status, profile and tunnel every tick, the four lists every fifth tick, roughly 60 calls a minute per window. 300 leaves room for several windows and a person clicking, and still bounds a loopback flood. The first number here was 120, which one window plus a scripted probe exceeded; the Windows dashboard probe caught it. |
 | `/mcp` | 240/minute | none | A tool call takes tens of milliseconds; 4 a second sustained is a busy assistant. The cap stops one source exhausting the connection slots. |
 
 Sources are counted per address. Behind the tunnel every connection arrives from the tunnel client on
-loopback, so the real address comes from `CF-Connecting-IP`, and that header is only believed when the
-connection really is loopback and the tunnel is running. A direct loopback client cannot pick its own
-bucket by lying about its address.
+loopback, so the real address comes from a forwarded header: `X-Forwarded-For` first (what ngrok sets),
+then `CF-Connecting-IP`, then `X-Real-IP`. They are only believed when the connection really is loopback
+and the tunnel is actually running, so a local client cannot pick its own bucket by lying. The first
+version read only `CF-Connecting-IP`, which ngrok does not send: every tunnel visitor collapsed into one
+bucket, and ten bad pairing attempts by one stranger would have locked pairing out for everyone.
 
 Refusals are `429` with `Retry-After` in seconds, and a JSON body naming the bucket. Windows are one
 minute, fixed, per source, and dropped after 5 minutes of silence so a scan cannot grow the table.
@@ -88,10 +91,25 @@ Four paths, in order of how likely they are to be needed:
    code no longer can.
 4. **Uninstall.** The uninstaller stops the bridge and then the tunnel client before deleting files.
 
+## The OAuth consent page: why it is not exposed
+
+The browser flow registers a client, renders a consent page and issues a code. Until this build the POST
+that approved a request accepted `decision=approve` from anyone: no session, no CSRF token, no proof that
+a person had seen the page. With dynamic registration open that was a complete bypass - register,
+approve, exchange, and hold a working bearer token without touching the machine. Found in review; fixed
+two ways:
+
+1. The consent page carries a nonce minted for that exact request, bound to every parameter, single use,
+   expiring in 5 minutes. A POST without it, with an invented one, or with different parameters is
+   refused with 400 before any code exists.
+2. The whole OAuth surface is no longer mounted on the tunnel origin. Even with the nonce, a consent page
+   with no owner session behind it is not a gate worth exposing. The remote path is a pairing code.
+
 ## What is still not protected
 
 Stated plainly, because it is the honest half of the table:
 
+- The OAuth browser flow is local only for now. Remote clients pair with a code from the dashboard.
 - Anyone who obtains a valid access token can use the bridge from the internet. The token is the
   boundary; the tunnel does not add a second one.
 - The public address is fixed for the account, so it is not a secret at all: the same string every time,

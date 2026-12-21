@@ -71,6 +71,53 @@ public sealed class OAuthService
     public bool IsRedirectUriAllowed(OAuthClient client, string redirectUri)
         => client.RedirectUris.Any(u => string.Equals(u, redirectUri, StringComparison.Ordinal));
 
+    /// <summary>
+    /// A consent request the owner has actually been shown. The nonce is minted when the page is
+    /// rendered, bound to every parameter of that specific request, single use and short lived, so a POST
+    /// that nobody looked at cannot approve anything.
+    /// </summary>
+    private sealed record ConsentRequest(string ClientId, string RedirectUri, string CodeChallenge,
+        string? CodeChallengeMethod, string? Scope, string? State, DateTimeOffset ExpiresAt);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ConsentRequest> _consents = new();
+
+    public static readonly TimeSpan ConsentLifetime = TimeSpan.FromMinutes(5);
+
+    public string CreateConsentRequest(string clientId, string redirectUri, string codeChallenge,
+        string? codeChallengeMethod, string? scope, string? state)
+    {
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        _consents[nonce] = new ConsentRequest(clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, state,
+            DateTimeOffset.UtcNow.Add(ConsentLifetime));
+        SweepConsents();
+        return nonce;
+    }
+
+    /// <summary>
+    /// Consumes a nonce. Returns false when it is unknown, expired, already used, or does not match the
+    /// parameters being submitted - which covers a replay, a stale page, and a form assembled by hand.
+    /// </summary>
+    public bool TryRedeemConsent(string? nonce, string clientId, string redirectUri, string codeChallenge,
+        string? codeChallengeMethod, string? scope, string? state)
+    {
+        if (string.IsNullOrWhiteSpace(nonce)) return false;
+        if (!_consents.TryRemove(nonce, out var request)) return false;
+        if (request.ExpiresAt < DateTimeOffset.UtcNow) return false;
+        return string.Equals(request.ClientId, clientId, StringComparison.Ordinal)
+               && string.Equals(request.RedirectUri, redirectUri, StringComparison.Ordinal)
+               && string.Equals(request.CodeChallenge, codeChallenge, StringComparison.Ordinal)
+               && string.Equals(request.CodeChallengeMethod ?? "", codeChallengeMethod ?? "", StringComparison.Ordinal)
+               && string.Equals(request.Scope ?? "", scope ?? "", StringComparison.Ordinal)
+               && string.Equals(request.State ?? "", state ?? "", StringComparison.Ordinal);
+    }
+
+    private void SweepConsents()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var entry in _consents)
+            if (entry.Value.ExpiresAt < now) _consents.TryRemove(entry.Key, out _);
+    }
+
     /// <summary>Validates an authorization request and returns the code, or null with a reason.</summary>
     public (string? Code, string? Error) CreateAuthorizationCode(string clientId, string redirectUri, string codeChallenge,
         string? codeChallengeMethod, string? scope)

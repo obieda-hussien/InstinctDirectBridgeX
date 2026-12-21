@@ -6,8 +6,8 @@ only been compiled, and from what has to be checked on the real machine.
 This build adds the thing he asked for after the pairing question: the bridge can be reached from the
 internet through an outbound tunnel, and the security around that is the point of the release.
 
-Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,813,163 bytes, SHA-256
-`28b6db34a0866f4102239df65eb903028787f35a0f928281d0d6e9bfd2035311`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,818,789 bytes, SHA-256
+`ccd56db4b76263efdb7b071fe79e5a9915115efdd986ad7a88d40e9f9a309d1a`. Unsigned.
 
 ## What is new
 
@@ -35,6 +35,12 @@ Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,813,163 bytes, SHA-2
   on the account), and tells the user to treat the machine as exposed. The tunnel is also torn down on
   host shutdown, on a crash (Windows job object, `KILL_ON_JOB_CLOSE`, so the kernel does it), and on
   uninstall.
+- **The tunnel serves three routes only: `/mcp`, `/pair` and `/health`.** The admin API and the whole
+  OAuth surface answer 404 on the tunnel origin. The browser consent flow stays local because its consent
+  page had no owner session behind it: a POST carrying `decision=approve` from anyone issued a code, and
+  with dynamic registration open that was a complete bypass. It now requires a single-use nonce minted
+  with the page, bound to every parameter and expiring in five minutes, and it is not exposed at all. The
+  remote path is a pairing code from the dashboard.
 - **The tunnel cannot reach the admin API.** The tunnel points at a second loopback listener on port
   8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and `/health`. `/admin/*` is not
   mounted there and answers 404, so the dashboard surface keeps its loopback-only assumption.
@@ -54,14 +60,19 @@ Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,813,163 bytes, SHA-2
 
 Run and passed in this build:
 
-- 108 unit tests, 17 of them new for this feature: the rate limiter (limit, window rollover, per-source
+- 116 unit tests, 25 of them new for this feature: the rate limiter (limit, window rollover, per-source
   isolation, lockout and expiry, success clears failures, sweep), the kill switch against a real child
   process (pid gone after the stop, not just a flag), the ngrok provider (address parsed from the
   agent's own JSON log and not from ordinary lines, error lines recognised, `--upstream-tls-verify` and
   our CA present with no skip-anything flag, the token absent from the command line, a missing token
   reported instead of starting), the encrypted token round trip, and the agent download (a file that
   does not match the published hash is refused and deleted, a matching one is installed where the
-  provider looks for it).
+  provider looks for it), plus the consent nonce (single use, bound to its request, an invented or missing
+  one approves nothing) and the forwarded-source keying (two forwarded addresses count separately, and
+  headers are ignored when the tunnel is down or the peer is not loopback).
+- `tests/oauth_e2e.py` (15 checks): a forged approval produces no code, an invented consent nonce
+  produces no code, a consent nonce cannot be replayed, the real page-then-approve flow still issues a
+  code, and `/health` says only that the bridge is up.
 - `tests/rate_limit_e2e.py` (13 checks, against a running host): the origin port serves `/health` and
   OAuth metadata and returns **404** for `/admin/status` and `/admin/tunnel`; `/pair` refuses with `429`
   plus `Retry-After` once the limit is passed; registration and token are limited in their own buckets;

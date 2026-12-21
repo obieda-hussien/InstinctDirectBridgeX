@@ -60,6 +60,7 @@ public sealed class RateLimitMiddleware
     {
         if (path.StartsWith("/pair", StringComparison.OrdinalIgnoreCase)) return "pair";
         if (path.StartsWith("/oauth/register", StringComparison.OrdinalIgnoreCase)) return "register";
+        if (path.StartsWith("/oauth/authorize", StringComparison.OrdinalIgnoreCase)) return "authorize";
         if (path.StartsWith("/oauth/token", StringComparison.OrdinalIgnoreCase)) return "token";
         if (path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)) return "admin";
         if (path.StartsWith("/mcp", StringComparison.OrdinalIgnoreCase)) return "mcp";
@@ -70,6 +71,7 @@ public sealed class RateLimitMiddleware
     {
         "pair" => (_options.PairPerMinute, _options.PairLockoutAfterFailures, _options.PairLockoutMinutes),
         "register" => (_options.RegisterPerMinute, 0, 0),
+        "authorize" => (_options.AuthorizePerMinute, 10, 5),
         "token" => (_options.TokenPerMinute, _options.TokenLockoutAfterFailures, _options.TokenLockoutMinutes),
         "admin" => (_options.AdminPerMinute, 0, 0),
         _ => (_options.McpPerMinute, 0, 0)
@@ -82,13 +84,34 @@ public sealed class RateLimitMiddleware
     /// any client could pick its own bucket by lying about its address.
     /// </summary>
     private string Source(HttpContext context)
+        => SourceFor(context.Connection.RemoteIpAddress,
+            header => context.Request.Headers[header].ToString(), _tunnel.IsRunning);
+
+    /// <summary>
+    /// Which source a request counts against.
+    ///
+    /// Behind a tunnel every connection arrives from the tunnel agent on loopback, so the real address is
+    /// in a header the provider sets. ngrok sets X-Forwarded-For, Cloudflare sets CF-Connecting-IP, and
+    /// X-Real-IP is the other common one - all three are honoured, in that order. They are only believed
+    /// when the connection really is the loopback hop and the tunnel is actually running, because
+    /// otherwise any local client could choose its own bucket by lying about its address.
+    /// </summary>
+    public static string SourceFor(IPAddress? remote, Func<string, string?> header, bool tunnelRunning)
     {
-        var remote = context.Connection.RemoteIpAddress;
         var loopback = remote is not null && IPAddress.IsLoopback(remote);
-        if (loopback && _tunnel.IsRunning)
+        if (loopback && tunnelRunning)
         {
-            var forwarded = context.Request.Headers["CF-Connecting-IP"].ToString();
-            if (!string.IsNullOrWhiteSpace(forwarded)) return "tunnel:" + forwarded.Trim();
+            var forwardedFor = header("X-Forwarded-For");
+            if (!string.IsNullOrWhiteSpace(forwardedFor))
+            {
+                var first = forwardedFor.Split(',')[0].Trim();
+                if (first.Length > 0) return "tunnel:" + first;
+            }
+            foreach (var name in new[] { "CF-Connecting-IP", "X-Real-IP" })
+            {
+                var value = header(name);
+                if (!string.IsNullOrWhiteSpace(value)) return "tunnel:" + value.Trim();
+            }
         }
         return remote?.ToString() ?? "unknown";
     }
