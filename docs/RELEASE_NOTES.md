@@ -43,6 +43,10 @@ pointed at.
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.3.0-pre-setup.exe`, 191,753,791 bytes, SHA-256
+`4d5b02b85124df68684f2c61a4afb784dfcfc039eb9acb31e69a0e43d3ba0148`. Unsigned, built by the windows e2e
+job from commit `c6c4c2d`, uninstall entry reads 0.3.0-pre.
+
 - 124 unit tests, including two new ones: a replayed refresh token kills the family including the
   newest access token, and a token result names the client it was issued to.
 - `tests/remote_refresh_e2e.py`, 15 checks against a running host, all passing on Linux: pair over the
