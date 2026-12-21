@@ -35,7 +35,10 @@ public static class CertificateStore
         WriteSecret(passPath, password);
         File.WriteAllText(ThumbprintPath(certificateDirectory), certificate.Thumbprint ?? "");
         RestrictFile(pfx);
-        return certificate;
+        // Reload from disk rather than returning the in-memory certificate: on Windows the TLS
+        // stack cannot serve a handshake from a certificate whose private key was never persisted
+        // to a key container, and the in-memory one is exactly that.
+        return Load(certificateDirectory);
     }
 
     public static X509Certificate2 Load(string certificateDirectory)
@@ -45,8 +48,18 @@ public static class CertificateStore
         if (!File.Exists(pfx)) throw new FileNotFoundException("bridge certificate not found", pfx);
         if (!File.Exists(passPath)) throw new FileNotFoundException("bridge certificate password not found", passPath);
         var password = File.ReadAllText(passPath).Trim();
-        return X509CertificateLoader.LoadPkcs12FromFile(pfx, password, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+        return X509CertificateLoader.LoadPkcs12FromFile(pfx, password, KeyFlags());
     }
+
+    /// <summary>
+    /// Windows SChannel refuses a server handshake when the certificate's private key is ephemeral,
+    /// so on Windows the key is persisted in the current user's key store. Unix has no such
+    /// restriction and keeps the key out of any store.
+    /// </summary>
+    private static X509KeyStorageFlags KeyFlags()
+        => OperatingSystem.IsWindows()
+            ? X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable
+            : X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet;
 
     public static string Thumbprint(string certificateDirectory)
     {
