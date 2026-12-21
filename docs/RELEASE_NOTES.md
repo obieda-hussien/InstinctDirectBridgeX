@@ -34,6 +34,10 @@ document, which was the friction the feature exists to remove.
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.4.0-pre-setup.exe`, 191,771,231 bytes, SHA-256
+`ae6f6a55fafb49123f0840c861f2fdea9b8076683dca94a29570e8f85b613d50`. Unsigned, built by the windows e2e
+job from `f067662`, uninstall entry reads 0.4.0-pre.
+
 - 149 unit tests, including the prompt text, the UTF-8 shell contract and the probe classifier.
 - `tests/tunnel_restart_e2e.py` 25 checks: the flag starts off; switching it on makes the host try by
   itself; a failed reconnect is journalled, leaves the tunnel off and leaves no process; switching it
