@@ -169,6 +169,7 @@ public static class AdminEndpoints
                 EnabledInConfig = options.Tunnel.Enabled,
                 OriginPort = options.Tunnel.OriginPort,
                 ClientFound = tunnel.ClientAvailable,
+                AgentPath = tunnel.ClientPath,
                 Provider = tunnel.ProviderName,
                 ConfiguredHostname = string.IsNullOrWhiteSpace(options.Tunnel.PublicHostname) ? null : options.Tunnel.PublicHostname,
                 LastKnownAddress = tunnel.LastKnownAddress,

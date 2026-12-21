@@ -16,10 +16,11 @@ on port 8788 that exists only as the tunnel's origin:
 | Listener | Serves | Reachable from the internet |
 | --- | --- | --- |
 | `127.0.0.1:8787` | everything, including the admin API the dashboard uses | no |
-| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/pair`, `/health` only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
+| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/pair`, `/health`, and `/oauth/token` for the `refresh_token` grant only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
 
 Anything else on the origin port answers `404`. So a public visitor cannot reach `/admin/*` at all,
-even with the admin token, and the dashboard keeps its loopback-only assumption. `tests/rate_limit_e2e.py`
+even with the admin token, and the dashboard keeps its loopback-only assumption. The one route that was
+added after the first release is `/oauth/token`, and only for the refresh grant - see the table. `tests/rate_limit_e2e.py`
 asserts this against a running host: `/admin/status` on the origin port returns 404, not 401.
 
 ## Endpoints
@@ -29,7 +30,7 @@ asserts this against a running host: `/admin/status` on the origin port returns 
 | `GET /health` | yes | Nothing but obscurity of the address, and it returns `{"status":"ok"}` and nothing else. The device name, schema version and tool count it used to return are gone: free reconnaissance for anyone who found the address. |
 | `POST /mcp` | yes | Bearer access token from the OAuth flow (or a paired token), checked before any tool runs; per-tool authorization against the active permission profile; every call audited. Rate limited to 240 requests/minute per source. |
 | `GET/POST /oauth/authorize` | **no** | Not mounted on the tunnel origin: 404 there. On loopback: a single-use consent nonce minted when the page is rendered, bound to every parameter of that request, 5 minute expiry, plus 10 requests/minute per source. |
-| `POST /oauth/token` | **no** | Not mounted on the tunnel origin. On loopback: client id + PKCE verifier + single-use code or rotating refresh token; 20 requests/minute per source, 30 failures in a row locks that source out for 5 minutes. |
+| `POST /oauth/token` | **refresh grant only** | On the tunnel origin only `grant_type=refresh_token` is accepted; the authorization-code exchange and every other grant answer `400 unsupported_grant_type` there. That is what lets a paired client renew itself for the refresh token's 30-day life instead of needing the owner at the keyboard every hour. On both ports: rotating refresh token with reuse detection (presenting a spent one revokes the whole family), 20 requests/minute per source, 30 failures in a row locks that source out for 5 minutes. `tests/remote_refresh_e2e.py` drives all of it against a running host. |
 | `POST /oauth/revoke` | **no** | Not mounted on the tunnel origin; on loopback it requires a valid token to revoke. |
 | `POST /oauth/register` | **no** | Not mounted on the tunnel origin. On loopback it is free and stateless by design, so the only protection is the flood limit: 10/minute per source. |
 | `POST /pair` | yes | A 72-bit single-use code that expires in 5 minutes and can only be issued from the dashboard (loopback + admin token). 5 attempts/minute per source; 10 failed redemptions locks that source out for 15 minutes. |

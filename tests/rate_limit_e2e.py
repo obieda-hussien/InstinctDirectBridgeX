@@ -53,8 +53,10 @@ def main():
     status, _, body = request("GET", ORIGIN + "/admin/tunnel", headers={"X-Bridge-Admin-Token": "irrelevant"})
     record("origin port refuses the tunnel controls", status == 404, str(status) + " " + body[:120])
 
-    # The OAuth surface is deliberately not mounted on the tunnel origin: the consent page has no owner
-    # session behind it yet, so the remote path is a pairing code. 404 is the requirement, not a bug.
+    # The OAuth surface is deliberately not mounted on the tunnel origin, with one exception: the token
+    # endpoint is, for the refresh_token grant only, so a paired client can renew itself (see
+    # remote_refresh_e2e.py). The consent page has no owner session behind it, so the remote path in is
+    # a pairing code. 404 for the rest is the requirement, not a bug.
     status, _, body = request("GET", ORIGIN + "/.well-known/oauth-authorization-server")
     record("origin port does not serve the OAuth surface", status == 404, status)
 

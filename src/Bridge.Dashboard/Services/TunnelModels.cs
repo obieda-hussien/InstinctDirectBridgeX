@@ -17,7 +17,8 @@ public sealed record TunnelStatusDto(
     string? LastKnownAddress = null,
     string? AgentVersion = null,
     bool CrashGuardActive = true,
-    bool AddressAnswering = true);
+    bool AddressAnswering = true,
+    string? AgentPath = null);
 
 public sealed record TunnelTokenResultDto(bool Configured, string? Provider);
 public sealed record AgentDownloadResultDto(bool Ok, string? Path, string? Error);

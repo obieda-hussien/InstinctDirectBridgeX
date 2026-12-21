@@ -126,7 +126,28 @@ public sealed class OAuthTests : IDisposable
 
         Assert.Null(_oauth.Refresh(first.RefreshToken, client.ClientId, out var reuseError));
         Assert.Equal("token_revoked", reuseError);
-        Assert.True(_oauth.ValidateAccessToken(second.AccessToken).Valid);
+
+        // Presenting a rotated refresh token again kills the whole family, not just the replayed copy:
+        // that is the theft detection, and it is why the token the second refresh returned also stops
+        // working. A real client that loses its family pairs again; a thief gets nothing.
+        Assert.False(_oauth.ValidateAccessToken(second.AccessToken).Valid);
+        Assert.Null(_oauth.Refresh(second.RefreshToken, client.ClientId, out var familyError));
+        Assert.Equal("token_revoked", familyError);
+    }
+
+    [Fact]
+    public void TokenResultNamesTheClientItWasIssuedTo()
+    {
+        var client = Register();
+        var verifier = NewVerifier();
+        var redirect = "http://127.0.0.1:9999/callback";
+        var (code, _) = _oauth.CreateAuthorizationCode(client.ClientId, redirect, Challenge(verifier), "S256", "bridge");
+        var tokens = _oauth.ExchangeCode(code!, client.ClientId, redirect, verifier, out _)!;
+
+        // /pair hands a client a token and nothing else, so the client id has to travel with it or the
+        // client cannot refresh: /oauth/token requires client_id.
+        Assert.Equal(client.ClientId, tokens.ClientId);
+        Assert.Equal(client.ClientId, _oauth.Refresh(tokens.RefreshToken, client.ClientId, out _)!.ClientId);
     }
 
     [Fact]

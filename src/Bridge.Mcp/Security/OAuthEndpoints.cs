@@ -190,6 +190,18 @@ public static class OAuthEndpoints
             catch { return TokenError("invalid_request"); }
             var grantType = form["grant_type"].ToString();
 
+            // On the tunnel origin this endpoint does one job: exchange a refresh token that a client
+            // already holds. The authorization-code exchange stays loopback-only, because the code comes
+            // from the browser consent flow, which is not exposed. A paired client renews itself for the
+            // refresh token's lifetime instead of needing the owner at the keyboard every hour.
+            if (request.HttpContext.Connection.LocalPort == options.Tunnel.OriginPort &&
+                !string.Equals(grantType, "refresh_token", StringComparison.Ordinal))
+            {
+                audit.Record("oauth", "token_issued", "denied",
+                    detail: "grant " + grantType + " refused on the tunnel origin; only refresh_token is accepted there");
+                return TokenError("unsupported_grant_type");
+            }
+
             if (string.Equals(grantType, "authorization_code", StringComparison.Ordinal))
             {
                 var tokens = oauth.ExchangeCode(form["code"].ToString(), form["client_id"].ToString(),
@@ -257,7 +269,10 @@ public static class OAuthEndpoints
         token_type = tokens.TokenType,
         expires_in = tokens.ExpiresIn,
         refresh_token = tokens.RefreshToken,
-        scope = tokens.Scope
+        scope = tokens.Scope,
+        // The client needs this to refresh: /oauth/token requires it, and a paired client has no other
+        // way to learn which client id it was issued under.
+        client_id = tokens.ClientId
     };
 
     private static IResult TokenError(string error) => Results.Json(new
@@ -429,7 +444,23 @@ public static class BearerAuth
             return;
         }
 
+        // Who is acting, for the audit journal: the client this token was issued to, and a short
+        // fingerprint of the token itself, so two clients of the same kind are distinguishable without
+        // ever writing a usable token into a log.
+        context.Items[ClientItem] = validation.ClientId;
+        context.Items[TokenItem] = Fingerprint(token);
+
         await next(context);
     }
+
+    public const string ClientItem = "bridge.client_id";
+    public const string TokenItem = "bridge.token_fingerprint";
+
+    /// <summary>A 12-hex-character SHA-256 prefix of the token. Not reversible into the token.</summary>
+    public static string Fingerprint(string? token)
+        => string.IsNullOrEmpty(token)
+            ? "none"
+            : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)))[..12].ToLowerInvariant();
 }
+
 

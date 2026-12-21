@@ -7,7 +7,8 @@ namespace Bridge.Core.Security;
 
 public sealed record OAuthClient(string ClientId, string ClientName, string[] RedirectUris, DateTimeOffset CreatedAt);
 
-public sealed record TokenResult(string AccessToken, string RefreshToken, int ExpiresIn, string Scope, string TokenType = "Bearer");
+public sealed record TokenResult(string AccessToken, string RefreshToken, int ExpiresIn, string Scope,
+    string TokenType = "Bearer", string ClientId = "");
 
 public sealed record TokenValidation(bool Valid, string? ClientId, string? Scope, string? Reason);
 
@@ -145,7 +146,18 @@ public sealed class OAuthService
 
         if (rows.Count == 0) { error = "invalid_grant"; return null; }
         var record = rows[0];
-        if (record.RevokedAt is not null) { error = "token_revoked"; return null; }
+        if (record.RevokedAt is not null)
+        {
+            // A refresh token that was already rotated being presented again means either a replay or a
+            // stolen copy. Both are answered the same way: the whole family dies, so the copy the thief
+            // is holding is worthless and the real client has to pair again. This is the reuse detection
+            // OAuth 2.1 asks for, and it is why rotation alone is not enough.
+            if (!string.IsNullOrWhiteSpace(record.Family))
+                Sql.Exec(conn, "UPDATE oauth_token SET revoked_at = $ts WHERE family_id = $family AND revoked_at IS NULL",
+                    ("$ts", DateTimeOffset.UtcNow.ToString("O")), ("$family", record.Family));
+            error = "token_revoked";
+            return null;
+        }
         if (record.ExpiresAt < DateTimeOffset.UtcNow) { error = "token_expired"; return null; }
         if (!string.Equals(record.ClientId, clientId, StringComparison.Ordinal)) { error = "client_mismatch"; return null; }
 
@@ -175,7 +187,7 @@ public sealed class OAuthService
             """, ("$hash", Hash(refresh)), ("$client", clientId), ("$scope", scope),
             ("$now", now.ToString("O")), ("$expires", now.AddSeconds(refreshLifetime).ToString("O")), ("$family", familyId));
 
-        return new TokenResult(access, refresh, accessLifetime, scope);
+        return new TokenResult(access, refresh, accessLifetime, scope, ClientId: clientId);
     }
 
     public TokenValidation ValidateAccessToken(string? token)

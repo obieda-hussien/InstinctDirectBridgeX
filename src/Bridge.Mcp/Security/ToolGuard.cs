@@ -51,13 +51,20 @@ public static class ToolGuard
             return;
         }
 
+        // Who is acting. BearerAuth put the client id and the token fingerprint on the context; the
+        // journal answers "which client, which token" instead of "a client did it".
+        var client = context.Items[BearerAuth.ClientItem] as string;
+        var tokenFingerprint = context.Items[BearerAuth.TokenItem] as string;
+        var actor = string.IsNullOrWhiteSpace(client) ? Actor : "client:" + client;
+        var who = "token " + (tokenFingerprint ?? "unknown");
+
         foreach (var call in calls)
         {
             var result = authorizer.Authorize(call.Tool, runtime.ActiveProfile);
             if (result.IsAllowed) continue;
 
-            journal.Record(Actor, "authorization", "denied", call.Tool, target: null,
-                detail: result.Reason + " (profile " + runtime.ActiveProfile + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+            journal.Record(actor, "authorization", "denied", call.Tool, target: null,
+                detail: result.Reason + " (profile " + runtime.ActiveProfile + ", " + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
 
             context.Response.StatusCode = StatusCodes.Status200OK;
             context.Response.ContentType = "application/json";
@@ -82,8 +89,8 @@ public static class ToolGuard
             stopwatch.Stop();
             foreach (var call in calls)
             {
-                journal.Record(Actor, "tool_call", outcome, call.Tool, target: null,
-                    detail: stopwatch.ElapsedMilliseconds + "ms", correlationId: call.Id, argsHash: call.ArgsHash);
+                journal.Record(actor, "tool_call", outcome, call.Tool, target: null,
+                    detail: stopwatch.ElapsedMilliseconds + "ms, " + who, correlationId: call.Id, argsHash: call.ArgsHash);
             }
         }
     }

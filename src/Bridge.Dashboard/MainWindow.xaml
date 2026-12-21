@@ -276,15 +276,20 @@
                                            Text="The token is stored encrypted in the bridge data directory (DPAPI, bound to your Windows account). It is never shown again, never logged and never written to the audit journal. Clearing it is immediate: with no token the tunnel cannot start at all." />
 
                                 <TextBlock Text="AGENT" Style="{StaticResource CardLabel}" Margin="0,16,0,0" />
+                                <!-- Two states, two texts. Telling a user to download something that is already on
+                                     the disk is the same defect as pointing at a button that is not there. -->
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,6"
+                                           Visibility="{Binding TunnelAgentMissing, Converter={StaticResource BoolToVis}}"
                                            Text="The ngrok agent is not bundled with this installer. Press the button to download it from ngrok's own release; the file is checked against the SHA-256 ngrok publishes before it is used, and anything that does not match is refused and deleted." />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,6"
+                                           Visibility="{Binding TunnelClientFound, Converter={StaticResource BoolToVis}}"
+                                           Text="{Binding TunnelAgentInstalledText}" />
                                 <Button Content="Get the ngrok agent" Command="{Binding DownloadTunnelAgentCommand}"
                                         HorizontalAlignment="Left" />
                                 <TextBlock Text="{Binding TunnelAgentStatus}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,6,0,0"
-                                           Text="If the download cannot happen, install it yourself from ngrok.com/download and press Refresh: the bridge finds ngrok.exe on the PATH or in %LOCALAPPDATA%
-grok." />
+                                           Text="If the download cannot happen, install it yourself from ngrok.com/download and press Refresh: the bridge finds ngrok.exe on the PATH or in %LOCALAPPDATA%\ngrok." />
                             </StackPanel>
                         </Border>
 

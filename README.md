@@ -117,15 +117,17 @@ domain the hostname never disappears, so an answer means something is still serv
 also stopped on host shutdown, on a crash (the agent runs in a Windows job object with
 `KILL_ON_JOB_CLOSE`, so the kernel kills it), and by the uninstaller.
 
-The tunnel points at a second loopback listener on port 8788 that serves only `/mcp`, `/pair` and
-`/health`; `/admin/*` and the whole `/oauth/*` surface are not mounted there, so the dashboard API and
-the browser consent flow stay loopback-only. The remote path is a pairing code issued from the dashboard. Every public endpoint is rate limited and the pairing and token routes lock a source out
+The tunnel points at a second loopback listener on port 8788 that serves only `/mcp`, `/pair`,
+`/health` and `/oauth/token` - and on that port the token endpoint accepts the `refresh_token` grant
+only, so a paired client renews itself while the authorization-code exchange and the consent page stay
+loopback-only. `/admin/*` and the rest of the `/oauth/*` surface are not mounted there, so the dashboard
+API and the browser flow keep their loopback-only assumption. The remote path is a pairing code issued from the dashboard. Every public endpoint is rate limited and the pairing and token routes lock a source out
 after repeated failures. The hop from the agent to the bridge is verified: the agent is given
 `--upstream-tls-verify` with the bridge certificate as its CA, so nothing is accepted blindly.
 `docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits and the TLS
 arrangement.
 
-**Maintenance note.** That allowlist is a hard-coded list of three paths in `BridgeHost.cs:156-157`.
+**Maintenance note.** That allowlist is a hard-coded list of four paths in `BridgeHost.cs:156-161`.
 Adding a public route anywhere else - a new endpoint, a new well-known document, a provider callback -
 does nothing until the path is added there; until then the route works on the loopback port and answers
 404 on the tunnel, which reads like a broken feature rather than a missing line. If a new route is

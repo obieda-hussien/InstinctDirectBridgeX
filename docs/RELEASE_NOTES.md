@@ -1,3 +1,65 @@
+# Release notes - v0.3.0-pre
+
+Pre-release. Not a finished product. This one is about a defect the first real remote client hit
+within an hour of connecting: it could not renew itself.
+
+## The defect
+
+Pairing issued an access token that died after 3600 seconds and a refresh token good for 30 days - and
+the token endpoint was not reachable on the tunnel origin at all, so there was nothing to refresh
+against. `/pair` did not name the client either, and `/oauth/token` requires a `client_id`. A remote
+client's only way to continue was a fresh one-time code from the dashboard, which needs the owner
+sitting at the keyboard. That defeats remote access.
+
+## What changed
+
+- **`/oauth/token` is now on the tunnel origin, for the `refresh_token` grant only** (`BridgeHost.cs:160`,
+  `Security/OAuthEndpoints.cs:197-203`). Every other grant answers `400 unsupported_grant_type` there,
+  so the authorization-code exchange and the consent page stay loopback-only. `tests/remote_refresh_e2e.py`
+  drives a pair, a refresh, a replay and both refusals against a running host: 15 checks.
+- **`/pair` now returns `client_id`** (`OAuthEndpoints.cs:275`, `TokenResult.ClientId`), so the
+  client it just paired can actually use the token endpoint.
+- **Refresh reuse now revokes the whole token family** (`OAuthService.cs:148-164`). A replayed refresh
+  token means a copy leaked or the client is confused; either way the family dies and the client pairs
+  again. That is the theft detection OAuth 2.1 asks for, and it replaces "the old token stops working
+  but the new one keeps working", which left a thief holding a live token.
+- **The audit journal names who acted** (`Security/ToolGuard.cs:54-59`, `BearerAuth.ClientItem` at `Security/OAuthEndpoints.cs:452-453`). Rows read
+  `client:paired-...` and carry a 12-character SHA-256 fingerprint of the token in the detail, instead
+  of the flat `mcp-client` every row used to share. Measured on a live host: actor
+  `client:paired-70e3aad777508c1f`, action `tool_call`, tool `bridge.ping`, detail `102ms, token 08ba63f54de1`.
+- **The AGENT card tells the truth in both states** (`MainWindow.xaml:279-293`, `TunnelAgentInstalledText`).
+  It used to say "press the button to download it" whether or not the agent was installed, which read as
+  "not downloaded" on a machine where the tunnel had just run. It now shows where the agent was found
+  (`TunnelService.ClientPath`, `AdminEndpoints.cs:172`) when it is present, and only explains the
+  download when it is missing. The `%LOCALAPPDATA% grok.` typo - a real line break where `\ngrok`
+  belonged - is fixed.
+
+## Already covered, checked rather than assumed
+
+`/pair` brute force: the limit and the lockout already existed (`Security/RateLimitMiddleware.cs:70-79`,
+`RateLimitOptions.PairPerMinute = 5`, lockout after failures), and `tests/rate_limit_e2e.py` already
+proved the 429 and the `Retry-After` against a running host. Nothing was added; the evidence was
+pointed at.
+
+## Verified
+
+- 124 unit tests, including two new ones: a replayed refresh token kills the family including the
+  newest access token, and a token result names the client it was issued to.
+- `tests/remote_refresh_e2e.py`, 15 checks against a running host, all passing on Linux: pair over the
+  origin port, refresh over the origin port, rotation, replay refusal, family death on both ports, and
+  the authorization-code grant refused there.
+- The dashboard, installer and Windows jobs re-run in CI on this commit; the artifacts are the evidence,
+  as before.
+
+## Still not proven
+
+- The ngrok handshake from his network is now proven once, by his own first Connect on 22 December
+  2026 (a paired client called 70 tools and read a file through the public address). The CI job that
+  would repeat it still skips without `NGROK_AUTHTOKEN`; its name says so.
+- The kill switch against a real public address, from outside.
+- The job-object crash path: unit tests only.
+- Behaviour at the free plan's 20,000 requests / 1 GB ceiling.
+
 # Release notes - v0.2.4-pre
 
 Pre-release. Not a finished product. The sections below separate what was run and passed from what has

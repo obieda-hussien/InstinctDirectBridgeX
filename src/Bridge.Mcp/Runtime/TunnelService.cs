@@ -343,6 +343,10 @@ public sealed class TunnelService : IAsyncDisposable
     /// <summary>Whether a tunnel client binary was found where the host expects it.</summary>
     public bool ClientAvailable => _provider.ResolveClient() is not null;
 
+    /// <summary>Where the client was found, so the window can say it instead of telling the user to
+    /// download something that is already there.</summary>
+    public string? ClientPath => _provider.ResolveClient();
+
     public async ValueTask DisposeAsync()
     {
         try { await StopAsync(CancellationToken.None); } catch { /* shutdown */ }

@@ -37,6 +37,8 @@ jobs:
           for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8842/health > /dev/null && break; done
           python3 tests/rate_limit_e2e.py http://127.0.0.1:8842 http://127.0.0.1:8843 "$DATA/dashboard.token"
           RC=$?
+          # A paired client has to renew itself over the tunnel origin, with no human at the keyboard.
+          python3 tests/remote_refresh_e2e.py http://127.0.0.1:8842 http://127.0.0.1:8843 "$DATA/dashboard.token" || RC=1
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
       - name: OAuth consent and token flow (linux)

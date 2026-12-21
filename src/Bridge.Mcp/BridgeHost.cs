@@ -142,11 +142,12 @@ public static class BridgeHost
             listenUrl + options.Server.AdminPath, Path.Combine(options.DataDirectory, "dashboard.token"));
 
         // Anything arriving on the tunnel-origin port is, by definition, reachable from the internet.
-        // Only three routes are mounted there: the MCP endpoint, the single-use pairing code (which only
-        // the dashboard can issue, so a person on the machine is always in the loop) and a bare health
-        // check. The admin API answers 404, and so does the whole OAuth surface: the consent page has no
-        // owner session behind it yet, and a consent page that any POST can approve is not a gate. The
-        // browser flow stays on loopback until that changes; the remote path is pairing.
+        // Four routes are mounted there: the MCP endpoint, the single-use pairing code (which only the
+        // dashboard can issue, so a person on the machine is always in the loop), a bare health check,
+        // and the token endpoint - which on this port accepts the refresh_token grant only, so a client
+        // that has paired can renew itself without the owner at the keyboard. The authorization-code
+        // exchange and the consent page stay loopback-only: the consent page has no owner session behind
+        // it, and a consent page any POST can approve is not a gate. The admin API answers 404 here.
         app.Use(async (context, next) =>
         {
             if (IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.Loopback) &&
@@ -155,7 +156,8 @@ public static class BridgeHost
                 var path = context.Request.Path;
                 var allowed = path.StartsWithSegments(options.Server.McpPath)
                               || path.StartsWithSegments("/pair")
-                              || path.StartsWithSegments("/health");
+                              || path.StartsWithSegments("/health")
+                              || path.StartsWithSegments("/oauth/token");
                 if (!allowed)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;

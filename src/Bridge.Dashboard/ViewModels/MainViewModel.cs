@@ -149,6 +149,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool TunnelAgentMissing => !TunnelClientFound;
 
+    private string _tunnelAgentPath = "";
+    public string TunnelAgentPath
+    {
+        get => _tunnelAgentPath;
+        private set
+        {
+            if (!Set(ref _tunnelAgentPath, value)) return;
+            Raise(nameof(TunnelAgentInstalledText));
+        }
+    }
+
+    /// <summary>Shown instead of the "press the button to download it" paragraph once the agent is
+    /// there, so the card never tells the user to fetch something they already have.</summary>
+    public string TunnelAgentInstalledText => string.IsNullOrWhiteSpace(TunnelAgentPath)
+        ? "The ngrok agent is installed. Press the button only to fetch it again or repair it."
+        : "The ngrok agent is installed at " + TunnelAgentPath + ". Press the button only to fetch it again or repair it.";
+
     /// <summary>Connecting cannot work without the agent, so the button is disabled rather than left to
     /// fail on press. Disconnecting always stays available.</summary>
     public bool CanToggleTunnel => TunnelRunning || TunnelClientFound;
@@ -296,6 +313,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         TunnelRunning = tunnel.Running;
         TunnelClientFound = tunnel.ClientFound;
+        TunnelAgentPath = tunnel.AgentPath ?? "";
         TunnelTokenConfigured = tunnel.TokenConfigured;
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
         // PublicUrl only exists while the tunnel is up. When it is down the tab must still name the
