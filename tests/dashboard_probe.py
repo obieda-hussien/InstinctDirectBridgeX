@@ -140,6 +140,36 @@ def main():
             print("back on the first tab after %d tabs" % index)
             break
 
+    # Pairing: the call that issues a code is a POST, and it is the one that broke on his machine.
+    # Walk to the last tab, press its button, and read the result out of the window.
+    pairing = {"attempted": False, "ok": False, "texts": []}
+    for _ in range(6):
+        call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
+        time.sleep(0.8)
+    for _ in range(3):
+        call(token, "desktop.send_keys", {"chord": "ctrl+shift+tab"})
+        time.sleep(0.8)
+    ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "max": 200})
+    if ok:
+        elements = (found.get("data") or {}).get("elements", [])
+        buttons = [element for element in elements if str(element.get("controlType")) == "Button"]
+        for position, button in enumerate(buttons):
+            label = str(button.get("name", ""))
+            if "pair" in label.lower() or "code" in label.lower():
+                pairing["attempted"] = True
+                call(token, "desktop.uia_action", {"window_handle": handle, "index": position, "action": "invoke"})
+                time.sleep(3)
+                ok2, after = call(token, "desktop.uia_find", {"window_handle": handle, "max": 300})
+                if ok2:
+                    texts = [str(e.get("name", "")) for e in (after.get("data") or {}).get("elements", [])]
+                    pairing["texts"] = [t for t in texts if t.strip()][:40]
+                    joined = " | ".join(texts)
+                    pairing["ok"] = ("Could not issue a code" not in joined) and (
+                        "expires" in joined.lower() or any(len(t) >= 6 and t.isupper() for t in texts))
+                break
+    report.append(pairing)
+    print(("PASS " if pairing["ok"] else "FAIL ") + "pairing code issued from the dashboard :: " + json.dumps(pairing)[:300])
+
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
     buttons = []
@@ -157,9 +187,12 @@ def main():
         capture(token, handle, "dashboard-button-%02d" % position, report,
                 {"button": button, "invoked": ok})
 
-    json.dump({"window": window, "buttons": buttons, "captures": report},
+    json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing},
               open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
     print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
+    if not pairing["ok"]:
+        print("the pairing code was not issued from the dashboard")
+        sys.exit(4)
 
 
 if __name__ == "__main__":

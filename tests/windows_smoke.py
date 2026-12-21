@@ -188,6 +188,28 @@ def main():
         detail["tasks.start"] = {"ok": False, "exception": str(error)[:400]}
         print("FAIL tasks.start :: " + str(error)[:220])
 
+    # The pairing route, on its own: it must issue a code with the admin token and refuse without it.
+    try:
+        with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
+            admin = handle.read().strip()
+        with open_url(urllib.request.Request(BASE + "/admin/pairing", data=b"", method="POST",
+                                             headers={"X-Bridge-Admin-Token": admin}), 20) as response:
+            authorized = json.loads(response.read().decode())
+        detail["admin.pairing_with_token"] = {"ok": True, "sample": json.dumps(authorized)[:200]}
+        verified.append("admin.pairing")
+        print("PASS admin.pairing :: " + json.dumps(authorized)[:160])
+        try:
+            open_url(urllib.request.Request(BASE + "/admin/pairing", data=b"", method="POST"), 20)
+            detail["admin.pairing_without_token"] = {"ok": False, "sample": "expected 401, got success"}
+            print("FAIL admin.pairing_without_token :: expected 401")
+        except urllib.error.HTTPError as refused:
+            good = refused.code == 401
+            detail["admin.pairing_without_token"] = {"ok": good, "sample": "HTTP " + str(refused.code)}
+            print(("PASS " if good else "FAIL ") + "admin.pairing_without_token :: HTTP " + str(refused.code))
+    except Exception as error:
+        detail["admin.pairing_with_token"] = {"ok": False, "exception": str(error)[:300]}
+        print("FAIL admin.pairing :: " + str(error)[:200])
+
     evidence = {
         "platform": sys.platform,
         "machine": os.environ.get("COMPUTERNAME", ""),

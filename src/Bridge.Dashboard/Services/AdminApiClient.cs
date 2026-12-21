@@ -106,41 +106,29 @@ public sealed class AdminApiClient : IDisposable
     public Task<List<LogRowDto>?> GetLogAsync(int limit = 200, CancellationToken ct = default)
         => GetAsync<List<LogRowDto>>("/log?limit=" + limit, ct);
 
-    public async Task<PairingCodeDto?> CreatePairingAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            using var response = await _http.PostAsync(_baseUrl + "/pairing", null, ct);
-            if (!response.IsSuccessStatusCode) { LastError = ((int)response.StatusCode).ToString(); return default; }
-            return await response.Content.ReadFromJsonAsync<PairingCodeDto>(cancellationToken: ct);
-        }
-        catch (Exception ex) { LastError = ex.GetBaseException().Message; return default; }
-    }
+    public Task<PairingCodeDto?> CreatePairingAsync(CancellationToken ct = default)
+        => SendAsync<PairingCodeDto>(HttpMethod.Post, "/pairing", null, ct);
 
     public Task<ProfileStateDto?> GetProfileAsync(CancellationToken ct = default)
         => GetAsync<ProfileStateDto>("/profile", ct);
 
     public async Task<ProfileStateDto?> SetProfileAsync(string name, CancellationToken ct = default)
     {
-        try
-        {
-            using var content = JsonContent.Create(new ProfileChangeDto(name));
-            using var response = await _http.PostAsync(_baseUrl + "/profile", content, ct);
-            if (!response.IsSuccessStatusCode) { LastError = ((int)response.StatusCode).ToString(); return default; }
-            var changed = await response.Content.ReadFromJsonAsync<ProfileStateDto>(cancellationToken: ct);
-            return changed ?? await GetProfileAsync(ct);
-        }
-        catch (Exception ex) { LastError = ex.GetBaseException().Message; return default; }
+        var changed = await SendAsync<ProfileStateDto>(HttpMethod.Post, "/profile", JsonContent.Create(new ProfileChangeDto(name)), ct);
+        return changed ?? await GetProfileAsync(ct);
     }
 
-    private async Task<T?> GetAsync<T>(string relative, CancellationToken ct)
+    private Task<T?> GetAsync<T>(string relative, CancellationToken ct)
+        => SendAsync<T>(HttpMethod.Get, relative, null, ct);
+
+    private async Task<T?> SendAsync<T>(HttpMethod method, string relative, HttpContent? content, CancellationToken ct)
     {
         var retried = false;
         while (true)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + relative);
+                using var request = new HttpRequestMessage(method, _baseUrl + relative) { Content = content };
                 var token = ReadToken(force: retried);
                 if (token is not null) request.Headers.Add("X-Bridge-Admin-Token", token);
 
