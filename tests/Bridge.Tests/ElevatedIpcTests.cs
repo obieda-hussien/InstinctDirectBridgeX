@@ -33,7 +33,10 @@ public sealed class ElevatedIpcTests
         Assert.Equal("ran:whoami", shell.Stdout);
 
         await client.DisposeAsync();
-        await Task.WhenAny(server, Task.Delay(TimeSpan.FromSeconds(5)));
+        // Stop the listener rather than leaving it running behind the test. Cancelling is the
+        // cleanup, not an assertion: a server that has already stopped is equally fine.
+        await cts.CancelAsync();
+        await Task.WhenAny(server, Task.Delay(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -49,7 +52,8 @@ public sealed class ElevatedIpcTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
             await ElevatedClient.ConnectAsync(pipe, ElevatedProtocol.NewSecret(), TimeSpan.FromSeconds(10), cts.Token));
 
-        await Task.WhenAny(server, Task.Delay(TimeSpan.FromSeconds(5)));
+        await cts.CancelAsync();
+        await Task.WhenAny(server, Task.Delay(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
