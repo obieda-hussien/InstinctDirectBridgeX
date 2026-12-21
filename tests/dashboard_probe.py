@@ -145,6 +145,10 @@ def main():
     buttons = []
     if ok:
         buttons = (found.get("data") or {}).get("elements") or []
+    # Skip the title-bar buttons. Clicking Close would end the run, and minimising would leave
+    # the next screenshot showing nothing useful.
+    chrome = {"Minimize", "Maximize", "Close", "Restore"}
+    buttons = [b for b in buttons if (b.get("automationId") or b.get("name")) not in chrome]
     print("buttons found: %d" % len(buttons))
     for position, button in enumerate(buttons[:6]):
         ok, result = call(token, "desktop.uia_action", {"window_handle": handle, "index": position, "action": "invoke"})

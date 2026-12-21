@@ -38,9 +38,7 @@ jobs:
               if ($probe -and $probe -ne "000") { Write-Host "bridge up: $probe"; break }
             }
             $dashboardProcess = Start-Process -FilePath "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" -PassThru
-            python tests/dashboard_probe.py https://127.0.0.1:8787/mcp $dash
-            $probeExit = $LASTEXITCODE
-            Write-Host "dashboard probe exit: $probeExit"
+            Start-Sleep -Seconds 6
 
             # Cost of running both processes, sampled for ten seconds while the dashboard is open.
             $targets = @($bridgeProcess.Id)
@@ -67,6 +65,9 @@ jobs:
               }
             }
             $rows | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $dash "performance.json")
+            python tests/dashboard_probe.py https://127.0.0.1:8787/mcp $dash
+            $probeExit = $LASTEXITCODE
+            Write-Host "dashboard probe exit: $probeExit"
             $rows | Format-Table | Out-String | Write-Host
             if ($probeExit -ne 0) { throw "the dashboard probe exited $probeExit" }
           } finally {
