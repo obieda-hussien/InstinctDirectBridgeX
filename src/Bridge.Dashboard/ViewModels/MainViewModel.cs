@@ -129,7 +129,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (status is null)
             {
                 IsOnline = false;
-                ErrorText = "Cannot reach the bridge admin API at " + EndpointHint + (string.IsNullOrWhiteSpace(_api.LastError) ? "" : " - " + _api.LastError);
+                ErrorText = "Cannot reach the bridge admin API at " + EndpointHint
+                    + (string.IsNullOrWhiteSpace(_api.LastError) ? "" : " - " + _api.LastError)
+                    + (_api.LastState == Bridge.Dashboard.Services.BridgeReachability.Unauthorized
+                        ? " Press Refresh once the host is running; the dashboard re-reads its token every time."
+                        : "");
                 return;
             }
 

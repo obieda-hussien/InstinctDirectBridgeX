@@ -7,6 +7,18 @@ using Bridge.Core.Contracts;
 
 namespace Bridge.Dashboard.Services;
 
+/// <summary>Why the dashboard can or cannot talk to the bridge, kept separate so the window stops
+/// describing every failure as a refused connection.</summary>
+public enum BridgeReachability
+{
+    Unknown,
+    Online,
+    HostNotRunning,
+    Unauthorized,
+    CertificateRejected,
+    Timeout
+}
+
 /// <summary>
 /// Reads the bridge's local admin API. Loopback only, pinned to the bridge certificate,
 /// and authorized with the per-install admin token the server writes into the data directory.
@@ -15,7 +27,13 @@ public sealed class AdminApiClient : IDisposable
 {
     private readonly HttpClient _http;
     private readonly string _baseUrl;
+    private readonly string _tokenPath;
+    private string? _token;
+    private DateTime _tokenStamp = DateTime.MinValue;
     public string? LastError { get; private set; }
+
+    /// <summary>Why the last call failed, so the window can say something true instead of guessing.</summary>
+    public BridgeReachability LastState { get; private set; } = BridgeReachability.Unknown;
     public string DataDirectory { get; }
     public string BaseUrl => _baseUrl;
 
@@ -33,13 +51,26 @@ public sealed class AdminApiClient : IDisposable
             ServerCertificateCustomValidationCallback = ValidatePinnedCertificate
         };
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        _tokenPath = Path.Combine(DataDirectory, "dashboard.token");
+    }
 
-        var tokenPath = Path.Combine(DataDirectory, "dashboard.token");
-        if (File.Exists(tokenPath))
+    /// <summary>
+    /// The admin token is read per request, not once at construction. The dashboard is often opened
+    /// before the host has ever run, and in that order the token file does not exist yet; caching the
+    /// absence would leave every later request unauthorized until the app was restarted.
+    /// </summary>
+    private string? ReadToken(bool force = false)
+    {
+        try
         {
-            try { _http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", File.ReadAllText(tokenPath).Trim()); }
-            catch { /* the server answers 401 and the dashboard shows it */ }
+            if (!File.Exists(_tokenPath)) { _token = null; return null; }
+            var stamp = File.GetLastWriteTimeUtc(_tokenPath);
+            if (!force && _token is not null && stamp == _tokenStamp) return _token;
+            _token = File.ReadAllText(_tokenPath).Trim();
+            _tokenStamp = stamp;
+            return string.IsNullOrWhiteSpace(_token) ? null : _token;
         }
+        catch { return null; }
     }
 
     /// <summary>Trusts the loopback certificate only when its thumbprint matches the one the bridge wrote locally.</summary>
@@ -100,24 +131,78 @@ public sealed class AdminApiClient : IDisposable
 
     private async Task<T?> GetAsync<T>(string relative, CancellationToken ct)
     {
-        try
+        var retried = false;
+        while (true)
         {
-            using var response = await _http.GetAsync(_baseUrl + relative, ct);
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                LastError = ((int)response.StatusCode).ToString() + " " + response.ReasonPhrase;
+                using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + relative);
+                var token = ReadToken(force: retried);
+                if (token is not null) request.Headers.Add("X-Bridge-Admin-Token", token);
+
+                using var response = await _http.SendAsync(request, ct);
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && !retried)
+                {
+                    // The host may have written the token after this window opened, or rotated it.
+                    retried = true;
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    LastState = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                        ? BridgeReachability.Unauthorized
+                        : BridgeReachability.Unknown;
+                    LastError = Describe(response.StatusCode);
+                    return default;
+                }
+                var payload = await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+                LastError = null;
+                LastState = BridgeReachability.Online;
+                return payload;
+            }
+            catch (Exception ex)
+            {
+                LastState = Classify(ex);
+                LastError = Describe(LastState, ex);
                 return default;
             }
-            var payload = await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
-            LastError = null;
-            return payload;
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.GetBaseException().Message;
-            return default;
         }
     }
+
+    private static BridgeReachability Classify(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is System.Net.Sockets.SocketException socket)
+            {
+                return socket.SocketErrorCode switch
+                {
+                    System.Net.Sockets.SocketError.ConnectionRefused => BridgeReachability.HostNotRunning,
+                    System.Net.Sockets.SocketError.TimedOut => BridgeReachability.Timeout,
+                    _ => BridgeReachability.Unknown
+                };
+            }
+            if (current is System.Security.Authentication.AuthenticationException) return BridgeReachability.CertificateRejected;
+            if (current is TaskCanceledException) return BridgeReachability.Timeout;
+        }
+        return BridgeReachability.Unknown;
+    }
+
+    private static string Describe(System.Net.HttpStatusCode code) => code switch
+    {
+        System.Net.HttpStatusCode.Unauthorized =>
+            "the bridge refused the dashboard token (HTTP 401). If the host was started after this window, press Refresh.",
+        System.Net.HttpStatusCode.Forbidden => "the bridge refused this request (HTTP 403).",
+        _ => "the bridge answered HTTP " + (int)code + "."
+    };
+
+    private static string Describe(BridgeReachability state, Exception error) => state switch
+    {
+        BridgeReachability.HostNotRunning => "the bridge host is not running (connection refused on the loopback port).",
+        BridgeReachability.CertificateRejected => "the bridge certificate does not match the one pinned on disk; the host may have regenerated it.",
+        BridgeReachability.Timeout => "the bridge did not answer in time.",
+        _ => error.GetBaseException().Message
+    };
 
     public void Dispose() => _http.Dispose();
 }

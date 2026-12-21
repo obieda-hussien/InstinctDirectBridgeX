@@ -75,11 +75,21 @@ jobs:
             if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }
             Stop-Process -Id $bridgeProcess.Id -Force -ErrorAction SilentlyContinue
           }
+      - name: the order that failed on his laptop - dashboard first, host second
+        shell: pwsh
+        run: |
+          # Nothing may be running here: the previous step stopped the host and the dashboard.
+          $dash = Join-Path $env:RUNNER_TEMP "coldstart"
+          New-Item -ItemType Directory -Force -Path $dash | Out-Null
+          python tests/dashboard_coldstart.py "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll" $dash
+          if ($LASTEXITCODE -ne 0) { throw "the dashboard did not recover when the host started after it (exit $LASTEXITCODE)" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: dashboard-evidence
-          path: ${{ runner.temp }}/dashboard
+          path: |
+            ${{ runner.temp }}/dashboard
+            ${{ runner.temp }}/coldstart
           if-no-files-found: warn
 
   installer:
