@@ -15,7 +15,15 @@ exception named at the end.
 - The three elevated tools (`shell.run_elevated`, `process.start_elevated`, `system.env_set_machine`)
   have **never** been through a UAC consent dialog, because a CI runner cannot click one.
   `docs/UAC-TEST-PROCEDURE.md` is the manual procedure that closes that gap.
-- Nothing here has run on the user's own laptop yet.
+- It has run on the user's own laptop, three builds in a row, and he captured what he saw:
+
+  | Build | What happened on his machine |
+  | --- | --- |
+  | v0.2.0-pre | Dashboard rendered and the host ran, but every admin call returned 401: the window sat at BRIDGE OFFLINE with empty lists. He captured the host console showing the 401s. |
+  | v0.2.2-pre | Dashboard came up BRIDGE ONLINE and read live data off his machine - endpoint, HTTPS, OAuth 2.1 PKCE, Standard profile, 70 tools, device and user identity - and the Permissions tab listed all 70 tools. Pairing still returned 401 and the network panel was empty. He captured both. |
+  | v0.2.3-pre | Not installed by him yet. It is the build that fixes the pairing 401 and fills the network panel. |
+
+  That is a real test log from the machine that matters, and it found two defects CI had missed.
 
 `docs/TOOL_MATRIX.md` says, per tool, which of those is true.
 

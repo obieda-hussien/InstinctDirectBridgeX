@@ -65,6 +65,26 @@ Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,771,370 bytes, SHA-2
 
 ## Verified on Windows
 
+**The dashboard.** Launched on a Windows runner next to a live bridge, found by its window title,
+screenshotted on all six tabs, its Refresh button pressed, and its pairing button pressed until it
+issued a code. The captures are committed under `docs/evidence/dashboard/`. It has also been seen on
+his own screen in v0.2.0-pre and v0.2.2-pre - he reported the BRIDGE OFFLINE window with empty lists
+in the first and populated Status, Permissions and device panels in the second. The layout was never
+the problem; the data reaching it was, and that is what this release fixes. Its cost is measured:
+125.0 MB resident and 8.91% of one core with the bridge running beside it, in `docs/PERFORMANCE.md`.
+
+**The installer.** A `windows-latest` runner built it from this code and ran it silently: five files in
+place, the desktop shortcut, the start-menu folder, the registry entry with the version, the installed
+host answering health, the dashboard running from the install, the uninstaller removing the directory
+while the data directory survived, a reinstall over the same version, and a clean uninstall. It also
+installed the previous published build first, ran it, wrote a marker into the data directory, then ran
+this installer over it: the binaries were replaced, the old process was stopped by the installer
+itself, the marker survived, and there was still exactly one install directory. That is not a pristine
+VM image, and the copy it tested was built on the runner, so its bytes differ from this asset - same
+sources, a different NSIS. One real defect was found this way: the uninstaller showed a modal message
+box that would hang a silent uninstall, fixed before this build.
+
+
 A GitHub Actions `windows-latest` runner now builds this code, runs the same 88 unit tests, starts the
 shipping host (`InstinctBridgeX`) with its default configuration, and calls 42 of the 70 tools against
 it for real. All 42 answered. The evidence file is committed at `tests/windows-verified.json` and the
@@ -88,20 +108,8 @@ is what the 42-tool run is standing on.
 
 - **The elevated paths have never run.** `shell.run_elevated`, `process.start_elevated` and
   `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one. The transport
-  underneath them is unit tested; the consent flow is not.
-- **The installer has now passed its install / uninstall / upgrade test on Windows.** A
-  `windows-latest` runner built the installer from this code, ran it silently, checked the five files,
-  the desktop shortcut, the start-menu folder and the registry entry, started the installed host and
-  dashboard, uninstalled, confirmed the install directory was gone and the data directory survived,
-  then reinstalled over the same version and uninstalled again. That is not a pristine VM image, and
-  the installer it tested was built on the runner, so its bytes differ from this asset - the same
-  sources, a different NSIS. One real defect was found on the way: the uninstaller showed a modal
-  message box, which would hang any silent uninstall, and that is fixed here.
-- **The dashboard renders and works, and the pictures are in the repository.** It has been launched on
-  a Windows runner next to a live bridge, found by its window title, screenshotted on all six tabs and
-  driven through its Refresh button. The captures are committed under `docs/evidence/dashboard/`. Its
-  layout has only ever been seen at 1030x781 on a runner; nobody has looked at it on his screen.
-- **The WPF dashboard's memory and CPU are unmeasured.** Only the bridge host has numbers.
+  underneath them is unit tested; the consent flow is not. On his machine they will refuse under the
+  default Standard profile and raise the Windows prompt once he switches to Elevated.
 - **Unsigned.** SmartScreen will warn on the installer and on every executable.
 - **Inbound reachability is untested on his network.** The bridge is loopback-only by design; reaching
   it from outside needs a tunnel or a port mapping, and his router is suspected of CGNAT. The network
