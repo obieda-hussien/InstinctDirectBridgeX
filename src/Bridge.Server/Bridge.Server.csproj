@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>InstinctBridgeX</AssemblyName>
+    <RootNamespace>Bridge.Server</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bridge.Core\Bridge.Core.csproj" />
+    <ProjectReference Include="..\Bridge.Engines\Bridge.Engines.csproj" />
+    <ProjectReference Include="..\Bridge.Mcp\Bridge.Mcp.csproj" />
+    <ProjectReference Include="..\Bridge.Desktop\Bridge.Desktop.csproj" />
+  </ItemGroup>
+</Project>

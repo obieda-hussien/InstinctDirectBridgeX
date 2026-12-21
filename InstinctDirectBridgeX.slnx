@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Bridge.Core/Bridge.Core.csproj" />
+    <Project Path="src/Bridge.Dashboard/Bridge.Dashboard.csproj" />
+    <Project Path="src/Bridge.Desktop/Bridge.Desktop.csproj" />
+    <Project Path="src/Bridge.Elevated/Bridge.Elevated.csproj" />
+    <Project Path="src/Bridge.Engines/Bridge.Engines.csproj" />
+    <Project Path="src/Bridge.Mcp/Bridge.Mcp.csproj" />
+    <Project Path="src/Bridge.Server/Bridge.Server.csproj" />
+    <Project Path="src/Bridge.TestHost/Bridge.TestHost.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Bridge.Tests/Bridge.Tests.csproj" />
+  </Folder>
+</Solution>

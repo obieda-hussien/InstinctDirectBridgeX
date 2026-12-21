@@ -1,0 +1,77 @@
+namespace Bridge.Core.Configuration;
+
+/// <summary>Root configuration for the bridge host. Bound from bridge.config.json + BRIDGE_* env vars.</summary>
+public sealed class BridgeOptions
+{
+    public string DataDirectory { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+    public ServerOptions Server { get; set; } = new();
+    public SecurityOptions Security { get; set; } = new();
+    public ExecutionOptions Execution { get; set; } = new();
+    public LoggingOptions Logging { get; set; } = new();
+    public NetworkOptions Network { get; set; } = new();
+
+    public static BridgeOptions CreateDefault() => new();
+}
+
+public sealed class ServerOptions
+{
+    /// <summary>Loopback only by default. The bridge is never bound to 0.0.0.0 without explicit config.</summary>
+    public string BindAddress { get; set; } = "127.0.0.1";
+    public int Port { get; set; } = 8787;
+    public bool RequireHttps { get; set; } = true;
+    public string McpPath { get; set; } = "/mcp";
+    public string AdminPath { get; set; } = "/admin";
+    public int MaxRequestBodyBytes { get; set; } = 8 * 1024 * 1024;
+    public int RequestTimeoutSeconds { get; set; } = 300;
+    public bool EnableDashboardApi { get; set; } = true;
+}
+
+public sealed class SecurityOptions
+{
+    /// <summary>Standard | Elevated | OwnerFullTrust</summary>
+    public string DefaultProfile { get; set; } = "Standard";
+    public bool RequireOAuth { get; set; } = true;
+    public bool AllowPairingFallback { get; set; } = true;
+    public int PairingWindowSeconds { get; set; } = 300;
+    public int AccessTokenLifetimeSeconds { get; set; } = 3600;
+    public int RefreshTokenLifetimeSeconds { get; set; } = 2592000;
+    public bool AuditEveryToolCall { get; set; } = true;
+    /// <summary>Tools that may never run under Standard profile even if authorized.</summary>
+    public string[] ElevatedOnlyTools { get; set; } =
+    {
+        "shell.execute_elevated", "system.set_env_machine", "system.install_msi",
+        "process.start_elevated", "filesystem.write_protected", "desktop.input_system"
+    };
+}
+
+public sealed class ExecutionOptions
+{
+    public int DefaultTimeoutSeconds { get; set; } = 60;
+    public int MaxOutputBytes { get; set; } = 262144;
+    public int MaxConcurrentTasks { get; set; } = 4;
+    public int LeaseSeconds { get; set; } = 120;
+    public int MaxAttempts { get; set; } = 3;
+    public string ShellWindows { get; set; } = "cmd.exe";
+    public string ShellPosix { get; set; } = "/bin/sh";
+    public string[] FilesystemReadRoots { get; set; } = Array.Empty<string>();
+    public string[] FilesystemWriteRoots { get; set; } = Array.Empty<string>();
+    public bool AllowDriveWideFilesystem { get; set; } = true;
+}
+
+public sealed class LoggingOptions
+{
+    public string Level { get; set; } = "Information";
+    public bool WriteFiles { get; set; } = true;
+    public int RetentionDays { get; set; } = 14;
+    public int ExecutionLogTail { get; set; } = 500;
+}
+
+public sealed class NetworkOptions
+{
+    public bool RunDiagnosticsOnStartup { get; set; } = false;
+    public string[] ReachabilityProbes { get; set; } = { "https://api.ipify.org", "https://ifconfig.me/ip" };
+    public int DiagnosticsTimeoutSeconds { get; set; } = 8;
+    public bool AllowUpnpMapping { get; set; } = false;
+    public int UpnpLeaseSeconds { get; set; } = 3600;
+}

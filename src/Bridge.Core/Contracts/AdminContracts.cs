@@ -1,0 +1,74 @@
+namespace Bridge.Core.Contracts;
+
+/// <summary>Payloads for the local admin API the WPF dashboard reads. Dashboard never talks to the MCP endpoint.</summary>
+public sealed record BridgeStatusDto(
+    string BridgeVersion,
+    string ProductName,
+    long UptimeSeconds,
+    string ListeningOn,
+    string McpEndpoint,
+    bool HttpsEnabled,
+    bool OAuthEnabled,
+    string ActiveProfile,
+    int ToolsTotal,
+    int TasksRunning,
+    int TasksPending,
+    int ConnectionsActive,
+    string? LastAuditAt,
+    DeviceDto? Device,
+    NetworkSummaryDto? Network);
+
+public sealed record DeviceDto(
+    string Id,
+    string Name,
+    string Os,
+    string OsVersion,
+    string Architecture,
+    string UserName,
+    bool IsElevated,
+    string FirstSeen,
+    string LastSeen);
+
+public sealed record ConnectionRowDto(
+    string Ts,
+    string? ClientId,
+    string Kind,
+    string? RemoteAddress,
+    string Outcome,
+    string Detail);
+
+public sealed record PermissionRowDto(
+    string ToolName,
+    string Category,
+    bool Allowed,
+    bool RequiresElevation,
+    string ProfileName);
+
+public sealed record TaskRowDto(
+    string Id,
+    string State,
+    string ToolName,
+    int Attempts,
+    int MaxAttempts,
+    string CreatedAt,
+    string UpdatedAt,
+    string? Error);
+
+public sealed record LogRowDto(
+    string Ts,
+    string Actor,
+    string Action,
+    string? ToolName,
+    string Decision,
+    string Detail);
+
+public sealed record NetworkSummaryDto(
+    string Classification,
+    string? PublicIPv4,
+    string? PublicIPv6,
+    string? Gateway,
+    string? AdapterSummary,
+    bool UpnpAvailable,
+    bool MappedPort,
+    string? ReachabilityNote,
+    string CheckedAt);
