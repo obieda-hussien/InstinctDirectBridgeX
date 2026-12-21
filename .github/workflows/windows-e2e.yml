@@ -137,7 +137,12 @@ jobs:
             if (-not (Test-Path $path)) { throw "missing published binary: $path" }
             Write-Host ("using: " + $path + " " + (Get-Item $path).Length)
           }
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=0.2.3-pre" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          # The version comes from Directory.Build.props, the same file that stamps the assemblies, so
+          # the installer cannot disagree with the dashboard footer about what this build is.
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          if ([string]::IsNullOrWhiteSpace($version)) { throw "no BridgeInstallerVersion in Directory.Build.props" }
+          Write-Host ("installer version: " + $version)
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: install, verify, start, uninstall, verify, reinstall
