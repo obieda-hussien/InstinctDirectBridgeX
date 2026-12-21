@@ -101,8 +101,13 @@
             </Setter>
         </Style>
 
+        <!-- Opaque, not transparent. The tab content host used to inherit a transparent background, so
+             the area under the current tab was never painted over: whatever the previous tab had drawn
+             stayed in the frame whenever the compositor did not repaint it - which is exactly what a
+             window that is partly off screen does. The user saw two tabs at once. The window is dark,
+             so the tab content is the window background colour and it is drawn. -->
         <Style TargetType="TabControl">
-            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Background" Value="{StaticResource AppBackground}" />
             <Setter Property="BorderThickness" Value="0" />
         </Style>
 

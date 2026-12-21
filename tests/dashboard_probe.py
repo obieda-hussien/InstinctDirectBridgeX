@@ -143,6 +143,16 @@ def main():
     print("found window: " + json.dumps(window)[:300])
     call(token, "desktop.activate_window", {"handle": handle})
     time.sleep(2)
+
+    # The runner leaves the window at a negative origin, which means part of it is off screen. A window
+    # in that position does not reliably repaint the area under a tab it just switched away from, and
+    # the capture then shows both tabs at once - a stale-pixel artifact that looks exactly like a
+    # rendering bug. Put it at the top-left corner of the screen first and say so, so nobody chases the
+    # position again. The opaque tab background is the actual fix for the defect; this removes the
+    # condition that made it visible.
+    call(token, "desktop.move_window", {"handle": handle, "x": 0, "y": 0})
+    time.sleep(1.5)
+    print("window moved to 0,0 for capture: " + json.dumps(window.get("bounds")))
     capture(token, handle, "dashboard-00-initial", report, {"window": window})
 
     # Walk the tabs. Ctrl+Tab is handled by the WPF TabControl itself.

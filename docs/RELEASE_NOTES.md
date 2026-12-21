@@ -1,3 +1,22 @@
+# Release notes - v0.4.1-pre
+
+Pre-release. One defect fix over v0.4.0-pre, and it is a visible one.
+
+## Switching tabs showed two tabs at once
+
+The tab content host had a transparent background (`App.xaml`, the `TabControl` style), so the area
+under the selected tab was never painted over. When the window was partly off screen - which is where
+the test runner leaves it - the compositor did not repaint that area, and the previous tab's cards
+stayed in the frame underneath the new tab's content. On a machine where the window is fully on screen
+it usually repaints and looks correct, which is why this survived until now: it is not a layout bug, it
+is a missing opaque background.
+
+Fixed by giving the tab content the window's own background colour. The dashboard probe also moves the
+window to 0,0 before capturing and prints that it did, so a stale-pixel artifact cannot be mistaken for
+a rendering bug again - but the opaque background is the fix, not the move.
+
+**If you installed v0.4.0-pre, upgrade to this one.** v0.4.0-pre is left in place and unchanged.
+
 # Release notes - v0.4.0-pre
 
 Pre-release. Three things in one install: one-prompt setup for any MCP client, a button that copies
