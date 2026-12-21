@@ -26,6 +26,7 @@ public enum BridgeReachability
 public sealed class AdminApiClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly HttpClient _longHttp;
     private readonly string _baseUrl;
     private readonly string _tokenPath;
     private string? _token;
@@ -55,6 +56,12 @@ public sealed class AdminApiClient : IDisposable
             ServerCertificateCustomValidationCallback = ValidatePinnedCertificate
         };
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        // The agent download is ~12 MB through ngrok's release host; a five second budget would abort it
+        // mid-file. Same pinned certificate validation, longer patience.
+        _longHttp = new HttpClient(new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = ValidatePinnedCertificate
+        }) { Timeout = TimeSpan.FromMinutes(5) };
         _tokenPath = Path.Combine(DataDirectory, "dashboard.token");
     }
 
@@ -118,8 +125,30 @@ public sealed class AdminApiClient : IDisposable
     public Task<TunnelTokenResultDto?> ClearTunnelTokenAsync(CancellationToken ct = default)
         => SendAsync<TunnelTokenResultDto>(HttpMethod.Post, "/tunnel/token/clear", null, ct);
 
-    public Task<AgentDownloadResultDto?> DownloadTunnelAgentAsync(CancellationToken ct = default)
-        => SendAsync<AgentDownloadResultDto>(HttpMethod.Post, "/tunnel/agent/download", null, ct);
+    public async Task<AgentDownloadResultDto?> DownloadTunnelAgentAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/tunnel/agent/download");
+            var token = ReadToken(force: true);
+            if (token is not null) request.Headers.Add("X-Bridge-Admin-Token", token);
+            using var response = await _longHttp.SendAsync(request, ct);
+            var payload = await response.Content.ReadFromJsonAsync<AgentDownloadResultDto>(cancellationToken: ct);
+            if (payload is null)
+            {
+                LastError = Describe(response.StatusCode);
+                return new AgentDownloadResultDto(false, null, LastError);
+            }
+            LastError = payload.Ok ? null : payload.Error;
+            return payload;
+        }
+        catch (Exception error)
+        {
+            LastState = Classify(error);
+            LastError = Describe(LastState, error);
+            return new AgentDownloadResultDto(false, null, LastError);
+        }
+    }
 
     public Task<TunnelStartResultDto?> StartTunnelAsync(CancellationToken ct = default)
         => SendAsync<TunnelStartResultDto>(HttpMethod.Post, "/tunnel/start", null, ct);
@@ -214,5 +243,9 @@ public sealed class AdminApiClient : IDisposable
         _ => error.GetBaseException().Message
     };
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _longHttp.Dispose();
+    }
 }
