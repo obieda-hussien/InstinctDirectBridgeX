@@ -65,7 +65,10 @@ public sealed class ElevatedIpcTests
 
         Assert.True(ElevatedProtocol.VerifyHmac(secret, nonce, hmac));
         Assert.True(ElevatedProtocol.VerifyHmac(secret, nonce, hmac.ToLowerInvariant()));
-        Assert.False(ElevatedProtocol.VerifyHmac(secret, nonce, hmac[..^1] + "0"));
+        // Flip the last character to a different one. Using a fixed "0" made this test fail
+        // roughly one run in sixteen, whenever the real digest happened to end in 0 already.
+        var tampered = hmac[..^1] + (hmac[^1] == '0' ? '1' : '0');
+        Assert.False(ElevatedProtocol.VerifyHmac(secret, nonce, tampered));
         Assert.False(ElevatedProtocol.VerifyHmac(secret, ElevatedProtocol.NewNonce(), hmac));
         Assert.False(ElevatedProtocol.VerifyHmac(ElevatedProtocol.NewSecret(), nonce, hmac));
         Assert.False(ElevatedProtocol.VerifyHmac(secret, nonce, ""));
