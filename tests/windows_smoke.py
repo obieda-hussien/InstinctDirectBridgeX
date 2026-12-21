@@ -39,14 +39,17 @@ def open_url(request, timeout):
 def wait_until_ready(seconds=90):
     """The host takes a few seconds to migrate, mint a certificate and start listening."""
     deadline = time.time() + seconds
+    last = None
     while time.time() < deadline:
         try:
             with open_url(BASE + "/health", 5) as response:
                 if response.status < 500:
                     return True
-        except Exception:
-            pass
+                last = "http " + str(response.status)
+        except Exception as error:
+            last = type(error).__name__ + ": " + str(error)[:200]
         time.sleep(1)
+    print("last readiness error: " + str(last))
     return False
 
 

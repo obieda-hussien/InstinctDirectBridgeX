@@ -63,6 +63,14 @@ jobs:
           $process = Start-Process -FilePath "dotnet" -ArgumentList @($dll) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           $code = 0
           try {
+            # Independent probe with curl first: it tells us whether the endpoint answers at all,
+            # separately from anything Python's TLS stack does with the host's own certificate.
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $probe = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+              if ($probe -and $probe -ne "000") { Write-Host "curl probe: $probe"; break }
+              if ($i -eq 39) { Write-Host "curl probe never answered" }
+            }
             $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
             python tests/windows_smoke.py https://127.0.0.1:8787/mcp $data (Join-Path $env:RUNNER_TEMP "windows-evidence.json")
             if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
