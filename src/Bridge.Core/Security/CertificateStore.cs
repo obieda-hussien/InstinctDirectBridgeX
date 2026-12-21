@@ -1,0 +1,91 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Bridge.Core.Security;
+
+/// <summary>
+/// Creates and loads the loopback TLS certificate. Generated locally on first run, never leaves the machine,
+/// and pinned by thumbprint for the dashboard and any paired client.
+/// </summary>
+public static class CertificateStore
+{
+    public const string PfxFileName = "bridge.pfx";
+    public const string PasswordFileName = "bridge.pfx.pass";
+    public const string ThumbprintFileName = "bridge-thumbprint.txt";
+
+    public static string PfxPath(string certificateDirectory) => Path.Combine(certificateDirectory, PfxFileName);
+    public static string PasswordPath(string certificateDirectory) => Path.Combine(certificateDirectory, PasswordFileName);
+    public static string ThumbprintPath(string certificateDirectory) => Path.Combine(certificateDirectory, ThumbprintFileName);
+
+    /// <summary>Creates the certificate on first use and returns the loaded instance with its private key.</summary>
+    public static X509Certificate2 Ensure(string certificateDirectory, string? subjectName = null)
+    {
+        Directory.CreateDirectory(certificateDirectory);
+        var pfx = PfxPath(certificateDirectory);
+        var passPath = PasswordPath(certificateDirectory);
+
+        if (File.Exists(pfx) && File.Exists(passPath))
+            return Load(certificateDirectory);
+
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var certificate = CreateSelfSigned(subjectName ?? "Instinct Direct Bridge X");
+        var bytes = certificate.Export(X509ContentType.Pfx, password);
+        File.WriteAllBytes(pfx, bytes);
+        WriteSecret(passPath, password);
+        File.WriteAllText(ThumbprintPath(certificateDirectory), certificate.Thumbprint ?? "");
+        RestrictFile(pfx);
+        return certificate;
+    }
+
+    public static X509Certificate2 Load(string certificateDirectory)
+    {
+        var pfx = PfxPath(certificateDirectory);
+        var passPath = PasswordPath(certificateDirectory);
+        if (!File.Exists(pfx)) throw new FileNotFoundException("bridge certificate not found", pfx);
+        if (!File.Exists(passPath)) throw new FileNotFoundException("bridge certificate password not found", passPath);
+        var password = File.ReadAllText(passPath).Trim();
+        return X509CertificateLoader.LoadPkcs12FromFile(pfx, password, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+    }
+
+    public static string Thumbprint(string certificateDirectory)
+    {
+        var path = ThumbprintPath(certificateDirectory);
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+    }
+
+    private static X509Certificate2 CreateSelfSigned(string subject)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=" + subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost");
+        san.AddDnsName(Environment.MachineName);
+        san.AddIpAddress(IPAddress.Loopback);
+        san.AddIpAddress(IPAddress.IPv6Loopback);
+        request.CertificateExtensions.Add(san.Build());
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, critical: false));
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: false));
+
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(5));
+        return certificate;
+    }
+
+    private static void WriteSecret(string path, string value)
+    {
+        File.WriteAllText(path, value);
+        RestrictFile(path);
+    }
+
+    /// <summary>Owner-only permissions on Unix; on Windows the profile directory is already user-scoped.</summary>
+    private static void RestrictFile(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+        catch { /* best effort */ }
+    }
+}

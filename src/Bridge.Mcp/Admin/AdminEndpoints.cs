@@ -1,0 +1,149 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using System.Text.Json;
+using Bridge.Core.Configuration;
+using Bridge.Core.Contracts;
+using Bridge.Core.Data;
+using Bridge.Core.Domain;
+using Bridge.Core.Logging;
+using Bridge.Mcp.Runtime;
+
+namespace Bridge.Mcp.Admin;
+
+/// <summary>
+/// The local admin API the WPF dashboard reads. Separate from the MCP endpoint, loopback only,
+/// and gated by a per-install token that lives in the data directory.
+/// </summary>
+public static class AdminEndpoints
+{
+    public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, string adminToken,
+        BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit)
+    {
+        var prefix = options.Server.AdminPath.TrimEnd('/');
+        var group = app.MapGroup(prefix);
+
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var provided = context.HttpContext.Request.Headers["X-Bridge-Admin-Token"].ToString();
+            if (!string.Equals(provided, adminToken, StringComparison.Ordinal))
+                return Results.Json(new { error = "admin token missing or invalid" }, statusCode: StatusCodes.Status401Unauthorized);
+            return await next(context);
+        });
+
+        group.MapGet("/status", () =>
+        {
+            var (running, pending) = CountTasks(db);
+            var d = runtime.Device;
+            var device = new DeviceDto(d.Id, d.Name, d.Os, d.OsVersion, d.Architecture, d.UserName, d.IsElevated,
+                d.FirstSeen.ToString("O"), d.LastSeen.ToString("O"));
+
+            var status = new BridgeStatusDto(
+                BridgeVersion: runtime.BridgeVersion,
+                ProductName: BridgePaths.ProductName,
+                UptimeSeconds: runtime.UptimeSeconds,
+                ListeningOn: runtime.ListeningOn,
+                McpEndpoint: runtime.McpEndpoint,
+                HttpsEnabled: options.Server.RequireHttps,
+                OAuthEnabled: options.Security.RequireOAuth,
+                ActiveProfile: runtime.ActiveProfile,
+                ToolsTotal: runtime.ToolsTotal,
+                TasksRunning: running,
+                TasksPending: pending,
+                ConnectionsActive: runtime.ConnectionsActive,
+                LastAuditAt: audit.LastTimestamp(),
+                Device: device,
+                Network: LastNetwork(db));
+            return Results.Json(status);
+        });
+
+        group.MapGet("/connections", (int? limit) =>
+        {
+            var rows = Sql.Query(db.Open(), """
+                SELECT ts, client_id, kind, remote_address, outcome, detail
+                FROM connection_event ORDER BY id DESC LIMIT $limit
+                """, r => new ConnectionRowDto(
+                    r.GetString(0), r.GetStringOrNull("client_id"), r.GetString(2), r.GetStringOrNull("remote_address"),
+                    r.GetString(4), r.GetString(5)), ("$limit", Math.Clamp(limit ?? 100, 1, 1000)));
+            return Results.Json(rows);
+        });
+
+        group.MapGet("/permissions", () =>
+        {
+            using var conn = db.Open();
+            var rows = Sql.Query(conn, """
+                SELECT t.tool_name, t.allowed, t.requires_elevation, p.name AS profile_name
+                FROM tool_authorization t
+                JOIN permission_profile p ON p.id = t.profile_id
+                ORDER BY t.tool_name
+                """, r => new PermissionRowDto(
+                    r.GetString(0),
+                    ToolCatalog.Find(r.GetString(0))?.Category.ToString() ?? "Unknown",
+                    r.GetBool("allowed"),
+                    r.GetBool("requires_elevation"),
+                    r.GetString(3)));
+            return Results.Json(rows);
+        });
+
+        group.MapGet("/tasks", (int? limit) =>
+        {
+            var rows = Sql.Query(db.Open(), """
+                SELECT id, state, tool_name, attempts, max_attempts, created_at, updated_at, error
+                FROM task ORDER BY created_at DESC LIMIT $limit
+                """, r => new TaskRowDto(
+                    r.GetString(0), r.GetString(1), r.GetString(2), r.GetIntOrZero("attempts"), r.GetIntOrZero("max_attempts"),
+                    r.GetString(5), r.GetString(6), r.GetStringOrNull("error")), ("$limit", Math.Clamp(limit ?? 100, 1, 1000)));
+            return Results.Json(rows);
+        });
+
+        group.MapGet("/log", (int? limit) =>
+        {
+            var rows = audit.Tail(Math.Clamp(limit ?? 200, 1, 1000))
+                .Select(e => new LogRowDto(e.Ts.ToString("O"), e.Actor, e.Action, e.ToolName, e.Decision, e.Detail))
+                .ToList();
+            return Results.Json(rows);
+        });
+
+        group.MapGet("/network", () => Results.Json(LastNetwork(db)));
+
+        group.MapGet("/health", () =>
+        {
+            using var conn = db.Open();
+            Sql.ScalarLong(conn, "SELECT 1;");
+            return Results.Json(new { status = "ok", schema = runtime.SchemaVersion });
+        });
+    }
+
+    private static (int Running, int Pending) CountTasks(BridgeDatabase db)
+    {
+        try
+        {
+            using var conn = db.Open();
+            var running = (int)Sql.ScalarLong(conn, "SELECT COUNT(*) FROM task WHERE state IN ('Running');");
+            var pending = (int)Sql.ScalarLong(conn, "SELECT COUNT(*) FROM task WHERE state IN ('Pending','RecoveryRequired','Unknown');");
+            return (running, pending);
+        }
+        catch { return (0, 0); }
+    }
+
+    private static NetworkSummaryDto? LastNetwork(BridgeDatabase db)
+    {
+        try
+        {
+            using var conn = db.Open();
+            var rows = Sql.Query(conn, """
+                SELECT ts, summary, classification, details_json FROM network_diagnostic ORDER BY id DESC LIMIT 1
+                """, r => new { ts = r.GetString(0), summary = r.GetString(1), classification = r.GetString(2), details = r.GetString(3) });
+            if (rows.Count == 0) return null;
+            var row = rows[0];
+            using var doc = JsonDocument.Parse(row.details);
+            var root = doc.RootElement;
+            string? Read(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            bool ReadBool(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+            return new NetworkSummaryDto(row.classification, Read("publicIpv4"), Read("publicIpv6"), Read("gateway"),
+                Read("adapterSummary"), ReadBool("upnpAvailable"), ReadBool("mappedPort"), row.summary, row.ts);
+        }
+        catch { return null; }
+    }
+}

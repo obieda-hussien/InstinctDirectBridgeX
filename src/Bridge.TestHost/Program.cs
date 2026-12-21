@@ -1,12 +1,23 @@
 using Bridge.Core.Configuration;
+using Bridge.Mcp;
 
-var dataDirectory = args.FirstOrDefault(a => a.StartsWith("--data="))?.Substring("--data=".Length)
-                    ?? Path.Combine(Path.GetTempPath(), "bridge-testhost-" + Guid.NewGuid().ToString("N")[..8]);
-BridgePaths.EnsureCreated(dataDirectory);
-var options = BridgeConfigLoader.Load(dataDirectory);
+// Cross-platform harness: mounts the same bridge host so MCP, authorization, tasks and network
+// logic can be exercised on Linux. Windows-only engines are absent, exactly as intended.
+string? Arg(string name) => args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase))?[(name.Length + 1)..];
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddSingleton(options);
-var app = builder.Build();
-app.MapGet("/health", () => Results.Json(new { status = "ok", data = dataDirectory }));
-app.Run();
+var dataDirectory = Arg("--data") ?? Path.Combine(Path.GetTempPath(), "bridge-testhost-" + Guid.NewGuid().ToString("N")[..8]);
+var port = Arg("--port") ?? "8799";
+var https = string.Equals(Arg("--https"), "true", StringComparison.OrdinalIgnoreCase);
+
+var options = BridgeConfigLoader.Load(dataDirectory, new Dictionary<string, string?>
+{
+    ["DataDirectory"] = dataDirectory,
+    ["Server:Port"] = port,
+    ["Server:BindAddress"] = "127.0.0.1",
+    ["Server:RequireHttps"] = https ? "true" : "false",
+    ["Logging:WriteFiles"] = "false",
+    ["Logging:Level"] = "Warning"
+});
+
+var result = BridgeHost.Build(args, configurePlatformEngines: null, options);
+await result.App.RunAsync();
