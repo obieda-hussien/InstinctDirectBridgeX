@@ -4,7 +4,7 @@ Pre-release. Not a finished product. Read the three sections: what works, what i
 and what has never run on Windows.
 
 Installer: `InstinctDirectBridgeX-0.1.0-pre-setup.exe`, 180,862,988 bytes, SHA-256
-`be3da48b16f50097bd0d9e70643eb2a6ccabaf0faaad2860d34a66db0658d4e6`. Unsigned.
+`8e4e6ca37b9efeba6894d987a62e43b354c485907a949ff242bdaa71bcafadc0`. Unsigned.
 
 ## Implemented
 

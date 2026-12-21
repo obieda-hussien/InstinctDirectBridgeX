@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Drive the WPF dashboard on a real Windows machine and bring back pictures.
+
+Runs against a bridge host that is already up. It finds the dashboard window through the
+bridge's own desktop engine, brings it to the front, screenshots it, walks the tabs, invokes
+the buttons it can reach through UI Automation, and writes a JSON report plus the PNG paths.
+
+Nothing here asserts that the dashboard is correct; it records what the machine actually showed.
+
+Usage: python dashboard_probe.py <mcp-url> <output-dir>
+"""
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.request
+import uuid
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "https://127.0.0.1:8787/mcp"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "."
+BASE = URL.rsplit("/mcp", 1)[0]
+DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "/tmp"), "InstinctBridgeX")
+TITLE = "Instinct Direct Bridge X"
+
+LOOPBACK = any(host in URL for host in ("127.0.0.1", "localhost"))
+CONTEXT = ssl._create_unverified_context() if URL.startswith("https") and LOOPBACK else None
+
+
+def open_url(request, timeout):
+    if CONTEXT is not None:
+        return urllib.request.urlopen(request, timeout=timeout, context=CONTEXT)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def post(path, body, headers):
+    request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", **headers})
+    with open_url(request, 30) as response:
+        return json.loads(response.read().decode())
+
+
+def pair():
+    with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
+        admin_token = handle.read().strip()
+    code = post("/admin/pairing", {}, {"X-Bridge-Admin-Token": admin_token})["code"]
+    return post("/pair", {"code": code, "client_name": "dashboard probe"}, {})["access_token"]
+
+
+def call(token, tool, arguments):
+    body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode()
+    request = urllib.request.Request(URL, data=body, method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Accept": "application/json, text/event-stream",
+                                              "Authorization": "Bearer " + token})
+    with open_url(request, 90) as response:
+        raw = response.read().decode("utf-8", "replace")
+    payload = None
+    for line in raw.splitlines():
+        if line.startswith("data: "):
+            payload = line[6:]
+            break
+    envelope = json.loads(payload if payload is not None else raw)
+    if "error" in envelope:
+        return False, envelope["error"]
+    content = envelope.get("result", {}).get("content") or []
+    text = content[0].get("text", "") if content else ""
+    try:
+        data = json.loads(text)
+    except Exception:
+        return False, {"unparsed": text[:300]}
+    if isinstance(data, dict) and data.get("ok") is False:
+        return False, data
+    return True, data
+
+
+def find_window(token, attempts=40):
+    for _ in range(attempts):
+        ok, data = call(token, "desktop.list_windows", {})
+        if ok:
+            for window in (data.get("data") or {}).get("windows", []):
+                if TITLE.lower() in str(window.get("title", "")).lower():
+                    return window
+        time.sleep(1)
+    return None
+
+
+def capture(token, handle, name, report, extra=None):
+    arguments = {"include_base64": False}
+    if handle is not None:
+        arguments = {"handle": handle, "include_base64": False}
+        tool = "desktop.screenshot_window"
+    else:
+        tool = "desktop.screenshot"
+    ok, data = call(token, tool, arguments)
+    entry = {"ok": ok, "tool": tool}
+    if ok:
+        entry.update((data.get("data") or {}))
+        source = entry.get("path")
+        if source and os.path.exists(source):
+            target = os.path.join(OUT, name + ".png")
+            with open(source, "rb") as reader, open(target, "wb") as writer:
+                writer.write(reader.read())
+            entry["copied_to"] = target
+    else:
+        entry["error"] = data
+    if extra:
+        entry.update(extra)
+    report.append(entry)
+    print(("PASS " if ok else "FAIL ") + name + " :: " + json.dumps(entry)[:200])
+    return entry
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    token = pair()
+    report = []
+
+    window = find_window(token)
+    if window is None:
+        print("the dashboard window never appeared")
+        json.dump({"window": None, "captures": report}, open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
+        sys.exit(3)
+
+    handle = window.get("handle")
+    print("found window: " + json.dumps(window)[:300])
+    call(token, "desktop.activate_window", {"handle": handle})
+    time.sleep(2)
+    capture(token, handle, "dashboard-00-initial", report, {"window": window})
+
+    # Walk the tabs. Ctrl+Tab is handled by the WPF TabControl itself.
+    seen = []
+    for index in range(1, 13):
+        ok, _ = call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
+        time.sleep(1.2)
+        entry = capture(token, handle, "dashboard-%02d-tab" % index, report)
+        seen.append(entry.get("sha256"))
+        if len(seen) > 1 and seen[0] == seen[-1]:
+            print("back on the first tab after %d tabs" % index)
+            break
+
+    # Invoke whatever buttons UI Automation can reach on the current tab.
+    ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
+    buttons = []
+    if ok:
+        buttons = (found.get("data") or {}).get("elements") or []
+    print("buttons found: %d" % len(buttons))
+    for position, button in enumerate(buttons[:6]):
+        ok, result = call(token, "desktop.uia_action", {"window_handle": handle, "index": position, "action": "invoke"})
+        print(("PASS " if ok else "FAIL ") + "invoke button %d :: %s" % (position, json.dumps(result)[:160]))
+        time.sleep(1.5)
+        capture(token, handle, "dashboard-button-%02d" % position, report,
+                {"button": button, "invoked": ok})
+
+    json.dump({"window": window, "buttons": buttons, "captures": report},
+              open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
+    print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
+
+
+if __name__ == "__main__":
+    main()

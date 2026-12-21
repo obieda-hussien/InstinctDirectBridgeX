@@ -6,11 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The job only needs to read the repository. No repository secret is used anywhere:
-# if a step ever needs to write (a release asset), it uses the GITHUB_TOKEN that
-# Actions provides, scoped to this repository and expiring with the run.
+# Read-only by default, at the workflow level. No repository secret is used anywhere.
+# A job that needs to write declares its own permission block; nothing here does.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   linux:
@@ -45,8 +44,6 @@ jobs:
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: unit tests
-        id: unit
-        continue-on-error: true
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
@@ -89,13 +86,6 @@ jobs:
             Write-Host ("verified " + $json.verified.Count + " tools on " + $json.machine)
             $json.verified | ForEach-Object { Write-Host ("  verified: " + $_) }
           } else { Write-Warning "no evidence file was written" }
-      - name: report the unit test outcome
-        if: always()
-        shell: pwsh
-        run: |
-          if ("${{ steps.unit.outcome }}" -ne "success") {
-            Write-Warning "the unit test suite did not pass on windows: outcome ${{ steps.unit.outcome }}"
-          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

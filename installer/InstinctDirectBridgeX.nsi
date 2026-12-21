@@ -4,6 +4,12 @@
 Unicode true
 !include "MUI2.nsh"
 
+; Where the three published binaries live. Overridable so CI can build the same installer from
+; a publish directory of its own: makensis /DPUBDIR="C:\...\pub" installer/InstinctDirectBridgeX.nsi
+!ifndef PUBDIR
+  !define PUBDIR "/tmp/pub"
+!endif
+
 Name "Instinct Direct Bridge X"
 OutFile "InstinctDirectBridgeX-0.1.0-pre-setup.exe"
 InstallDir "$LOCALAPPDATA\InstinctDirectBridgeX"
@@ -27,9 +33,9 @@ SetCompressor /SOLID zlib
 Section "Bridge" SecBridge
   SetOutPath "$INSTDIR"
 
-  File "/tmp/pub/server/InstinctBridgeX.exe"
-  File "/tmp/pub/dashboard/InstinctBridgeXDashboard.exe"
-  File "/tmp/pub/elevated/Bridge.Elevated.exe"
+  File "${PUBDIR}/server/InstinctBridgeX.exe"
+  File "${PUBDIR}/dashboard/InstinctBridgeXDashboard.exe"
+  File "${PUBDIR}/elevated/Bridge.Elevated.exe"
   File "../docs/INSTALL.md"
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
@@ -72,5 +78,8 @@ Section "Uninstall"
 
   ; The data directory is deliberately left in place: it holds the audit journal and task history.
   ; The install guide tells the user where it is and that deleting it is manual.
+  ; Skipped in silent mode, where a modal box would hang an unattended uninstall.
+  IfSilent silent_done
   MessageBox MB_OK "Instinct Direct Bridge X has been removed.$\r$\n$\r$\nYour data directory was kept at:%$\r$\n$LOCALAPPDATA\InstinctBridgeX$\r$\n$\r$\nDelete it by hand if you also want to remove the audit log, the task history and the bridge certificate."
+  silent_done:
 SectionEnd

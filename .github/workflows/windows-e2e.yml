@@ -1,0 +1,178 @@
+name: windows e2e
+
+# Two things that only a real Windows machine can settle: does the dashboard actually render and
+# work, and does the installer install, upgrade and uninstall cleanly. Both jobs produce artifacts
+# rather than claims; the evidence is read and committed from those artifacts.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    name: dashboard renders, drives the bridge, and its cost is measured
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: run the dashboard against a live bridge
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "host.out.log"
+          $err = Join-Path $env:RUNNER_TEMP "host.err.log"
+          $dash = Join-Path $env:RUNNER_TEMP "dashboard"
+          New-Item -ItemType Directory -Force -Path $dash | Out-Null
+          $host = Start-Process -FilePath "dotnet" -ArgumentList @("src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll") -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $dashboardProcess = $null
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $probe = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+              if ($probe -and $probe -ne "000") { Write-Host "bridge up: $probe"; break }
+            }
+            $dashboardProcess = Start-Process -FilePath "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" -PassThru
+            python tests/dashboard_probe.py https://127.0.0.1:8787/mcp $dash
+            $probeExit = $LASTEXITCODE
+            Write-Host "dashboard probe exit: $probeExit"
+
+            # Cost of running both processes, sampled for ten seconds while the dashboard is open.
+            $targets = @($host.Id)
+            if ($dashboardProcess) { $targets += $dashboardProcess.Id }
+            $before = Get-Process -Id $targets -ErrorAction SilentlyContinue | ForEach-Object {
+              [pscustomobject]@{ name = $_.ProcessName; workingSet = $_.WorkingSet64; cpuSeconds = $_.TotalProcessorTime.TotalSeconds }
+            }
+            Start-Sleep -Seconds 10
+            $after = Get-Process -Id $targets -ErrorAction SilentlyContinue | ForEach-Object {
+              [pscustomobject]@{ name = $_.ProcessName; workingSet = $_.WorkingSet64; cpuSeconds = $_.TotalProcessorTime.TotalSeconds }
+            }
+            $cores = [Environment]::ProcessorCount
+            $rows = foreach ($entry in $before) {
+              $later = $after | Where-Object { $_.name -eq $entry.name } | Select-Object -First 1
+              if ($later) {
+                [pscustomobject]@{
+                  process = $entry.name
+                  residentMB = [math]::Round($later.workingSet / 1MB, 1)
+                  cpuPercentOfOneCore = [math]::Round((($later.cpuSeconds - $entry.cpuSeconds) / 10) * 100, 2)
+                  cpuPercentOfMachine = [math]::Round((($later.cpuSeconds - $entry.cpuSeconds) / 10) * 100 / $cores, 2)
+                  cores = $cores
+                  sampledSeconds = 10
+                }
+              }
+            }
+            $rows | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $dash "performance.json")
+            $rows | Format-Table | Out-String | Write-Host
+            if ($probeExit -ne 0) { throw "the dashboard probe exited $probeExit" }
+          } finally {
+            Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
+            if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $host.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-evidence
+          path: ${{ runner.temp }}/dashboard
+          if-no-files-found: warn
+
+  installer:
+    name: installer installs, upgrades and uninstalls
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: install NSIS
+        run: choco install nsis --no-progress -y
+      - name: publish the three binaries
+        shell: pwsh
+        run: |
+          $pub = Join-Path $env:RUNNER_TEMP "pub"
+          dotnet publish src/Bridge.Server/Bridge.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "server") --nologo -v q
+          dotnet publish src/Bridge.Dashboard/Bridge.Dashboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "dashboard") --nologo -v q
+          dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "elevated") --nologo -v q
+      - name: build the installer
+        shell: pwsh
+        run: |
+          $pub = Join-Path $env:RUNNER_TEMP "pub"
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /DPUBDIR="$pub" installer/InstinctDirectBridgeX.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
+      - name: install, verify, start, uninstall, verify, reinstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          $install = Join-Path $env:LOCALAPPDATA "InstinctDirectBridgeX"
+          $report = Join-Path $env:RUNNER_TEMP "installer-report.txt"
+          function Say($text) { $text | Tee-Object -FilePath $report -Append | Write-Host }
+          "installer: $setup" | Set-Content $report
+          Say ("size: " + (Get-Item $setup).Length)
+          Say ("sha256: " + (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())
+
+          Say "== silent install =="
+          Start-Process -FilePath $setup -ArgumentList "/S" -Wait
+          Say ("installed dir exists: " + (Test-Path $install))
+          Get-ChildItem $install -ErrorAction SilentlyContinue | ForEach-Object { Say ("  file: " + $_.Name + " " + $_.Length) }
+          Say ("  desktop shortcut: " + (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "Instinct Bridge.lnk")))
+          $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+          Get-ChildItem $startMenu -Recurse -Filter "*Instinct*" -ErrorAction SilentlyContinue | ForEach-Object { Say ("  shortcut: " + $_.FullName) }
+          $uninstallKeys = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*Instinct*" }
+          foreach ($key in $uninstallKeys) { Say ("  registry: " + $key.DisplayName + " " + $key.DisplayVersion) }
+
+          Say "== start the bridge from the install =="
+          $bridge = Join-Path $install "InstinctBridgeX.exe"
+          if (Test-Path $bridge) {
+            $process = Start-Process -FilePath $bridge -PassThru
+            $up = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+              if ($code -and $code -ne "000") { $up = $true; break }
+            }
+            Say ("  installed host answered health: " + $up)
+            $dash = Join-Path $install "InstinctBridgeXDashboard.exe"
+            if (Test-Path $dash) {
+              $dashboardProcess = Start-Process -FilePath $dash -PassThru
+              Start-Sleep -Seconds 5
+              Say ("  dashboard still running after 5s: " + (-not $dashboardProcess.HasExited))
+              Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue
+            }
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          } else { Say "  installed host missing" }
+
+          Say "== user data survives? =="
+          $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
+          Say ("  data dir: " + $data + " exists: " + (Test-Path $data))
+          Get-ChildItem $data -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { Say ("  data: " + $_.Name) }
+
+          Say "== uninstall =="
+          $uninstaller = Join-Path $install "Uninstall.exe"
+          if (Test-Path $uninstaller) {
+            Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait
+            Start-Sleep -Seconds 3
+            Say ("  install dir removed: " + (-not (Test-Path $install)))
+            Say ("  user data kept: " + (Test-Path $data))
+          } else { Say "  no uninstaller found" }
+
+          Say "== reinstall (upgrade over the same version) =="
+          Start-Process -FilePath $setup -ArgumentList "/S" -Wait
+          Say ("  reinstalled dir exists: " + (Test-Path $install))
+          Say ("  user data still there: " + (Test-Path $data))
+          if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
+          Say ("  cleaned up: " + (-not (Test-Path $install)))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-evidence
+          path: |
+            ${{ runner.temp }}/installer-report.txt
+            installer/*.exe
+          if-no-files-found: warn
