@@ -10,8 +10,14 @@ Unicode true
   !define PUBDIR "/tmp/pub"
 !endif
 
+; Release version. Overridable so one script builds any pre-release:
+;   makensis -DVERSION=0.2.0-pre installer/InstinctDirectBridgeX.nsi
+!ifndef VERSION
+  !define VERSION "0.1.0-pre"
+!endif
+
 Name "Instinct Direct Bridge X"
-OutFile "InstinctDirectBridgeX-0.1.0-pre-setup.exe"
+OutFile "InstinctDirectBridgeX-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\InstinctDirectBridgeX"
 InstallDirRegKey HKCU "Software\InstinctDirectBridgeX" "InstallDir"
 RequestExecutionLevel user
@@ -49,7 +55,7 @@ Section "Bridge" SecBridge
 
   WriteRegStr HKCU "Software\InstinctDirectBridgeX" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "DisplayName" "Instinct Direct Bridge X (pre-release)"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "DisplayVersion" "0.1.0-pre"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "Publisher" "Instinct"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "UninstallString" "$INSTDIR\Uninstall.exe"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "NoModify" 1

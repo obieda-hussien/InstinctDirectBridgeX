@@ -1,1 +1,1 @@
-8e4e6ca37b9efeba6894d987a62e43b354c485907a949ff242bdaa71bcafadc0  InstinctDirectBridgeX-0.1.0-pre-setup.exe
+da01e0c795eca28393b0e9dd8a27d241a41ac5551ea177cf8fe0610aaafd69a4  InstinctDirectBridgeX-0.2.0-pre-setup.exe
