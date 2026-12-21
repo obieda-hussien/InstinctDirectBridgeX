@@ -28,11 +28,15 @@ Live MCP test: `python3 tests/mcp_integration.py http://127.0.0.1:8799/mcp /tmp/
 - P1 repo/schema/config/logging/WPF shell - DONE, 3 tests.
 - P2 MCP over Streamable HTTP + bridge/system/shell/filesystem/process engines - DONE, 34 tools, 21/21 live MCP checks.
 - P3 desktop + applications engines - DONE (compiled only), 55 tools, 24/24 live MCP checks.
-- P4 permissions Standard/Elevated/OwnerFullTrust, UAC helper over ACL IPC, per-tool authorization - TODO
-- P5 OAuth 2.1 PKCE authorization server + PRM + token validation + pairing fallback - TODO
-- P6 network auto-diagnostics (adapters, gateway, public IP, CGNAT classification, UPnP, firewall, reachability) - TODO
-- P7 durable task runtime (batch, checkpoints, leases, idempotency, recovery, UNKNOWN/RECOVERY_REQUIRED) - TODO
-- P8 tests (unit, MCP integration, security, execution, network, installer), NSIS installer, SHA-256, docs, SBOM - TODO
+- P4 permissions Standard/Elevated/OwnerFullTrust, UAC helper over ACL IPC, per-tool authorization - DONE (UAC paths need a real UAC prompt)
+- P5 OAuth 2.1 PKCE authorization server + PRM + token validation + pairing fallback - DONE
+- P6 network auto-diagnostics (adapters, gateway, public IP, CGNAT classification, UPnP, firewall, reachability) - DONE
+- P7 durable task runtime (batch, checkpoints, leases, idempotency, recovery, UNKNOWN/RECOVERY_REQUIRED) - DONE
+- P8 tests (unit, MCP integration, security, execution, network, installer), NSIS installer, SHA-256, docs, SBOM - DONE
+- P9 optional outbound tunnel (dashboard toggle, exposure banner, kill switch, rate limits and lockouts,
+  TLS by verification not by skipping, separate tunnel-origin port that cannot reach the admin API) -
+  DONE in v0.2.4-pre. Tested on Linux for the process lifetime, the limits and the port separation; the
+  Cloudflare handshake itself runs in the `tunnel` CI job and needs a real machine.
 
 ## Standing constraints from the user
 

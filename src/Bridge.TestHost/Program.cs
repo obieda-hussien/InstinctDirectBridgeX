@@ -15,6 +15,8 @@ var options = BridgeConfigLoader.Load(dataDirectory, new Dictionary<string, stri
     ["Server:Port"] = port,
     ["Server:BindAddress"] = "127.0.0.1",
     ["Server:RequireHttps"] = https ? "true" : "false",
+    // Each harness instance needs its own tunnel-origin port, or two hosts on one machine collide.
+    ["Tunnel:OriginPort"] = Arg("--origin-port") ?? (int.Parse(port) + 1).ToString(),
     ["Logging:WriteFiles"] = "false",
     ["Logging:Level"] = "Warning"
 });

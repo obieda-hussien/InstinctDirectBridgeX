@@ -91,10 +91,30 @@ The host runs one network diagnosis about two seconds after it starts and stores
 dashboard's network section has the NAT classification, public address and gateway the first time you
 open it. `network.diagnose` runs the same check on demand and returns the full report.
 
+## Internet access (optional)
+
+Off by default. The `Internet Access` tab in the dashboard switches an outbound tunnel on and off; the
+bridge keeps listening on `127.0.0.1` and never opens an inbound port. While the tunnel is up a red
+strip sits across the top of every tab saying the machine is reachable from the internet, with the
+address that is reachable.
+
+`Disconnect` is a kill switch, not a status change: it kills the tunnel client's process tree, waits for
+the exit, and then requests the public address. If the address still answers, the window says the stop
+was not confirmed and tells you to treat the machine as exposed. The tunnel is also stopped on host
+shutdown, on a crash (the client runs in a Windows job object with `KILL_ON_JOB_CLOSE`, so the kernel
+kills it), and by the uninstaller.
+
+The tunnel client is `cloudflared.exe`, shipped inside the installer. The tunnel points at a second
+loopback listener on port 8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and
+`/health`; `/admin/*` is not mounted there, so the dashboard API stays loopback-only. Every public
+endpoint is rate limited and the pairing and token routes lock a source out after repeated failures.
+`docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits, and the TLS
+arrangement.
+
 ## Requirements and tests
 
 - .NET 10 SDK to build; Windows 11 x64 to run. Nothing else.
-- `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 88 unit tests.
+- `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 98 unit tests.
 - `bash scripts/collect-evidence.sh` - drives a live host and regenerates `docs/TOOL_MATRIX.md`.
 - `bash tests/reliability.sh` - concurrency, batch over the wire, hard-kill recovery.
 - `python3 tests/mcp_integration.py` - the live MCP surface on Linux.
@@ -104,6 +124,8 @@ open it. `network.diagnose` runs the same check on demand and returns the full r
   and fails if the window reports an error.
 - `python3 tests/dashboard_coldstart.py` - opens the dashboard first, starts the host afterwards, and
   fails unless the window comes up online by itself.
+- `python3 tests/rate_limit_e2e.py <main-url> <origin-url> <token-file>` - the origin port refuses the
+  admin API, and the pairing, registration and token routes refuse a flood with `Retry-After`.
 - `.github/workflows/windows-e2e.yml` - the installer job: silent install, upgrade over the previous
   release, uninstall.
 
@@ -120,6 +142,12 @@ refresh and revocable. Every tool call is authorized against the active profile 
 OwnerFullTrust), and both refusals and executions land in the audit journal. Elevation goes through a
 separate helper started with a UAC prompt, reachable only over a pipe locked to the current user,
 Administrators and SYSTEM, and only after it verifies an HMAC over a fresh nonce.
+
+Turning internet access on adds one path in and does not loosen anything above it: the tunnel client
+makes an outbound connection, the tunnel origin is a separate loopback port that serves the client
+surface only (the admin API answers 404 there), every public endpoint is rate limited per source, and
+the client is killed when the host exits, crashes or is uninstalled. `docs/SECURITY-ENDPOINTS.md` has
+the per-endpoint table.
 
 ## Build and test
 
@@ -153,4 +181,6 @@ nobody has to remember the flag.
 - `docs/PERFORMANCE.md` - measured memory and CPU, and what is deliberately unmeasured
 - `docs/PLAN.md` - phases, status and the standing constraints
 - `docs/SBOM.json` - the dependency inventory from the real restore graph
+- `docs/SECURITY-ENDPOINTS.md` - what protects each endpoint now that the tunnel can be on, the limits
+  and their reasoning, and the TLS arrangement
 - `docs/RELEASE_NOTES.md` - what this pre-release is and is not

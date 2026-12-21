@@ -26,6 +26,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
     public RelayCommand RefreshCommand { get; }
+    public RelayCommand ToggleTunnelCommand { get; }
     public RelayCommand CreatePairingCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
@@ -34,6 +35,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
+        ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
@@ -104,6 +106,105 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _pairingExpiry = "Press the button to issue a one-time code.";
     public string PairingExpiry { get => _pairingExpiry; private set => Set(ref _pairingExpiry, value); }
+
+    // ---- internet exposure ----
+    // The dashboard owns the tunnel: it is the only place it can be switched on, and while it is on the
+    // window says so in words, in colour, and with the address that is actually reachable.
+
+    private bool _tunnelRunning;
+    public bool TunnelRunning
+    {
+        get => _tunnelRunning;
+        private set
+        {
+            if (!Set(ref _tunnelRunning, value)) return;
+            Raise(nameof(TunnelStateText));
+            Raise(nameof(TunnelStateBrush));
+            Raise(nameof(TunnelToggleText));
+            Raise(nameof(TunnelBannerText));
+        }
+    }
+
+    public string TunnelStateText => TunnelRunning ? "REACHABLE FROM THE INTERNET" : "LOCAL ONLY";
+    public string TunnelStateBrush => TunnelRunning ? "#F87171" : "#34D399";
+    public string TunnelToggleText => TunnelRunning ? "Disconnect from the internet" : "Connect to the internet";
+    public string TunnelBannerText => TunnelRunning
+        ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press Disconnect to close it."
+        : "";
+
+    private string _tunnelUrl = "-";
+    public string TunnelUrl
+    {
+        get => _tunnelUrl;
+        private set { if (Set(ref _tunnelUrl, value)) Raise(nameof(TunnelBannerText)); }
+    }
+
+    private string _tunnelThumbprint = "-";
+    public string TunnelThumbprint { get => _tunnelThumbprint; private set => Set(ref _tunnelThumbprint, value); }
+
+    private string _tunnelDetail = "Checking the tunnel state...";
+    public string TunnelDetail { get => _tunnelDetail; private set => Set(ref _tunnelDetail, value); }
+
+    private bool _tunnelBusy;
+
+    private async Task ToggleTunnelAsync()
+    {
+        if (_tunnelBusy) return;
+        _tunnelBusy = true;
+        TunnelDetail = TunnelRunning ? "Closing the tunnel and confirming the address is gone..." : "Starting the tunnel client...";
+        try
+        {
+            if (TunnelRunning)
+            {
+                var stopped = await _api.StopTunnelAsync();
+                if (stopped is null)
+                {
+                    TunnelDetail = "The stop request failed: " + (_api.LastError ?? "no answer from the bridge");
+                }
+                else if (!stopped.Ok)
+                {
+                    // Never dress a failed kill switch as success.
+                    TunnelDetail = "STOP NOT CONFIRMED: " + (stopped.Error ?? "the address may still answer") +
+                                   ". Treat this machine as exposed and close the bridge from the tray or Task Manager.";
+                }
+                else
+                {
+                    TunnelDetail = "Tunnel closed. The public address no longer answers; the bridge is local again.";
+                }
+            }
+            else
+            {
+                var started = await _api.StartTunnelAsync();
+                TunnelDetail = started is { Ok: true }
+                    ? "Tunnel is up at " + started.PublicUrl + ". Turn it off when you are done."
+                    : "The tunnel did not start: " + (started?.Error ?? _api.LastError ?? "no answer from the bridge");
+            }
+        }
+        finally
+        {
+            _tunnelBusy = false;
+            await RefreshTunnelAsync();
+        }
+    }
+
+    private async Task RefreshTunnelAsync()
+    {
+        var tunnel = await _api.GetTunnelAsync();
+        if (tunnel is null)
+        {
+            TunnelDetail = "Tunnel state unknown: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        TunnelRunning = tunnel.Running;
+        TunnelUrl = string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? "-" : tunnel.PublicUrl!;
+        TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
+            ? "not available (HTTPS is off)"
+            : tunnel.CertificateThumbprint!;
+        if (!string.IsNullOrWhiteSpace(tunnel.LastError)) TunnelDetail = tunnel.LastError!;
+        else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + ".";
+        else if (!tunnel.ClientFound) TunnelDetail = "The tunnel client (cloudflared.exe) was not found next to the bridge.";
+        else TunnelDetail = "Off. The bridge answers on this machine only.";
+    }
 
     private string _selectedProfile = "";
     public string SelectedProfile
@@ -190,6 +291,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 finally { _loadingProfile = false; }
             }
 
+            await RefreshTunnelAsync();
             Replace(Connections, await _api.GetConnectionsAsync());
             Replace(Permissions, await _api.GetPermissionsAsync());
             Replace(Tasks, await _api.GetTasksAsync());

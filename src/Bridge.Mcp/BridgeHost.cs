@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Net;
 using System.Security.Cryptography;
 using Bridge.Core.Configuration;
 using Bridge.Core.Data;
@@ -61,14 +62,36 @@ public static class BridgeHost
         var scheme = options.Server.RequireHttps ? "https" : "http";
         var bind = string.IsNullOrWhiteSpace(options.Server.BindAddress) ? "127.0.0.1" : options.Server.BindAddress;
         var listenUrl = $"{scheme}://{bind}:{options.Server.Port}";
-        builder.WebHost.UseUrls(listenUrl);
 
-        if (options.Server.RequireHttps)
-        {
-            var certificate = CertificateStore.Ensure(BridgePaths.CertificateDirectory(options.DataDirectory));
-            builder.WebHost.ConfigureKestrel(kestrel =>
-                kestrel.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
+        var certificate = options.Server.RequireHttps
+            ? CertificateStore.Ensure(BridgePaths.CertificateDirectory(options.DataDirectory))
+            : null;
+        if (certificate is not null)
             logger.LogInformation("TLS certificate thumbprint {Thumbprint}", certificate.Thumbprint);
+
+        if (IPAddress.TryParse(bind, out var bindAddress))
+        {
+            // Two listeners, deliberately. The main one serves the dashboard's admin API and is loopback
+            // only. The second one exists solely as the tunnel's origin and refuses the admin API in
+            // middleware below, so a tunnel cannot carry anyone to the dashboard surface.
+            builder.WebHost.ConfigureKestrel(kestrel =>
+            {
+                void Listen(IPAddress address, int port)
+                {
+                    kestrel.Listen(address, port, listen =>
+                    {
+                        if (certificate is not null) listen.UseHttps(certificate);
+                    });
+                }
+
+                Listen(bindAddress, options.Server.Port);
+                if (IPAddress.IsLoopback(bindAddress))
+                    Listen(IPAddress.Loopback, options.Tunnel.OriginPort);
+            });
+        }
+        else
+        {
+            builder.WebHost.UseUrls(listenUrl);
         }
 
         builder.Services.AddSingleton(options);
@@ -86,6 +109,11 @@ public static class BridgeHost
         builder.Services.AddSingleton(options.Security);
         builder.Services.AddSingleton(options.Network);
         builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<TunnelState>();
+        builder.Services.AddSingleton<TunnelService>();
+        builder.Services.AddHostedService<TunnelSupervisor>();
+        builder.Services.AddSingleton(new RateLimiter());
+        builder.Services.AddSingleton(options.RateLimits);
         // One diagnosis shortly after start, so the dashboard's network panel is not blank.
         builder.Services.AddHostedService<NetworkDiagnosisService>();
         builder.Services.AddSingleton<IToolInvoker, ToolInvoker>();
@@ -110,6 +138,29 @@ public static class BridgeHost
         logger.LogInformation("MCP endpoint {Endpoint} with {ToolCount} tools", runtime.McpEndpoint, runtime.ToolsTotal);
         logger.LogInformation("Admin API {Endpoint} (dashboard token in {TokenFile})",
             listenUrl + options.Server.AdminPath, Path.Combine(options.DataDirectory, "dashboard.token"));
+
+        // Anything arriving on the tunnel-origin port is, by definition, reachable from the internet.
+        // Only the client-facing endpoints are mounted there; the admin API answers 404, so the tunnel
+        // cannot be used to reach the dashboard token surface even if someone learns the port.
+        app.Use(async (context, next) =>
+        {
+            if (IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.Loopback) &&
+                context.Connection.LocalPort == options.Tunnel.OriginPort)
+            {
+                var path = context.Request.Path;
+                var allowed = path.StartsWithSegments(options.Server.McpPath)
+                              || path.StartsWithSegments("/oauth")
+                              || path.StartsWithSegments("/.well-known")
+                              || path.StartsWithSegments("/pair")
+                              || path.StartsWithSegments("/health");
+                if (!allowed)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+            }
+            await next(context);
+        });
 
         app.Use(async (context, next) =>
         {
@@ -136,6 +187,8 @@ public static class BridgeHost
 
         var authorizer = app.Services.GetRequiredService<ToolAuthorizer>();
         var oauth = app.Services.GetRequiredService<OAuthService>();
+        // Rate limiting runs before authentication: a flood should never reach the token check.
+        app.UseMiddleware<Bridge.Mcp.Security.RateLimitMiddleware>();
         app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
         app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
 

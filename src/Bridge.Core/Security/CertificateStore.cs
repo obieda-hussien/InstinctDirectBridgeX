@@ -61,6 +61,17 @@ public static class CertificateStore
             ? X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable
             : X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet;
 
+    /// <summary>Writes the public certificate as PEM, for anything that needs to verify this host.</summary>
+    public static string EnsurePem(string certificateDirectory, X509Certificate2 certificate)
+    {
+        var path = Path.Combine(certificateDirectory, "bridge.crt");
+        var pem = "-----BEGIN CERTIFICATE-----\n"
+                  + Convert.ToBase64String(certificate.Export(X509ContentType.Cert), Base64FormattingOptions.InsertLineBreaks)
+                  + "\n-----END CERTIFICATE-----\n";
+        File.WriteAllText(path, pem);
+        return path;
+    }
+
     public static string Thumbprint(string certificateDirectory)
     {
         var path = ThumbprintPath(certificateDirectory);
@@ -80,7 +91,9 @@ public static class CertificateStore
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
             new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, critical: false));
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: false));
+        // CA:true so this certificate can be handed to the tunnel client as its origin CA pool and
+        // actually verify the loopback hop, instead of the client being told to skip verification.
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, critical: false));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: false));
 

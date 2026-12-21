@@ -141,7 +141,11 @@ public static class OAuthEndpoints
 
         app.MapPost("/oauth/token", async (HttpRequest request) =>
         {
-            var form = await request.ReadFormAsync();
+            // The token endpoint is reachable from the internet once the tunnel is on, so a request with
+            // the wrong content type must be a 400, not an unhandled exception per request.
+            IFormCollection form;
+            try { form = await request.ReadFormAsync(); }
+            catch { return TokenError("invalid_request"); }
             var grantType = form["grant_type"].ToString();
 
             if (string.Equals(grantType, "authorization_code", StringComparison.Ordinal))
@@ -166,7 +170,9 @@ public static class OAuthEndpoints
 
         app.MapPost("/oauth/revoke", async (HttpRequest request) =>
         {
-            var form = await request.ReadFormAsync();
+            IFormCollection form;
+            try { form = await request.ReadFormAsync(); }
+            catch { return TokenError("invalid_request"); }
             var token = form["token"].ToString();
             if (!string.IsNullOrWhiteSpace(token))
             {

@@ -26,6 +26,19 @@ jobs:
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
+      - name: rate limits and tunnel-origin separation (linux)
+        # Starts the shipping host on a scratch port and drives the endpoints that become public
+        # when the tunnel is on: 429 with Retry-After past the limit, and 404 for /admin on the
+        # tunnel-origin port.
+        run: |
+          DATA="$(mktemp -d /tmp/bridge-rl-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8842 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8842/health > /dev/null && break; done
+          python3 tests/rate_limit_e2e.py http://127.0.0.1:8842 http://127.0.0.1:8843 "$DATA/dashboard.token"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,6 +106,57 @@ jobs:
           path: |
             ${{ runner.temp }}/windows-evidence.json
             ${{ runner.temp }}/trx/bridge.trx
+            ${{ runner.temp }}/host.out.log
+            ${{ runner.temp }}/host.err.log
+          if-no-files-found: warn
+
+  tunnel:
+    name: real tunnel and kill switch (windows)
+    runs-on: windows-latest
+    # This is the only job that talks to Cloudflare, so it is the only one that can prove the tunnel
+    # handshake and the kill switch against a real public address.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: fetch the tunnel client
+        shell: pwsh
+        run: |
+          $target = "src/Bridge.Server/bin/Release/net10.0-windows/cloudflared.exe"
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile $target
+          (Get-Item $target).Length
+          (Get-FileHash $target -Algorithm SHA256).Hash
+      - name: start the host, run the tunnel, close it, confirm it is gone
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "host.out.log"
+          $err = Join-Path $env:RUNNER_TEMP "host.err.log"
+          $dll = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll"
+          $process = Start-Process -FilePath "dotnet" -ArgumentList @($dll) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $code = 0
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $probe = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+              if ($probe -and $probe -ne "000") { Write-Host "curl probe: $probe"; break }
+            }
+            $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
+            python tests/tunnel_e2e.py https://127.0.0.1:8787 (Join-Path $data "dashboard.token")
+            if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+          } finally {
+            Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Get-Process cloudflared -ErrorAction SilentlyContinue | ForEach-Object { Write-Warning ("cloudflared still running: " + $_.Id) }
+          }
+          if ($code -ne 0) { throw "the tunnel run exited $code" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tunnel-logs
+          path: |
             ${{ runner.temp }}/host.out.log
             ${{ runner.temp }}/host.err.log
           if-no-files-found: warn

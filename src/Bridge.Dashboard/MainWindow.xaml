@@ -5,6 +5,7 @@
         Background="{StaticResource AppBackground}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource PanelBackground}" />
             <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
@@ -25,6 +26,7 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -51,7 +53,16 @@
             </Grid>
         </Border>
 
-        <TabControl Grid.Row="1" Margin="14,10,14,0">
+        <!-- Unmissable while the machine is reachable from the internet. Nothing else in the window is red. -->
+        <Border Grid.Row="1" Background="#3B0D0D" BorderBrush="#F87171" BorderThickness="0,0,0,2" Padding="18,10"
+                Visibility="{Binding TunnelRunning, Converter={StaticResource BoolToVis}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#x25CF;" Foreground="#F87171" FontSize="15" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Top" />
+                <TextBlock Text="{Binding TunnelBannerText}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="1100" />
+            </StackPanel>
+        </Border>
+
+        <TabControl Grid.Row="2" Margin="14,10,14,0">
             <TabItem Header="Status">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
@@ -217,6 +228,49 @@
                 </DataGrid>
             </TabItem>
 
+            <TabItem Header="Internet Access">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,10,4,10">
+                        <TextBlock Text="REACHABILITY" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="CURRENT STATE" Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding TunnelStateText}" Foreground="{Binding TunnelStateBrush}"
+                                           FontSize="18" FontWeight="Bold" Margin="0,6,0,4" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                           Text="The bridge always listens on 127.0.0.1 only. Turning the tunnel on starts an outbound client (cloudflared.exe) that publishes a public address; turning it off kills that client and confirms the address is gone." />
+                                <TextBlock Text="PUBLIC ADDRESS" Style="{StaticResource CardLabel}" Margin="0,12,0,0" />
+                                <TextBlock Text="{Binding TunnelUrl}" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap"
+                                           Foreground="{StaticResource AccentCyan}" Margin="0,4,0,0" />
+                                <Button Content="{Binding TunnelToggleText}" Command="{Binding ToggleTunnelCommand}"
+                                        HorizontalAlignment="Left" Margin="0,14,0,0" />
+                                <TextBlock Text="{Binding TunnelDetail}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="TLS" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="BRIDGE CERTIFICATE THUMBPRINT (SHA-1)" Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding TunnelThumbprint}" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"
+                                           Margin="0,6,0,4" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                           Text="The tunnel client verifies the bridge certificate against this certificate as its own CA; nothing in this product skips verification. The dashboard pins the same certificate by thumbprint." />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="WHAT IS EXPOSED" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760"
+                                           Text="The tunnel points at a separate loopback port that serves only /mcp, /oauth/*, /.well-known/*, /pair and /health. The admin API the dashboard uses is not mounted on that port, so the tunnel cannot be used to reach it. Requests on that port are rate limited and locked out per source address." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <TabItem Header="Pairing &amp; Access">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
@@ -249,7 +303,7 @@
             </TabItem>
         </TabControl>
 
-        <Border Grid.Row="2" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="18,8">
+        <Border Grid.Row="3" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="18,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

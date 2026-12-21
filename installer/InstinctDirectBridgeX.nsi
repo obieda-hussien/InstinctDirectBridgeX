@@ -13,6 +13,12 @@ Unicode true
 
 ; Release version. Overridable so one script builds any pre-release:
 ;   makensis -DVERSION=0.2.0-pre installer/InstinctDirectBridgeX.nsi
+; The tunnel client the bridge starts when the user turns internet access on. Shipped, not downloaded
+; at run time, so the file that leaves this machine is the file that was hashed into the release.
+!ifndef CLOUDFLARED_EXE
+  !define CLOUDFLARED_EXE "/tmp/pub/cloudflared.exe"
+!endif
+
 !ifndef VERSION
   !define VERSION "0.1.0-pre"
 !endif
@@ -50,6 +56,10 @@ Section "Bridge" SecBridge
   ; tasks and logs stay exactly where they are.
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeXDashboard.exe'
+  ; The bridge kills its tunnel client when it exits. This is the second line of defence for an
+  ; upgrade over a build that was killed rather than closed, so no upgrade can leave a public
+  ; address alive while the binaries are swapped.
+  nsExec::ExecToLog 'taskkill /f /im cloudflared.exe'
   Sleep 1500
 
   SetOutPath "$INSTDIR"
@@ -58,6 +68,7 @@ Section "Bridge" SecBridge
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
+  File "${CLOUDFLARED_EXE}"
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.
@@ -80,6 +91,14 @@ Section "Bridge" SecBridge
 SectionEnd
 
 Section "Uninstall"
+  ; Kill switch on removal: stop the bridge, then make sure the tunnel client is gone before the
+  ; files disappear. Without this an uninstall could leave the machine reachable with no dashboard
+  ; left to turn it off.
+  nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
+  nsExec::ExecToLog 'taskkill /f /im cloudflared.exe'
+  Sleep 800
+
+  Delete "$INSTDIR\cloudflared.exe"
   Delete "$INSTDIR\InstinctBridgeX.exe"
   Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
   Delete "$INSTDIR\Bridge.Elevated.exe"
@@ -101,6 +120,6 @@ Section "Uninstall"
   ; The install guide tells the user where it is and that deleting it is manual.
   ; Skipped in silent mode, where a modal box would hang an unattended uninstall.
   IfSilent silent_done
-  MessageBox MB_OK "Instinct Direct Bridge X has been removed.$\r$\n$\r$\nYour data directory was kept at:%$\r$\n$LOCALAPPDATA\InstinctBridgeX$\r$\n$\r$\nDelete it by hand if you also want to remove the audit log, the task history and the bridge certificate."
+  MessageBox MB_OK "Instinct Direct Bridge X has been removed.$\r$\n$\r$\nYour data directory was kept at:%$\r$\n$LOCALAPPDATA\InstinctBridgeX$\r$\n$\r$\nDelete it by hand if you also want to remove the audit log, the task history and the bridge certificate. If you used internet access, the tunnel client has been stopped; no public address is left running."
   silent_done:
 SectionEnd

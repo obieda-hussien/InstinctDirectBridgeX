@@ -1,3 +1,65 @@
+# Release notes - v0.2.4-pre
+
+Pre-release. Not a finished product. The sections below separate what was run and passed from what
+has only been compiled, and from what has to be checked on the real machine.
+
+This build adds the thing he asked for after the pairing question: the bridge can now be reached from
+the internet through an outbound tunnel, and the security around that is the point of the release.
+
+Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, PENDING bytes, SHA-256
+`PENDING`. Unsigned.
+
+## What is new
+
+- **Internet access, off by default.** A new tab in the dashboard, `Internet Access`, switches an
+  outbound tunnel on and off. The bridge still listens on `127.0.0.1` and nothing about how it listens
+  changed; the tunnel client (`cloudflared.exe`, shipped in the installer, 56,006,800 bytes) makes an
+  outbound connection and publishes a public address.
+- **The window says when it is exposed.** While the tunnel is up there is a red strip across the top of
+  every tab: "This machine is reachable from the internet right now at <address>". The tab shows the
+  same state, the address, and the certificate thumbprint. There is no state where the tunnel is up and
+  the window looks calm.
+- **A kill switch that proves itself.** `Disconnect` kills the client's process tree, waits for the exit,
+  and then requests the public address. If it still answers, the window says the stop was **not**
+  confirmed and tells the user to treat the machine as exposed. The tunnel is also torn down on host
+  shutdown, on a crash (Windows job object, `KILL_ON_JOB_CLOSE`, so the kernel does it), and on
+  uninstall.
+- **The tunnel cannot reach the admin API.** The tunnel points at a second loopback listener on port
+  8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and `/health`. `/admin/*` is not
+  mounted there and answers 404, so the dashboard surface keeps its loopback-only assumption.
+- **Rate limits and lockouts** on the endpoints that are now public: see
+  `docs/SECURITY-ENDPOINTS.md` for the numbers and the reasoning behind each one.
+- **TLS without skipping verification.** The tunnel client verifies the bridge certificate against that
+  certificate as its own CA (`--origin-ca-pool`); the dashboard pins the same certificate by thumbprint.
+  There is no `skip verification` path in the product, including the probe that confirms a stopped
+  tunnel's address no longer answers.
+
+## Tested, and how
+
+Run and passed in this build:
+
+- `tests/Bridge.Tests/RateLimiterTests.cs` (6 tests, Linux): allows up to the limit then refuses with a
+  `Retry-After`, the window rolls over, sources are counted separately, repeated failures lock an
+  address out and the lockout expires, a success clears the failure count, quiet sources are dropped.
+- `tests/Bridge.Tests/TunnelKillSwitchTests.cs` (4 tests, Linux): a real child process is started through
+  the real `TunnelService`, then stopped; the test asserts the child pid is gone afterwards, not just
+  that the state says "stopped". Also: starting twice keeps one client, stopping when it never started is
+  not an error, and a missing client binary is reported rather than faked.
+- `tests/rate_limit_e2e.py` (12 checks, against a running host): the origin port serves `/health` and
+  OAuth metadata and returns **404** for `/admin/status` and `/admin/tunnel`; `/pair` refuses with `429`
+  plus `Retry-After` once the limit is passed; registration and token are limited in their own buckets;
+  the admin API still answers on the main port afterwards.
+
+Not tested here, and needing the real machine:
+
+- The tunnel itself against Cloudflare from his network. The build machine has no internet path for
+  `cloudflared`, so no public address was ever obtained here. Everything around the process - spawn,
+  URL parsing, kill, confirmation - is covered by the tests above; the Cloudflare handshake is not.
+- The Windows job object kill-on-crash path. It is Windows-only code and could not execute here; it is
+  marked as needing Windows in the tool matrix.
+- The dashboard's Internet Access tab rendering. The window builds and the existing dashboard probe still
+  runs, but the new tab has not been photographed on Windows.
+
 # Release notes - v0.2.3-pre
 
 Pre-release. Not a finished product. Read the sections that follow: what works, what is proven on

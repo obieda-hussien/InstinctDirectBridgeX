@@ -10,6 +10,8 @@ public sealed class BridgeOptions
     public ExecutionOptions Execution { get; set; } = new();
     public LoggingOptions Logging { get; set; } = new();
     public NetworkOptions Network { get; set; } = new();
+    public TunnelOptions Tunnel { get; set; } = new();
+    public RateLimitOptions RateLimits { get; set; } = new();
 
     public static BridgeOptions CreateDefault() => new();
 }
@@ -43,6 +45,45 @@ public sealed class SecurityOptions
         "shell.execute_elevated", "system.set_env_machine", "system.install_msi",
         "process.start_elevated", "filesystem.write_protected", "desktop.input_system"
     };
+}
+
+/// <summary>
+/// The outbound tunnel. Off until the user turns it on from the dashboard: nothing leaves the machine
+/// unless someone asks for it, and the dashboard says so while it is up.
+/// </summary>
+public sealed class TunnelOptions
+{
+    /// <summary>Whether the tunnel starts automatically with the host. Off by default.</summary>
+    public bool Enabled { get; set; } = false;
+    /// <summary>Path to the tunnel client. Empty means the copy next to the host.</summary>
+    public string ClientPath { get; set; } = "";
+    /// <summary>Extra arguments for the tunnel client, for a named tunnel instead of a quick one.</summary>
+    public string ExtraArguments { get; set; } = "";
+    /// <summary>How long to wait for a public URL before calling the attempt failed.</summary>
+    public int StartTimeoutSeconds { get; set; } = 45;
+    /// <summary>
+    /// The extra loopback port the tunnel client points at. It serves the MCP and OAuth endpoints only;
+    /// the admin API the dashboard uses is not mounted on it, so exposing the tunnel cannot expose the
+    /// dashboard surface.
+    /// </summary>
+    public int OriginPort { get; set; } = 8788;
+}
+
+/// <summary>
+/// Limits for the endpoints that become reachable from the internet when the tunnel is up. See
+/// RateLimiter for the reasoning behind each number.
+/// </summary>
+public sealed class RateLimitOptions
+{
+    public int PairPerMinute { get; set; } = 5;
+    public int PairLockoutAfterFailures { get; set; } = 10;
+    public int PairLockoutMinutes { get; set; } = 15;
+    public int RegisterPerMinute { get; set; } = 10;
+    public int TokenPerMinute { get; set; } = 20;
+    public int TokenLockoutAfterFailures { get; set; } = 30;
+    public int TokenLockoutMinutes { get; set; } = 5;
+    public int AdminPerMinute { get; set; } = 120;
+    public int McpPerMinute { get; set; } = 240;
 }
 
 public sealed class ExecutionOptions

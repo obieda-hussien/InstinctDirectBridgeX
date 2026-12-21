@@ -151,6 +151,53 @@ public static class AdminEndpoints
             return Results.Json(new { active = runtime.ActiveProfile, previous });
         });
 
+        // ---- tunnel: the only switch that makes this machine reachable from the internet ----
+
+        group.MapGet("/tunnel", () =>
+        {
+            var tunnel = app.Services.GetRequiredService<TunnelService>();
+            var state = app.Services.GetRequiredService<TunnelState>();
+            var thumbprint = options.Server.RequireHttps
+                ? CertificateStore.Thumbprint(BridgePaths.CertificateDirectory(options.DataDirectory))
+                : null;
+            return Results.Json(new
+            {
+                Running = state.IsRunning,
+                PublicUrl = state.PublicUrl,
+                StartedAt = state.StartedAt?.ToString("O"),
+                LastError = state.LastError,
+                EnabledInConfig = options.Tunnel.Enabled,
+                OriginPort = options.Tunnel.OriginPort,
+                ClientFound = tunnel.ClientAvailable,
+                CertificateThumbprint = thumbprint,
+                ReachableFromInternet = state.IsRunning && state.PublicUrl is not null
+            });
+        });
+
+        group.MapPost("/tunnel/start", async () =>
+        {
+            var tunnel = app.Services.GetRequiredService<TunnelService>();
+            var (ok, url, error) = await tunnel.StartAsync(CancellationToken.None);
+            return Results.Json(new { Ok = ok, PublicUrl = url, Error = error }, statusCode: ok ? 200 : 502);
+        });
+
+        group.MapPost("/tunnel/stop", async () =>
+        {
+            var tunnel = app.Services.GetRequiredService<TunnelService>();
+            var (ok, error) = await tunnel.StopAsync(CancellationToken.None);
+            var state = app.Services.GetRequiredService<TunnelState>();
+            return Results.Json(new
+            {
+                Ok = ok,
+                Error = error,
+                Running = state.IsRunning,
+                PublicUrl = state.PublicUrl,
+                Note = ok
+                    ? "the tunnel client was killed and the public address no longer answers"
+                    : "the stop could not be confirmed - treat this machine as still exposed"
+            }, statusCode: ok ? 200 : 500);
+        });
+
         group.MapGet("/health", () =>
         {
             using var conn = db.Open();

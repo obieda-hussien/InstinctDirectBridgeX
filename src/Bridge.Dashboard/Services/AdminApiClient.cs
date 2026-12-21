@@ -109,6 +109,15 @@ public sealed class AdminApiClient : IDisposable
     public Task<PairingCodeDto?> CreatePairingAsync(CancellationToken ct = default)
         => SendAsync<PairingCodeDto>(HttpMethod.Post, "/pairing", null, ct);
 
+    public Task<TunnelStatusDto?> GetTunnelAsync(CancellationToken ct = default)
+        => GetAsync<TunnelStatusDto>("/tunnel", ct);
+
+    public Task<TunnelStartResultDto?> StartTunnelAsync(CancellationToken ct = default)
+        => SendAsync<TunnelStartResultDto>(HttpMethod.Post, "/tunnel/start", null, ct);
+
+    public Task<TunnelStopResultDto?> StopTunnelAsync(CancellationToken ct = default)
+        => SendAsync<TunnelStopResultDto>(HttpMethod.Post, "/tunnel/stop", null, ct);
+
     public Task<ProfileStateDto?> GetProfileAsync(CancellationToken ct = default)
         => GetAsync<ProfileStateDto>("/profile", ct);
 

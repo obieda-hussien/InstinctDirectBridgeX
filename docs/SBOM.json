@@ -8,7 +8,7 @@
     "component": {
       "type": "application",
       "name": "InstinctDirectBridgeX",
-      "version": "0.1.0-pre",
+      "version": "0.2.4-pre",
       "description": "Windows MCP bridge: local desktop, shell, filesystem, process, network and task control over Streamable HTTP with OAuth 2.1 PKCE."
     },
     "tools": [
@@ -20,6 +20,25 @@
     ]
   },
   "components": [
+    {
+      "type": "application",
+      "name": "cloudflared",
+      "version": "2026.12.2",
+      "purl": "pkg:generic/cloudflared@2026.12.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"
+        }
+      ],
+      "properties": [
+        { "name": "vendored", "value": "true" },
+        { "name": "source", "value": "https://github.com/cloudflare/cloudflared/releases (cloudflared-windows-amd64.exe)" },
+        { "name": "versionEvidence", "value": "version string embedded in the binary; the binary was not executed on the build machine" },
+        { "name": "license", "value": "Apache-2.0" },
+        { "name": "why", "value": "outbound tunnel client, started only when the user turns internet access on" }
+      ]
+    },
     {
       "type": "library",
       "name": "Microsoft.CodeCoverage",

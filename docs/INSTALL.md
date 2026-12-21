@@ -88,23 +88,49 @@ Settings > Apps > Installed apps > **Instinct Direct Bridge X (pre-release)** > 
 Uninstalling removes the program and shortcuts but **keeps your data directory**, because it holds the
 audit journal and task history. Delete `%LOCALAPPDATA%\InstinctBridgeX` by hand if you want it gone too.
 
-## 7. What is not verified yet
+## 7. Internet access (optional)
+
+The bridge works without this. Everything above runs with the bridge reachable on this machine only.
+
+If you want to reach the bridge from somewhere else, open the dashboard, go to the **Internet Access**
+tab, and press **Connect to the internet**. A red strip appears across the top of the window with the
+public address; that strip is there for as long as the address works. Give the address to the client
+instead of the loopback one.
+
+To close it again, press **Disconnect**. That is a kill switch: it stops the tunnel client and then
+checks the public address. If the check still gets an answer, the window says the stop was **not**
+confirmed and tells you to treat the machine as exposed - that message is not a glitch, take it
+seriously and close the bridge.
+
+Things worth knowing:
+
+- The address is different every time you connect. It is unguessable but not secret.
+- While it is on, anyone who has a valid token can use the bridge. The permission profile still applies.
+- The tunnel is closed when you close the bridge, when the bridge crashes, and when you uninstall. You
+  do not have to remember it.
+- The installer includes `cloudflared.exe` (56,006,800 bytes, SHA-256
+  `6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`). The bridge never downloads it.
+- `docs/SECURITY-ENDPOINTS.md` lists every endpoint that becomes reachable and what protects it.
+
+## 8. What is not verified yet
 
 Be clear-eyed about this build:
 
-- **The dashboard has never been rendered.** It compiles and its XAML is valid, but no one has seen it
-  on a screen. Layout, colours and bindings are unproven.
 - **The elevated paths have never run.** `shell.run_elevated`, `process.start_elevated` and
   `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one.
-- **The installer has never been run.** Nobody has clicked through this wizard or run the uninstaller.
 - **Nothing is code-signed.** SmartScreen will warn on the installer and on every executable.
-- **What has run on Windows:** a `windows-latest` CI runner builds this code, runs the 88 unit tests,
-  starts the shipping host and calls 42 tools for real - screenshots, window enumeration, the
-  clipboard, key chords, the applications engine, the session monitor, files, processes, shell,
-  network and durable tasks. `tests/windows-verified.json` lists them and links the run.
-- **The WPF dashboard's memory and CPU are unmeasured.** Only the bridge host has real numbers.
-- Everything else - shell, filesystem, process, system, network, OAuth, permissions, durable tasks - has
-  been exercised for real against a running bridge on Linux, with the results in `docs/TOOL_MATRIX.md`.
+- **The tunnel has not been run from your network.** Everything around it is tested - the process is
+  started, killed and confirmed gone - but the Cloudflare handshake itself has not been exercised on a
+  real machine. The first Connect is the real test of that part.
+- **The new Internet Access tab has not been photographed on Windows.** The window builds and the
+  existing dashboard probe still walks every tab, but that tab is new in this build.
+- **What has run on Windows:** the installer has been installed, upgraded over itself and uninstalled
+  on a real Windows 11 machine, the dashboard has rendered and the pairing button has issued a working
+  code there, and a `windows-latest` CI runner builds this code, runs the unit tests, starts the
+  shipping host and calls 42 tools for real. `tests/windows-verified.json` lists them and links the run.
+- Everything else - shell, filesystem, process, system, network, OAuth, permissions, durable tasks, the
+  rate limits and the tunnel lifetime - has been exercised for real against a running bridge on Linux,
+  with the results in `docs/TOOL_MATRIX.md`.
 
 If something fails, the bridge's console window prints the reason, and
 `%LOCALAPPDATA%\InstinctBridgeX\logs` has the same information with timestamps.
