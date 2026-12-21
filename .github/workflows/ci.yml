@@ -50,34 +50,46 @@ jobs:
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
-      - name: start the bridge host
+      - name: live smoke against a real bridge host
         shell: pwsh
+        # One step on purpose: the runner kills a step's child processes when the step ends,
+        # so the host has to start and be exercised inside the same step.
         run: |
           $data = Join-Path $env:RUNNER_TEMP "bridge-data"
           New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP "host.out.log"
+          $err = Join-Path $env:RUNNER_TEMP "host.err.log"
           $arguments = @("src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll", "--data=$data", "--port=8849")
-          $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru `
-            -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "host.out.log") `
-            -RedirectStandardError (Join-Path $env:RUNNER_TEMP "host.err.log")
-          $process.Id | Out-File (Join-Path $env:RUNNER_TEMP "host.pid")
+          $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           $ready = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Milliseconds 500
             try { Invoke-WebRequest -Uri "http://127.0.0.1:8849/health" -TimeoutSec 2 -UseBasicParsing | Out-Null; $ready = $true; break } catch {}
           }
-          if (-not $ready) { Get-Content (Join-Path $env:RUNNER_TEMP "host.err.log"); throw "the bridge host did not become ready" }
-      - name: live smoke against the running host
-        shell: pwsh
-        run: |
-          $evidence = Join-Path $env:RUNNER_TEMP "windows-evidence.json"
-          python tests/windows_smoke.py http://127.0.0.1:8849/mcp (Join-Path $env:RUNNER_TEMP "bridge-data") $evidence
-          Get-Content $evidence | Select-Object -First 60
-      - name: stop the host
+          if (-not $ready) {
+            Get-Content $out, $err -ErrorAction SilentlyContinue
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "the bridge host did not become ready"
+          }
+          $code = 0
+          try {
+            python tests/windows_smoke.py http://127.0.0.1:8849/mcp $data (Join-Path $env:RUNNER_TEMP "windows-evidence.json")
+            if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+          } finally {
+            Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 40
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+          if ($code -ne 0) { throw "the smoke run exited $code" }
+      - name: summarise the smoke evidence
         if: always()
         shell: pwsh
         run: |
-          $pidFile = Join-Path $env:RUNNER_TEMP "host.pid"
-          if (Test-Path $pidFile) { Stop-Process -Id (Get-Content $pidFile) -Force -ErrorAction SilentlyContinue }
+          $evidence = Join-Path $env:RUNNER_TEMP "windows-evidence.json"
+          if (Test-Path $evidence) {
+            $json = Get-Content $evidence | ConvertFrom-Json
+            Write-Host ("verified " + $json.verified.Count + " tools on " + $json.machine)
+            $json.verified | ForEach-Object { Write-Host ("  verified: " + $_) }
+          } else { Write-Warning "no evidence file was written" }
       - name: report the unit test outcome
         if: always()
         shell: pwsh
