@@ -117,6 +117,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string DataDirectory { get; }
+    public string RootUrl => _api.RootUrl;
+
+    /// <summary>Shown while the dashboard is waiting for the host, and if the host never arrives.</summary>
+    public void ReportStartupProgress(string text) => ErrorText = text;
+
+    public void ReportStartupFailure(string text)
+    {
+        IsOnline = false;
+        ErrorText = text;
+    }
     public string EndpointHint { get; }
 
     public async Task RefreshAsync()

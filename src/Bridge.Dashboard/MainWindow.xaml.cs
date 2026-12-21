@@ -20,6 +20,22 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            // The host goes first. This waits for it, starts it if it is not running, and if it never
+            // comes up the window says why instead of showing an empty dashboard.
+            var readiness = new Bridge.Dashboard.Services.HostReadiness(_viewModel.RootUrl);
+            try
+            {
+                var problem = await readiness.WaitUntilReadyAsync(
+                    TimeSpan.FromSeconds(45),
+                    text => _viewModel.ReportStartupProgress(text));
+                if (problem is not null)
+                {
+                    _viewModel.ReportStartupFailure(problem);
+                    return;
+                }
+            }
+            finally { readiness.Dispose(); }
+
             await _viewModel.RefreshAsync();
             _timer.Start();
         };

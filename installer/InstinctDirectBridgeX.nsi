@@ -3,6 +3,7 @@
 ; The elevated helper raises its own UAC prompt only when an elevated tool is actually used.
 Unicode true
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 ; Where the three published binaries live. Overridable so CI can build the same installer from
 ; a publish directory of its own: makensis /DPUBDIR="C:\...\pub" installer/InstinctDirectBridgeX.nsi
@@ -37,6 +38,20 @@ SetCompressor /SOLID zlib
 !insertmacro MUI_LANGUAGE "English"
 
 Section "Bridge" SecBridge
+  ; Upgrade in place. If an earlier version is registered, install over that same directory instead
+  ; of creating a second copy somewhere else, so one installer run replaces the old build.
+  ReadRegStr $0 HKCU "Software\InstinctDirectBridgeX" "InstallDir"
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+  ${EndIf}
+
+  ; The files cannot be replaced while they are running. Stop both, then give Windows a moment to
+  ; release the file handles. The data directory is not touched: config, token, pairing state,
+  ; tasks and logs stay exactly where they are.
+  nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
+  nsExec::ExecToLog 'taskkill /f /im InstinctBridgeXDashboard.exe'
+  Sleep 1500
+
   SetOutPath "$INSTDIR"
 
   File "${SERVER_EXE}"

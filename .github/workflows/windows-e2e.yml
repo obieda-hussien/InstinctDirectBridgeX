@@ -203,11 +203,72 @@ jobs:
           Say ("  user data still there: " + (Test-Path $data))
           if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
           Say ("  cleaned up: " + (-not (Test-Path $install)))
+      - name: upgrade over an existing install
+        shell: pwsh
+        run: |
+          # Install the previous published build, run it once so there is real state, then run the
+          # new installer over it and check that it upgraded in place rather than starting fresh.
+          $previous = Join-Path $env:RUNNER_TEMP "previous-setup.exe"
+          $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
+          $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.2.2-pre"
+          $asset = $release.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
+          if (-not $asset) { throw "the previous release has no installer asset" }
+          Write-Host ("previous: " + $asset.name + " " + $asset.size)
+          $download = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/octet-stream" }
+          Invoke-WebRequest -Headers $download -Uri $asset.url -OutFile $previous
+          Write-Host ("downloaded sha256: " + (Get-FileHash $previous -Algorithm SHA256).Hash.ToLower())
+
+          $install = Join-Path $env:LOCALAPPDATA "InstinctDirectBridgeX"
+          $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
+          $report = Join-Path $env:RUNNER_TEMP "upgrade-report.txt"
+          function Say($text) { $text | Tee-Object -FilePath $report -Append | Write-Host }
+          Say "== install the previous build =="
+          Start-Process -FilePath $previous -ArgumentList "/S" -Wait
+          Say ("  installed: " + (Test-Path $install))
+          $oldHost = Join-Path $install "InstinctBridgeX.exe"
+          $oldHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
+          Say ("  previous host sha256: " + $oldHash)
+
+          Say "== run it once so there is state to preserve =="
+          $host = Start-Process -FilePath $oldHost -PassThru
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+            if ($code -and $code -ne "000") { break }
+          }
+          $marker = Join-Path $data "upgrade-marker.txt"
+          Set-Content -Path $marker -Value "written before the upgrade"
+          Say ("  marker written: " + (Test-Path $marker))
+          # Leave the host running on purpose: the upgrade has to stop it itself.
+          Say ("  host left running with pid " + $host.Id)
+
+          Say "== upgrade over it with the new installer =="
+          $new = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          Start-Process -FilePath $new -ArgumentList "/S" -Wait
+          Start-Sleep -Seconds 2
+          $newHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
+          Say ("  installed host sha256 after upgrade: " + $newHash)
+          Say ("  files replaced: " + ($newHash -ne $oldHash))
+          Say ("  old host process gone: " + (-not (Get-Process -Id $host.Id -ErrorAction SilentlyContinue)))
+          Say ("  install dir still one place: " + (Test-Path $install))
+          Say ("  data directory kept: " + (Test-Path $data))
+          Say ("  marker survived: " + (Test-Path $marker))
+          $dirs = Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object { $_.Name -like "*Instinct*" } | ForEach-Object { $_.Name }
+          Say ("  instinct directories under LOCALAPPDATA: " + ($dirs -join ", "))
+          $key = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" -ErrorAction SilentlyContinue
+          Say ("  uninstall entry: " + $key.DisplayName + " " + $key.DisplayVersion)
+          $installDirKey = (Get-ItemProperty "HKCU:\Software\InstinctDirectBridgeX" -ErrorAction SilentlyContinue).InstallDir
+          Say ("  install dir registry: " + $installDirKey)
+
+          $uninstaller = Join-Path $install "Uninstall.exe"
+          if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
+          Say ("  cleaned up: " + (-not (Test-Path $install)))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: installer-evidence
           path: |
             ${{ runner.temp }}/installer-report.txt
+            ${{ runner.temp }}/upgrade-report.txt
             installer/*.exe
           if-no-files-found: warn

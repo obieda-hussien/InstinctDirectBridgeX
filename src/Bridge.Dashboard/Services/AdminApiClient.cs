@@ -37,6 +37,9 @@ public sealed class AdminApiClient : IDisposable
     public string DataDirectory { get; }
     public string BaseUrl => _baseUrl;
 
+    /// <summary>The loopback origin, for the readiness probe that runs before any admin call.</summary>
+    public string RootUrl { get; }
+
     public AdminApiClient()
     {
         var options = BridgeConfigLoader.Load();
@@ -44,7 +47,8 @@ public sealed class AdminApiClient : IDisposable
         var scheme = options.Server.RequireHttps ? "https" : "http";
         var host = string.IsNullOrWhiteSpace(options.Server.BindAddress) ? "127.0.0.1" : options.Server.BindAddress;
         if (host is "0.0.0.0" or "::" or "*") host = "127.0.0.1";
-        _baseUrl = scheme + "://" + host + ":" + options.Server.Port + options.Server.AdminPath.TrimEnd('/');
+        RootUrl = scheme + "://" + host + ":" + options.Server.Port;
+        _baseUrl = RootUrl + options.Server.AdminPath.TrimEnd('/');
 
         var handler = new HttpClientHandler
         {

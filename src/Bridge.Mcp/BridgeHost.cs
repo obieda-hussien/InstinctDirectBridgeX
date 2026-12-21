@@ -86,6 +86,8 @@ public static class BridgeHost
         builder.Services.AddSingleton(options.Security);
         builder.Services.AddSingleton(options.Network);
         builder.Services.AddSingleton<TaskStore>();
+        // One diagnosis shortly after start, so the dashboard's network panel is not blank.
+        builder.Services.AddHostedService<NetworkDiagnosisService>();
         builder.Services.AddSingleton<IToolInvoker, ToolInvoker>();
         builder.Services.AddSingleton<TaskRunner>();
         builder.Services.AddSingleton<ToolAuthorizer>();
