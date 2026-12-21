@@ -29,7 +29,7 @@ jobs:
           $err = Join-Path $env:RUNNER_TEMP "host.err.log"
           $dash = Join-Path $env:RUNNER_TEMP "dashboard"
           New-Item -ItemType Directory -Force -Path $dash | Out-Null
-          $host = Start-Process -FilePath "dotnet" -ArgumentList @("src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll") -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $bridgeProcess = Start-Process -FilePath "dotnet" -ArgumentList @("src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll") -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           $dashboardProcess = $null
           try {
             for ($i = 0; $i -lt 60; $i++) {
@@ -43,7 +43,7 @@ jobs:
             Write-Host "dashboard probe exit: $probeExit"
 
             # Cost of running both processes, sampled for ten seconds while the dashboard is open.
-            $targets = @($host.Id)
+            $targets = @($bridgeProcess.Id)
             if ($dashboardProcess) { $targets += $dashboardProcess.Id }
             $before = Get-Process -Id $targets -ErrorAction SilentlyContinue | ForEach-Object {
               [pscustomobject]@{ name = $_.ProcessName; workingSet = $_.WorkingSet64; cpuSeconds = $_.TotalProcessorTime.TotalSeconds }
@@ -72,7 +72,7 @@ jobs:
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
             if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }
-            Stop-Process -Id $host.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $bridgeProcess.Id -Force -ErrorAction SilentlyContinue
           }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -95,9 +95,23 @@ jobs:
         shell: pwsh
         run: |
           $pub = Join-Path $env:RUNNER_TEMP "pub"
-          dotnet publish src/Bridge.Server/Bridge.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "server") --nologo -v q
-          dotnet publish src/Bridge.Dashboard/Bridge.Dashboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "dashboard") --nologo -v q
-          dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o (Join-Path $pub "elevated") --nologo -v q
+          $server = Join-Path $pub "server"
+          $dashboard = Join-Path $pub "dashboard"
+          $elevated = Join-Path $pub "elevated"
+          New-Item -ItemType Directory -Force -Path $server, $dashboard, $elevated | Out-Null
+          $common = @("-c", "Release", "-r", "win-x64", "--self-contained", "true",
+                      "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
+                      "-p:DebugType=None", "--nologo", "-v", "q")
+          dotnet publish src/Bridge.Server/Bridge.Server.csproj @common -o $server
+          if ($LASTEXITCODE -ne 0) { throw "publishing the server failed" }
+          dotnet publish src/Bridge.Dashboard/Bridge.Dashboard.csproj @common -o $dashboard
+          if ($LASTEXITCODE -ne 0) { throw "publishing the dashboard failed" }
+          dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj @common -o $elevated
+          if ($LASTEXITCODE -ne 0) { throw "publishing the elevated helper failed" }
+          Get-ChildItem $pub -Recurse -Filter *.exe | ForEach-Object { Write-Host ("published: " + $_.FullName + " " + $_.Length) }
+          foreach ($needed in @((Join-Path $server "InstinctBridgeX.exe"), (Join-Path $dashboard "InstinctBridgeXDashboard.exe"), (Join-Path $elevated "Bridge.Elevated.exe"))) {
+            if (-not (Test-Path $needed)) { throw "expected publish output is missing: $needed" }
+          }
       - name: build the installer
         shell: pwsh
         run: |

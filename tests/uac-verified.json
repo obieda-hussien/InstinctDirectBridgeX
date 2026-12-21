@@ -1,0 +1,6 @@
+{
+  "verified": [],
+  "state": "NOT_VERIFIED",
+  "evidence": "no manual run yet; procedure at docs/UAC-TEST-PROCEDURE.md",
+  "note": "A CI runner cannot click a UAC consent dialog. These three tools stay NOT_VERIFIED until a person runs the procedure on Windows and records the result here."
+}

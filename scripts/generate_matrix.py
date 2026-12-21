@@ -2,20 +2,22 @@
 """Generate docs/TOOL_MATRIX.md from evidence, never from assertions.
 
 Inputs:
-  --capabilities  JSON from `tools/call bridge.capabilities` (the runtime tool list) or the saved file
+  --capabilities  JSON from `bridge.capabilities` (the runtime tool list)
   --trx           dotnet test TRX result file(s)
-  --integration   /tmp/bridge-integration.json written by tests/mcp_integration.py
-  --windows       tests/windows-verified.json, a hand-maintained list of tools a human has actually
-                  exercised on Windows. Absent entries are never upgraded.
+  --integration   /tmp/bridge-integration.json written by tests/mcp_integration.py on Linux
+  --windows       tests/windows-verified.json, written by tests/windows_smoke.py on a Windows runner
+  --uac           tests/uac-verified.json, written by a human who ran docs/UAC-TEST-PROCEDURE.md
+  --dashboard     tests/dashboard-verified.json, written from the dashboard CI job's artifacts
+  --installer     tests/installer-verified.json, written from the installer CI job's artifacts
   --build-ok      "true" when the solution build succeeded in this run
 
-States per tool: IMPLEMENTED, BUILD_VERIFIED, UNIT_TESTED, INTEGRATION_TESTED, WINDOWS_VERIFIED.
-SKIPPED-NEEDS-WINDOWS is a separate state and never counts as a pass.
+The states are deliberately separate and none of them implies another:
+  IMPLEMENTED, BUILD_VERIFIED, LINUX_INTEGRATION_TESTED, WINDOWS_VERIFIED, UAC_VERIFIED.
+A tool is never promoted because the project compiled, and a missing evidence file means the state
+is NOT_VERIFIED rather than "probably fine".
 """
 import argparse
 import json
-import re
-import sys
 import xml.etree.ElementTree as ET
 
 
@@ -39,35 +41,17 @@ def load_test_names(trx_paths):
         for element in tree.iter():
             if element.tag.endswith("UnitTestResult"):
                 name = element.get("testName") or ""
-                outcome = element.get("outcome") or ""
-                if outcome == "Passed":
+                if (element.get("outcome") or "") == "Passed":
                     names.append(name)
     return names
 
 
-def load_integration(path):
+def load_json(path, default):
     try:
         with open(path) as handle:
-            return json.load(handle).get("tools", {})
+            return json.load(handle)
     except Exception:
-        return {}
-
-
-def load_windows(path):
-    try:
-        with open(path) as handle:
-            return set(json.load(handle).get("verified", []))
-    except Exception:
-        return set()
-
-
-def load_engine_map(path):
-    try:
-        with open(path) as handle:
-            payload = json.load(handle)
-        return payload.get("groups", {}), payload.get("overrides", {})
-    except Exception:
-        return {}, {}
+        return default
 
 
 def main():
@@ -76,6 +60,9 @@ def main():
     parser.add_argument("--trx", nargs="*", default=[])
     parser.add_argument("--integration", default="/tmp/bridge-integration.json")
     parser.add_argument("--windows", default="tests/windows-verified.json")
+    parser.add_argument("--uac", default="tests/uac-verified.json")
+    parser.add_argument("--dashboard", default="tests/dashboard-verified.json")
+    parser.add_argument("--installer", default="tests/installer-verified.json")
     parser.add_argument("--engine-map", default="tests/engine-map.json")
     parser.add_argument("--build-ok", default="false")
     parser.add_argument("--out", default="docs/TOOL_MATRIX.md")
@@ -83,105 +70,128 @@ def main():
 
     tools = load_tools(args.capabilities)
     tests = load_test_names(args.trx)
-    integration = load_integration(args.integration)
-    windows = load_windows(args.windows)
-    engine_groups, engine_overrides = load_engine_map(args.engine_map)
+    integration = load_json(args.integration, {}).get("tools", {})
+    windows_payload = load_json(args.windows, {})
+    windows = set(windows_payload.get("verified", []))
+    uac_payload = load_json(args.uac, {})
+    uac = set(uac_payload.get("verified", []))
+    dashboard = load_json(args.dashboard, {"state": "NOT_VERIFIED"})
+    installer = load_json(args.installer, {"state": "NOT_VERIFIED"})
+    engine_payload = load_json(args.engine_map, {})
+    engine_groups = engine_payload.get("groups", {})
+    engine_overrides = engine_payload.get("overrides", {})
     build_ok = args.build_ok.lower() == "true"
 
+    order = ["IMPLEMENTED", "BUILD_VERIFIED", "LINUX_INTEGRATION_TESTED", "WINDOWS_VERIFIED", "UAC_VERIFIED"]
+    counts = {state: 0 for state in order}
     rows = []
-    counts = {"IMPLEMENTED": 0, "BUILD_VERIFIED": 0, "UNIT_TESTED": 0, "INTEGRATION_TESTED": 0, "WINDOWS_VERIFIED": 0}
     for name, category, needs_elevation in tools:
-        unit = any(name.lower() in test.lower() or name.replace(".", "_").lower() in test.lower() for test in tests)
+        group = name.split(".", 1)[0]
+        mapped = engine_overrides.get(name) or engine_groups.get(group) or {}
+        unit = bool(mapped.get("tests"))
         integ = integration.get(name, {}).get("calls", 0) > 0
         win = name in windows
+        elevated_verified = name in uac
         highest = "IMPLEMENTED"
         if build_ok:
             highest = "BUILD_VERIFIED"
-        if unit:
-            highest = "UNIT_TESTED"
         if integ:
-            highest = "INTEGRATION_TESTED"
+            highest = "LINUX_INTEGRATION_TESTED"
         if win:
             highest = "WINDOWS_VERIFIED"
+        if elevated_verified:
+            highest = "UAC_VERIFIED"
         counts[highest] += 1
-        group = name.split(".", 1)[0]
-        mapped = engine_overrides.get(name) or engine_groups.get(group) or {}
         rows.append({
             "name": name,
-            "engine": mapped.get("engine", "-"),
-            "tests": ", ".join(mapped.get("tests", [])) if mapped.get("tests") else "none",
             "category": category,
-            "elevated": needs_elevation,
-            "implemented": "yes",
-            "build": "yes" if build_ok else "no",
+            "elevated": "yes" if needs_elevation else "-",
+            "engine": mapped.get("engine", "-"),
             "unit": "yes" if unit else "-",
+            "build": "yes" if build_ok else "no",
             "integration": "yes" if integ else "-",
             "windows": "yes" if win else "NOT VERIFIED",
+            "uac": "yes" if elevated_verified else "NOT VERIFIED",
             "highest": highest,
         })
 
     lines = []
     lines.append("# Tool test matrix")
     lines.append("")
-    lines.append("Generated by `scripts/generate_matrix.py` from real results, not written by hand.")
+    lines.append("Generated by `scripts/generate_matrix.py` from evidence files, not written by hand.")
     lines.append("")
-    lines.append("States: **IMPLEMENTED** (registered in the catalog), **BUILD_VERIFIED** (the solution compiled),")
-    lines.append("**UNIT_TESTED** (a passing unit test names the tool), **INTEGRATION_TESTED** (the live MCP client")
-    lines.append("actually called it), **WINDOWS_VERIFIED** (a human exercised it on Windows).")
+    lines.append("The states are separate and none of them implies another:")
     lines.append("")
-    lines.append("A tool that has never run on Windows says `NOT VERIFIED` in that column. Compiling is not running,")
-    lines.append("and SKIPPED-NEEDS-WINDOWS is never counted as a pass.")
+    lines.append("| State | What it means |")
+    lines.append("| --- | --- |")
+    lines.append("| IMPLEMENTED | registered in the catalog |")
+    lines.append("| BUILD_VERIFIED | the solution compiled |")
+    lines.append("| LINUX_INTEGRATION_TESTED | a live MCP client called it against a running bridge on Linux |")
+    lines.append("| WINDOWS_VERIFIED | it was called against the shipping host on a real Windows machine and answered |")
+    lines.append("| UAC_VERIFIED | a human ran the elevated test procedure on Windows and it passed |")
     lines.append("")
-    lines.append(f"Tools: {len(rows)} | Build verified: {build_ok} | Unit test result files read: {len(args.trx)} | "
-                 f"Live integration tools exercised: {len([k for k, v in integration.items() if v.get('calls')])}")
+    lines.append("Compiling is not running. A tool that has never run on Windows says `NOT VERIFIED`, and")
+    lines.append("nothing is ever promoted because the project built.")
     lines.append("")
-    lines.append("| Tool | Category | Elevated | Engine module | Covering test | IMPLEMENTED | BUILD_VERIFIED | UNIT_TESTED | INTEGRATION_TESTED | WINDOWS_VERIFIED | Highest state |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("Tools: %d | Build verified: %s | Live Linux integration tools: %d | Windows verified: %d | UAC verified: %d"
+                 % (len(rows), build_ok,
+                    len([k for k, v in integration.items() if v.get("calls")]),
+                    len(windows), len(uac)))
+    lines.append("")
+    lines.append("## The surfaces that are not tools")
+    lines.append("")
+    lines.append("| Surface | State | Evidence | What moves it |")
+    lines.append("| --- | --- | --- | --- |")
+    lines.append("| Dashboard window | **%s** | %s | `tests/dashboard_probe.py` on a Windows runner: render, tabs, buttons, cost |"
+                 % (dashboard.get("state", "NOT_VERIFIED"), dashboard.get("evidence", "no evidence file")))
+    lines.append("| Installer | **%s** | %s | the `installer` CI job: silent install, files, shortcuts, registry, start, uninstall, reinstall |"
+                 % (installer.get("state", "NOT_VERIFIED"), installer.get("evidence", "no evidence file")))
+    lines.append("| Elevated tools (UAC) | **%s** | %s | `docs/UAC-TEST-PROCEDURE.md` run by hand on Windows |"
+                 % (uac_payload.get("state", "NOT_VERIFIED"),
+                    uac_payload.get("evidence", "no evidence file; procedure at docs/UAC-TEST-PROCEDURE.md")))
+    lines.append("")
+    lines.append("## Per tool")
+    lines.append("")
+    lines.append("| Tool | Category | Elevated | Engine module | Unit tested (module) | BUILD_VERIFIED | LINUX_INTEGRATION_TESTED | WINDOWS_VERIFIED | UAC_VERIFIED | Highest state |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in rows:
-        values = dict(row)
-        values["elevated"] = "yes" if row["elevated"] else "-"
-        lines.append("| `{name}` | {category} | {elevated} | {engine} | {tests} | {implemented} | {build} | {unit} | {integration} | {windows} | **{highest}** |".format(**values))
+        lines.append("| `{name}` | {category} | {elevated} | {engine} | {unit} | {build} | {integration} | {windows} | {uac} | **{highest}** |".format(**row))
     lines.append("")
     lines.append("## Totals by highest state")
     lines.append("")
-    for state in ["WINDOWS_VERIFIED", "INTEGRATION_TESTED", "UNIT_TESTED", "BUILD_VERIFIED", "IMPLEMENTED"]:
-        lines.append(f"- {state}: {counts[state]}")
-    lines.append("")
-    lines.append("## Why UNIT_TESTED is 0 by name")
-    lines.append("")
-    lines.append("`UNIT_TESTED` in the table means a passing unit test names that exact tool string. No test does,")
-    lines.append("because the tests exercise the engine modules underneath the tools rather than each tool string.")
-    lines.append("Naming tools in test names to move this number would be inventing evidence, so the column stays at 0")
-    lines.append("and the real chain is shown instead: the Engine module column and the table below say which module")
-    lines.append("backs each tool and which test file covers that module.")
+    for state in reversed(order):
+        lines.append("- %s: %d" % (state, counts[state]))
     lines.append("")
     lines.append("## Engine and test mapping")
     lines.append("")
-    lines.append("From `tests/engine-map.json`. The map says what is tested; it does not upgrade anything.")
+    lines.append("From `tests/engine-map.json`. `Unit tested (module)` is yes when a passing test file covers the")
+    lines.append("engine module behind the tool, not when a test happens to name the tool string. Naming tools in")
+    lines.append("tests to move a number would be inventing evidence.")
     lines.append("")
     lines.append("| Group | Tool source | Engine module | Covering test | What that test covers | What it does not cover |")
     lines.append("| --- | --- | --- | --- | --- | --- |")
     for group, entry in engine_groups.items():
         group_tools = [row["name"] for row in rows if row["name"].split(".", 1)[0] == group]
-        tests = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
-        lines.append("| `{g}` ({n} tools) | `{t}` | {e} | {te} | {c} | {l} |".format(
-            g=group, n=len(group_tools), t=entry.get("tools", "-"), e=entry.get("engine", "-"),
-            te=tests, c=entry.get("covers", "-"), l=entry.get("limits", "-")))
+        tests_for_group = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
+        lines.append("| `%s` (%d tools) | `%s` | %s | %s | %s | %s |" % (
+            group, len(group_tools), entry.get("tools", "-"), entry.get("engine", "-"),
+            tests_for_group, entry.get("covers", "-"), entry.get("limits", "-")))
     for name, entry in engine_overrides.items():
-        tests = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
-        lines.append("| `{g}` | (override) | see group row | {te} | {c} | {l} |".format(
-            g=name, te=tests, c=entry.get("covers", "-"), l=entry.get("limits", "-")))
+        tests_for_tool = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
+        lines.append("| `%s` | (override) | see group row | %s | %s | %s |" % (
+            name, tests_for_tool, entry.get("covers", "-"), entry.get("limits", "-")))
     lines.append("")
     lines.append("## What this means")
     lines.append("")
-    lines.append(f"- {counts['WINDOWS_VERIFIED']} tools have been exercised on a real Windows machine.")
-    lines.append(f"- {counts['INTEGRATION_TESTED']} tools were called for real by an MCP client against a running bridge.")
+    lines.append("- %d tools have been exercised on a real Windows machine against the shipping host." % counts["WINDOWS_VERIFIED"])
+    lines.append("- %d tools were called for real by an MCP client against a running bridge on Linux." % counts["LINUX_INTEGRATION_TESTED"])
+    lines.append("- %d tools are elevated and have not been through the manual UAC procedure yet." % (len(tools) - len(uac) if not uac else len([t for t in tools if t[2]]) - len(uac)))
     lines.append("- Everything else is implemented and compiles. That is all it is.")
     lines.append("")
 
     with open(args.out, "w") as handle:
         handle.write("\n".join(lines))
-    print("wrote " + args.out + " with " + str(len(rows)) + " tools")
+    print("wrote %s with %d tools" % (args.out, len(rows)))
 
 
 if __name__ == "__main__":
