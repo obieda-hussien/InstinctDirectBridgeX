@@ -8,5 +8,6 @@ var result = BridgeHost.Build(args, services =>
 {
     services.AddSingleton<IDesktopEngine, DesktopEngine>();
     services.AddSingleton<IApplicationsEngine, ApplicationsEngine>();
+    services.AddSingleton<IElevationService, ElevationService>();
 });
 await result.App.RunAsync();

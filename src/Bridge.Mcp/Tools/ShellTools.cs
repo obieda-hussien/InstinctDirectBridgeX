@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Bridge.Engines;
 using Bridge.Mcp.Runtime;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp.Tools;
@@ -10,8 +11,13 @@ namespace Bridge.Mcp.Tools;
 public sealed class ShellTools
 {
     private readonly IShellEngine _shell;
+    private readonly IServiceProvider _services;
 
-    public ShellTools(IShellEngine shell) => _shell = shell;
+    public ShellTools(IShellEngine shell, IServiceProvider services)
+    {
+        _shell = shell;
+        _services = services;
+    }
 
     [McpServerTool(Name = "shell.run"), Description("Runs a command line through a real shell (cmd, powershell, pwsh, bash or sh) and returns stdout, stderr, exit code and duration. Output is capped; the process tree is killed on timeout.")]
     public async Task<string> Run(
@@ -49,12 +55,27 @@ public sealed class ShellTools
         };
     });
 
-    [McpServerTool(Name = "shell.run_elevated"), Description("Runs a command line in an elevated session through the UAC helper. Requires the elevated helper to be installed.")]
-    public Task<string> RunElevated(
+    [McpServerTool(Name = "shell.run_elevated"), Description("Runs a command line in an elevated session through the UAC helper. The first call shows a UAC consent prompt on the machine.")]
+    public async Task<string> RunElevated(
         [Description("The command line to execute")] string command,
+        [Description("cmd, powershell or pwsh")] string? shell = null,
         [Description("Working directory")] string? working_directory = null,
         [Description("Timeout in seconds")] int? timeout_seconds = null,
-        CancellationToken cancellationToken = default) => Task.FromResult(ToolResult.Error(
-        "shell.elevation_unavailable",
-        "elevated execution needs the UAC helper, which is not wired up in this build"));
+        CancellationToken cancellationToken = default) => await ToolResult.GuardAsync(async () =>
+    {
+        var elevation = _services.GetService<IElevationService>();
+        if (elevation is null || !elevation.IsAvailable)
+            throw new BridgeToolException("elevation.unavailable", "this host cannot elevate (non-Windows build)");
+
+        var result = await elevation.RunShellAsync(new ShellRequest(command, shell, working_directory, timeout_seconds), cancellationToken);
+        return new
+        {
+            exit_code = result.ExitCode,
+            stdout = result.Stdout,
+            stderr = result.Stderr,
+            timed_out = result.TimedOut,
+            shell = result.Shell,
+            elevated = true
+        };
+    });
 }

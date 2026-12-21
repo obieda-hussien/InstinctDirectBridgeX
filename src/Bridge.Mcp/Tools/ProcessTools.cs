@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Bridge.Engines;
 using Bridge.Mcp.Runtime;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp.Tools;
@@ -9,8 +10,13 @@ namespace Bridge.Mcp.Tools;
 public sealed class ProcessTools
 {
     private readonly IProcessEngine _processes;
+    private readonly IServiceProvider _services;
 
-    public ProcessTools(IProcessEngine processes) => _processes = processes;
+    public ProcessTools(IProcessEngine processes, IServiceProvider services)
+    {
+        _processes = processes;
+        _services = services;
+    }
 
     [McpServerTool(Name = "process.list"), Description("Running processes with pid, memory, session, window title and executable path where readable.")]
     public async Task<string> List(
@@ -43,14 +49,20 @@ public sealed class ProcessTools
         return process;
     });
 
-    [McpServerTool(Name = "process.start_elevated"), Description("Starts an executable elevated through the UAC helper. Requires the elevated helper to be installed.")]
-    public Task<string> StartElevated(
+    [McpServerTool(Name = "process.start_elevated"), Description("Starts an executable elevated through the UAC helper and returns its pid. The first call shows a UAC consent prompt.")]
+    public async Task<string> StartElevated(
         [Description("Executable path")] string file_name,
         [Description("Command-line arguments")] string? arguments = null,
         [Description("Working directory")] string? working_directory = null,
-        CancellationToken cancellationToken = default) => Task.FromResult(ToolResult.Error(
-        "process.elevation_unavailable",
-        "starting an elevated process needs the UAC helper, which is not wired up in this build"));
+        CancellationToken cancellationToken = default) => await ToolResult.GuardAsync(async () =>
+    {
+        var elevation = _services.GetService<IElevationService>();
+        if (elevation is null || !elevation.IsAvailable)
+            throw new BridgeToolException("elevation.unavailable", "this host cannot elevate (non-Windows build)");
+
+        var pid = await elevation.StartProcessAsync(file_name, arguments, working_directory, cancellationToken);
+        return new { file_name, pid, elevated = true };
+    });
 
     [McpServerTool(Name = "process.kill"), Description("Terminates a process, optionally its whole tree. Refuses to kill the bridge host.")]
     public async Task<string> Kill(

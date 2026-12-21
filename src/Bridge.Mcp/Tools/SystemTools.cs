@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Bridge.Engines;
 using Bridge.Mcp.Runtime;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp.Tools;
@@ -9,8 +10,13 @@ namespace Bridge.Mcp.Tools;
 public sealed class SystemTools
 {
     private readonly ISystemEngine _system;
+    private readonly IServiceProvider _services;
 
-    public SystemTools(ISystemEngine system) => _system = system;
+    public SystemTools(ISystemEngine system, IServiceProvider services)
+    {
+        _system = system;
+        _services = services;
+    }
 
     [McpServerTool(Name = "system.info"), Description("Operating system, version, architecture, user, elevation, CPU count, memory, uptime, time zone and .NET version.")]
     public string Info() => ToolResult.Guard(() => _system.GetInfo());
@@ -51,13 +57,18 @@ public sealed class SystemTools
         return new { name, scope, value, applied = true };
     });
 
-    [McpServerTool(Name = "system.env_set_machine"), Description("Sets a machine-scope environment variable. Requires the elevated helper.")]
-    public string EnvSetMachine(
+    [McpServerTool(Name = "system.env_set_machine"), Description("Sets a machine-scope environment variable through the elevated helper. The first call shows a UAC consent prompt.")]
+    public async Task<string> EnvSetMachine(
         [Description("Variable name")] string name,
-        [Description("Value, or null to remove")] string? value = null) => ToolResult.Guard(() =>
+        [Description("Value, or null to remove")] string? value = null,
+        CancellationToken cancellationToken = default) => await ToolResult.GuardAsync(async () =>
     {
-        _system.SetEnvironmentVariable(name, value, "machine");
-        return new { name, scope = "machine", value, applied = true };
+        var elevation = _services.GetService<IElevationService>();
+        if (elevation is null || !elevation.IsAvailable)
+            throw new BridgeToolException("elevation.unavailable", "this host cannot elevate (non-Windows build)");
+
+        await elevation.SetMachineEnvironmentAsync(name, value, cancellationToken);
+        return new { name, scope = "machine", value, applied = true, elevated = true };
     });
 
     [McpServerTool(Name = "system.services"), Description("Windows services with state and start type. Windows only.")]

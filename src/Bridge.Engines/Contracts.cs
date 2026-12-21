@@ -91,3 +91,16 @@ public sealed record NetworkAdapterDto(
     string[] UnicastAddresses,
     string[] Gateways,
     bool DhcpEnabled);
+
+/// <summary>
+/// Elevated execution, implemented on Windows by the desktop project through the UAC helper.
+/// Absent on hosts that cannot elevate; tools then report elevation_unavailable.
+/// </summary>
+public interface IElevationService
+{
+    bool IsAvailable { get; }
+    Task<Bridge.Core.Security.ElevatedResponse> PingAsync(CancellationToken ct);
+    Task<ShellResult> RunShellAsync(ShellRequest request, CancellationToken ct);
+    Task<int> StartProcessAsync(string fileName, string? arguments, string? workingDirectory, CancellationToken ct);
+    Task SetMachineEnvironmentAsync(string name, string? value, CancellationToken ct);
+}
