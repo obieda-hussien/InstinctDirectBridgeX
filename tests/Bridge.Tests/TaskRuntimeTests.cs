@@ -125,15 +125,17 @@ public sealed class TaskRuntimeTests : IDisposable
     public async Task ClientDisconnectDuringAMutatingTaskLeavesItUnknown()
     {
         using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runner = Runner(new FakeInvoker(async (_, _, ct) =>
         {
+            started.TrySetResult();
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
             return "{\"ok\":true}";
         }));
 
         var task = runner.Create("shell.run", "{}", null, 60);
         var run = runner.RunAsync(task, cts.Token);
-        await Task.Delay(150);
+        await started.Task;              // the tool is running, so the cancel lands mid-flight
         cts.Cancel();
 
         var finished = await run;
@@ -147,15 +149,17 @@ public sealed class TaskRuntimeTests : IDisposable
     public async Task ClientDisconnectDuringAReadOnlyTaskIsCanceledNotUnknown()
     {
         using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runner = Runner(new FakeInvoker(async (_, _, ct) =>
         {
+            started.TrySetResult();
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
             return "{}";
         }));
 
         var task = runner.Create("filesystem.read_text", "{}", null, 60);
         var run = runner.RunAsync(task, cts.Token);
-        await Task.Delay(150);
+        await started.Task;
         cts.Cancel();
 
         var finished = await run;
