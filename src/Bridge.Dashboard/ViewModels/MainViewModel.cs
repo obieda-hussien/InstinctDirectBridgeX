@@ -276,11 +276,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelRunning = tunnel.Running;
         TunnelTokenConfigured = tunnel.TokenConfigured;
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
-        if (!tunnel.Running && !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress))
-            TunnelUrl = tunnel.LastKnownAddress! + "  (last known - press Connect to publish it again)";
-        else if (!tunnel.Running && !string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname))
+        // PublicUrl only exists while the tunnel is up. When it is down the tab must still name the
+        // address the user is about to publish, so each case assigns and the last one does not overwrite
+        // the others: the fixed hostname first, then the address the tunnel last actually had.
+        if (!string.IsNullOrWhiteSpace(tunnel.PublicUrl))
+            TunnelUrl = tunnel.PublicUrl!;
+        else if (!string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname))
             TunnelUrl = "https://" + tunnel.ConfiguredHostname + "  (this account's fixed address - published when you connect)";
-        TunnelUrl = string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? "-" : tunnel.PublicUrl!;
+        else if (!string.IsNullOrWhiteSpace(tunnel.LastKnownAddress))
+            TunnelUrl = tunnel.LastKnownAddress! + "  (last known - press Connect to publish it again)";
+        else
+            TunnelUrl = "-";
         TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
             ? "not available (HTTPS is off)"
             : tunnel.CertificateThumbprint!;

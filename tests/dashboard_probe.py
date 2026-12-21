@@ -87,7 +87,12 @@ def find_window(token, attempts=40):
     return None
 
 
-def capture(token, handle, name, report, extra=None):
+# A window that has been moved off screen still screenshots "successfully" - into a blank frame of a
+# few hundred bytes. That is not evidence that anything rendered, so it counts as a failure here.
+BLANK_BELOW_BYTES = 6000
+
+
+def capture(token, handle, name, report, extra=None, must_differ_from=None):
     arguments = {"include_base64": False}
     if handle is not None:
         arguments = {"handle": handle, "include_base64": False}
@@ -104,8 +109,17 @@ def capture(token, handle, name, report, extra=None):
             with open(source, "rb") as reader, open(target, "wb") as writer:
                 writer.write(reader.read())
             entry["copied_to"] = target
+        size = int(entry.get("byteSize") or 0)
+        if size < BLANK_BELOW_BYTES:
+            ok = False
+            entry["blank"] = True
+            entry["reason"] = "blank frame: %d bytes" % size
+        elif must_differ_from is not None and entry.get("sha256") == must_differ_from:
+            ok = False
+            entry["reason"] = "identical to the previous state's frame"
     else:
         entry["error"] = data
+    entry["ok"] = ok
     if extra:
         entry.update(extra)
     report.append(entry)
@@ -145,11 +159,11 @@ def main():
     # Walk to the last tab, press its button, and read the result out of the window.
     pairing = {"attempted": False, "ok": False, "texts": []}
     def pairing_button():
-        ok_find, found_now = call(token, "desktop.uia_find", {"window_handle": handle, "max": 300})
+        # control_type is filtered in the engine so the indices below are the ones uia_action expects.
+        ok_find, found_now = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button", "max": 300})
         if not ok_find:
             return None, []
-        elements = (found_now.get("data") or {}).get("elements", [])
-        found_buttons = [e for e in elements if str(e.get("controlType")) == "Button"]
+        found_buttons = (found_now.get("data") or {}).get("elements", [])
         for position_now, button_now in enumerate(found_buttons):
             label_now = str(button_now.get("name", "")).lower()
             if "pair" in label_now or "code" in label_now:
@@ -184,19 +198,23 @@ def main():
 
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
-    buttons = []
+    raw_buttons = []
     if ok:
-        buttons = (found.get("data") or {}).get("elements") or []
+        raw_buttons = (found.get("data") or {}).get("elements") or []
     # Skip the title-bar buttons. Clicking Close would end the run, and minimising would leave
-    # the next screenshot showing nothing useful.
+    # the next screenshot showing nothing useful. desktop.uia_action indexes the list uia_find
+    # returned, so each kept button carries its own position in that list.
     chrome = {"Minimize", "Maximize", "Close", "Restore"}
-    buttons = [b for b in buttons if (b.get("automationId") or b.get("name")) not in chrome]
-    print("buttons found: %d" % len(buttons))
-    for position, button in enumerate(buttons[:6]):
-        ok, result = call(token, "desktop.uia_action", {"window_handle": handle, "index": position, "action": "invoke"})
-        print(("PASS " if ok else "FAIL ") + "invoke button %d :: %s" % (position, json.dumps(result)[:160]))
+    buttons = [{"position": position, "button": button} for position, button in enumerate(raw_buttons)
+               if (button.get("automationId") or button.get("name")) not in chrome]
+    print("buttons found: %d (%d skipped as window chrome)" % (len(buttons), len(raw_buttons) - len(buttons)))
+    for slot, item in enumerate(buttons[:6]):
+        button = item["button"]
+        ok, result = call(token, "desktop.uia_action", {"window_handle": handle, "index": item["position"], "action": "invoke"})
+        print(("PASS " if ok else "FAIL ") + "invoke button %d :: %s" % (slot, json.dumps(result)[:160]))
         time.sleep(1.5)
-        capture(token, handle, "dashboard-button-%02d" % position, report,
+        call(token, "desktop.activate_window", {"handle": handle})
+        capture(token, handle, "dashboard-button-%02d" % slot, report,
                 {"button": button, "invoked": ok})
 
     # ---- Internet Access: the one screen where a wrong state is dangerous ----
@@ -208,14 +226,46 @@ def main():
             return []
         return [str(e.get("name", "")) for e in (found_texts.get("data") or {}).get("elements", []) if str(e.get("name", "")).strip()]
 
-    internet = {"reached": False, "provider": False, "address": False, "texts": [], "captures": []}
-    for _ in range(14):
+    # The tab header "Internet Access" is in the tree whichever tab is showing, so finding it proves
+    # nothing. Only this tab's own content does: these labels exist nowhere else in the window.
+    CONTENT_MARKERS = ("AUTHTOKEN", "PUBLIC ADDRESS")
+
+    def on_internet_tab():
         texts_now = tab_texts()
-        if any("AUTHTOKEN" in t.upper() for t in texts_now) or any("INTERNET ACCESS" in t.upper() for t in texts_now):
-            internet["reached"] = True
-            break
-        call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
-        time.sleep(1.2)
+        upper = [t.upper() for t in texts_now]
+        return texts_now, all(any(marker in t for t in upper) for marker in CONTENT_MARKERS)
+
+    internet = {"reached": False, "selected_by": None, "provider": False, "address": False,
+                "no_token_state": False, "token_state": False, "texts": [], "captures": []}
+
+    ok_select, selected = call(token, "desktop.uia_find",
+                               {"window_handle": handle, "name": "Internet Access", "control_type": "TabItem", "max": 10})
+    if ok_select:
+        for position_now, _element in enumerate((selected.get("data") or {}).get("elements") or []):
+            ok_click, _result = call(token, "desktop.uia_action", {"window_handle": handle, "index": position_now, "action": "click"})
+            if ok_click:
+                internet["selected_by"] = "uia"
+                break
+    time.sleep(1.5)
+    texts_now, on_tab = on_internet_tab()
+    if not on_tab:
+        # Fall back to cycling, and believe it only when the tab's content is on screen.
+        for _ in range(12):
+            call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
+            time.sleep(1.2)
+            texts_now, on_tab = on_internet_tab()
+            if on_tab:
+                internet["selected_by"] = internet["selected_by"] or "ctrl+tab"
+                break
+    internet["reached"] = on_tab
+
+    def wait_for(marker, attempts=8):
+        for _ in range(attempts):
+            texts_wait, _state = on_internet_tab()
+            if any(marker.lower() in t.lower() for t in texts_wait):
+                return texts_wait
+            time.sleep(1.5)
+        return texts_wait
 
     if internet["reached"]:
         # Not "handle": that name holds the window handle this whole script passes around.
@@ -238,25 +288,27 @@ def main():
 
         # State 1: no token configured.
         admin_post("/admin/tunnel/token/clear", {})
-        time.sleep(4)
-        texts_off = tab_texts()
-        internet["texts"] = texts_off[:60]
-        entry = capture(token, handle, "internet-access-01-no-token", report)
-        internet["captures"].append(entry.get("path"))
+        texts_off = wait_for("No token configured")
+        internet["no_token_state"] = any("no token configured" in t.lower() for t in texts_off)
+        internet["texts_off"] = texts_off[:80]
+        first = capture(token, handle, "internet-access-01-no-token", report)
+        internet["captures"].append(first.get("path"))
 
         # State 2: a token configured (a placeholder; nothing is started, so nothing leaves the machine).
         admin_post("/admin/tunnel/token", {"token": "probe-placeholder-token-0000000000"})
-        time.sleep(4)
-        texts_on = tab_texts()
-        entry = capture(token, handle, "internet-access-02-token-configured", report)
-        internet["captures"].append(entry.get("path"))
+        texts_on = wait_for("A token is configured")
+        internet["token_state"] = any("a token is configured" in t.lower() for t in texts_on)
+        second = capture(token, handle, "internet-access-02-token-configured", report,
+                         must_differ_from=first.get("sha256"))
+        internet["captures"].append(second.get("path"))
 
         joined = " | ".join(texts_on)
         internet["provider"] = "ngrok" in joined.lower()
         internet["address"] = "ngrok-free.dev" in joined.lower()
+        internet["texts"] = texts_on[:80]
         admin_post("/admin/tunnel/token/clear", {})
-        print(("PASS " if internet["provider"] and internet["address"] else "FAIL ")
-              + "Internet Access tab shows the provider and the fixed address :: " + joined[:300])
+        print(("PASS " if internet["provider"] and internet["address"] and internet["token_state"] else "FAIL ")
+              + "Internet Access tab shows the provider and the fixed address :: " + joined[:600])
     else:
         print("FAIL the Internet Access tab was never reached")
 
@@ -266,7 +318,8 @@ def main():
     if not pairing["ok"]:
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)
-    if not (internet["reached"] and internet["provider"] and internet["address"]):
+    if not (internet["reached"] and internet["provider"] and internet["address"]
+            and internet["no_token_state"] and internet["token_state"]):
         print("the Internet Access tab did not show what it must")
         sys.exit(5)
 
