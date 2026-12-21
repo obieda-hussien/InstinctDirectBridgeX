@@ -1,3 +1,74 @@
+# Release notes - v0.3.1-pre
+
+Pre-release. This one is stability and honest instrumentation: what happens on a restart, what the
+address looks like when the free plan runs out, and a way to prove the kill switch from outside.
+
+## Restart with the tunnel configured
+
+`tests/tunnel_restart_e2e.py`, 16 checks, wired into the linux CI job. Three restarts against one data
+directory, with `Tunnel.Enabled=true`:
+
+- the host comes up with the tunnel enabled and does not start it without a token, and says why in the
+  token's own words (`TunnelService.cs` -> `ConfigurationHint`, surfaced by `/admin/tunnel`)
+- a stored token survives the restart (`SecretStore`, `TunnelService.IsConfigured`)
+- a token alone still does not start anything on boot
+- a start attempt with no agent is refused with a reason and leaves the tunnel off
+- no `ngrok` process is spawned in any of those states, checked in the process list rather than assumed
+- clearing the token and stopping leaves nothing running
+
+That is the restart half of the feature proven without an ngrok account. What it cannot prove is the
+handshake itself, which needs a real token - see the honest gap at the bottom.
+
+## The free-plan ceiling
+
+`Runtime/TunnelProbe.cs` classifies what a request to the public address actually reached, and the
+watchdog now says which of two different things happened:
+
+- the bridge answered its own health payload: the machine is reachable
+- something else answered - ngrok's edge with an `ERR_NGROK_...` page, a 429, a 402: the machine is not
+  reachable, and if the agent is still alive the message names the likely cause (the monthly request or
+  traffic ceiling) instead of "the tunnel may have dropped", which sends the user looking in the wrong
+  place
+- nothing answered at all
+
+The kill switch is unchanged in the direction that matters: a stop is confirmed only when the bridge
+itself is not answering. An edge refusal is not the bridge, so an exhausted plan does not turn a
+confirmed stop into a false "treat the machine as exposed".
+
+Seven unit tests cover the classifier with the exact shapes the free plan produces - an
+`ERR_NGROK_4004` page on a 200, a bare 429, a 402, a 502, and a browser interstitial - because spending
+20,000 real requests to find out what a quota error looks like is not a test anybody can run.
+
+## The kill switch, provable from outside
+
+`tests/kill_switch_probe.py <public-url>` samples the address every two seconds and prints a timeline
+with a verdict. It is the instrument for the one proof that cannot be automated here: a real tunnel, a
+real public address, and a person pressing Disconnect. It counts only the bridge's own health payload
+as an answer, so an edge error page cannot be mistaken for a live machine. Run it from outside, press
+Disconnect, and the verdict is either "confirmed from outside" or "still answering".
+
+## The AGENT card's installed text
+
+The copy moved out of the WPF view model into `Bridge.Core.TunnelAgentCopy`, so it can be asserted on
+any platform: three unit tests cover the missing state, the installed state with a path, and the
+installed state with no known path. The dashboard probe additionally asserts, on the Windows runner
+that has no agent, that the tab shows the download sentence and never the installed one. The installed
+sentence itself has still never been seen on a machine that has the agent - it is asserted, not
+observed, and that stays in this file until a real machine shows it.
+
+## Verified
+
+- 134 unit tests (7 new for the probe classifier, 3 for the agent copy).
+- `tests/tunnel_restart_e2e.py` 16/16 against a running host on Linux.
+- The Windows dashboard and installer jobs re-run on this commit; their artifacts are the evidence.
+
+## Still not proven
+
+- The ngrok handshake, the kill switch against a real public address, and the plan ceiling with real
+  traffic. All three need the owner's machine and his ngrok account; the first Connect on 22 December
+  2026 proved the handshake once, and the other two are what `kill_switch_probe.py` is for.
+- The job-object crash path: unit tests only.
+
 # Release notes - v0.3.0-pre
 
 Pre-release. Not a finished product. This one is about a defect the first real remote client hit

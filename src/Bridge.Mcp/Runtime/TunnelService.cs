@@ -231,7 +231,8 @@ public sealed class TunnelService : IAsyncDisposable
             // Probe first, then say it is down. Marking it stopped before the probe would flip IsRunning to
             // false for the length of the probe, and the rate limiter stops trusting forwarding headers
             // while it is false, so a request in that window would be counted against loopback.
-            if (url is not null && await ProbeAsync(url, ct))
+            var afterStop = url is null ? null : await ProbeAsync(url, ct);
+            if (afterStop is not null && afterStop.StillUp)
             {
                 _state.MarkError("the tunnel process stopped but " + url + " still answers; treat the machine as exposed");
                 _audit.Record("dashboard", "tunnel", "stop-unconfirmed", target: url,
@@ -241,13 +242,14 @@ public sealed class TunnelService : IAsyncDisposable
 
             _state.MarkStopped();
             _audit.Record("dashboard", "tunnel", "stopped", target: url ?? "",
-                detail: _provider.Name + ": the public address was released");
+                detail: _provider.Name + ": the public address was released"
+                          + (afterStop is null ? "" : " (" + afterStop.Detail + ")"));
             return (true, null);
         }
         finally { _gate.Release(); }
     }
 
-    private static async Task<bool> ProbeAsync(string url, CancellationToken ct)
+    private static async Task<ProbeResult> ProbeAsync(string url, CancellationToken ct)
     {
         try
         {
@@ -263,18 +265,22 @@ public sealed class TunnelService : IAsyncDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, url + "/health");
             request.Headers.TryAddWithoutValidation("ngrok-skip-browser-warning", "1");
             using var response = await client.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) return false;
             var body = await response.Content.ReadAsStringAsync(ct);
-            return body.Contains("\"status\":\"ok\"", StringComparison.Ordinal);
+            return TunnelProbe.Classify((int)response.StatusCode, body);
         }
         catch (HttpRequestException error) when (error.InnerException is System.Security.Authentication.AuthenticationException)
         {
             // Deliberate, do not "fix" this into a false: a TLS failure means something is still serving
             // that name, so the machine may still be reachable and the honest answer is "still up". The
             // probe fails closed. Verification itself is never skipped - this uses default validation.
-            return true;
+            return new ProbeResult(ProbeOutcome.BridgeAnswered, null,
+                "TLS failed against the address, which means something is still serving it: " + error.Message);
         }
-        catch { return false; }
+        catch (Exception error)
+        {
+            // Anything else means nothing came back at all: DNS, connection refused, timeout.
+            return new ProbeResult(ProbeOutcome.Unreachable, null, "nothing answered: " + error.GetType().Name);
+        }
     }
 
     private (bool Ok, string? Url, string? Error) Fail(string message)
@@ -308,11 +314,23 @@ public sealed class TunnelService : IAsyncDisposable
                 catch (TaskCanceledException) { return; }
 
                 if (!_state.IsRunning || _state.PublicUrl is null) return;
-                if (await ProbeAsync(url, token)) { _state.MarkReachable(); continue; }
+                var verdict = await ProbeAsync(url, token);
+                if (verdict.StillUp) { _state.MarkReachable(); continue; }
 
-                _state.MarkUnreachable("the public address stopped answering; the tunnel may have dropped");
+                // Two different problems wear the same face from here. An edge refusal with an ERR_NGROK
+                // code while the agent is still alive is what an exhausted free plan looks like - the
+                // tunnel is up, ngrok's edge is refusing - and telling the user "the tunnel may have
+                // dropped" would send them looking in the wrong place.
+                var reason = verdict.Outcome == ProbeOutcome.EdgeRefused && _state.IsRunning
+                    ? "the public address is being refused at the edge"
+                      + (verdict.EdgeCode is null ? "" : " (" + verdict.EdgeCode + ")")
+                      + " while the tunnel client is still running. On the free plan that is usually the"
+                      + " monthly request or traffic ceiling. The bridge itself is fine and still answers on"
+                      + " this machine; check the ngrok dashboard's usage page."
+                    : "the public address stopped answering; the tunnel may have dropped";
+                _state.MarkUnreachable(reason);
                 _audit.Record("dashboard", "tunnel", "unreachable", target: url,
-                    detail: _provider.Name + ": /health stopped answering through the public address");
+                    detail: _provider.Name + ": " + verdict.Detail);
                 return;
             }
         }, token);

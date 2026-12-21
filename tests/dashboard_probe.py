@@ -311,6 +311,15 @@ def main():
         # The tab must not tell the user to press something that is not there. Any button named in
         # quotes after "Press" in the tab's own text has to exist as a button in the automation tree
         # of the tab that is on screen right now.
+        def client_found():
+            try:
+                request = urllib.request.Request(BASE + "/admin/tunnel",
+                                                 headers={"X-Bridge-Admin-Token": admin_token})
+                with open_url(request, 15) as response:
+                    return bool(json.loads(response.read().decode()).get("clientFound"))
+            except Exception:  # noqa: BLE001 - unknown is not a pass, it is handled below
+                return False
+
         def buttons_now():
             ok_buttons, found_buttons = call(token, "desktop.uia_find",
                                              {"window_handle": handle, "control_type": "Button", "max": 200})
@@ -322,6 +331,18 @@ def main():
         mentioned = []
         for text in texts_off + texts_on:
             mentioned.extend(match.group(1).strip() for match in re.finditer(r'[Pp]ress\s+"([^"]{2,60})"', text))
+        # The agent copy is state-driven: on a runner with no agent the tab must show the download
+        # sentence and never the "is installed" one. This is the assertion that does not need his machine.
+        installed_sentence = [t for t in texts_off + texts_on if "ngrok agent is installed" in t.lower()]
+        download_sentence = [t for t in texts_off + texts_on if "not bundled with this installer" in t.lower()]
+        agent_reported = client_found()
+        internet["agent_client_found"] = agent_reported
+        internet["agent_copy_correct"] = bool(installed_sentence) if agent_reported else (
+            bool(download_sentence) and not installed_sentence)
+        print(("PASS " if internet["agent_copy_correct"] else "FAIL ")
+              + "the agent text matches the state (clientFound=%s) :: installed=%s download=%s"
+              % (agent_reported, bool(installed_sentence), bool(download_sentence)))
+
         available = buttons_now()
         internet["mentioned_buttons"] = sorted(set(mentioned))
         internet["buttons_on_tab"] = available
@@ -344,7 +365,8 @@ def main():
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)
     if not (internet["reached"] and internet["provider"] and internet["address"]
-            and internet["no_token_state"] and internet["token_state"] and internet["instructions_actionable"]):
+            and internet["no_token_state"] and internet["token_state"] and internet["instructions_actionable"]
+            and internet["agent_copy_correct"]):
         print("the Internet Access tab did not show what it must")
         sys.exit(5)
 

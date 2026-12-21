@@ -153,6 +153,12 @@ knows which client is running.
   fails unless the window comes up online by itself.
 - `python3 tests/rate_limit_e2e.py <main-url> <origin-url> <token-file>` - the origin port refuses the
   admin API, and the pairing, registration and token routes refuse a flood with `Retry-After`.
+- `python3 tests/remote_refresh_e2e.py <main-url> <origin-url> <token-file>` - a paired client renews
+  itself over the tunnel origin, rotation, replay refusal, and the family dying with it.
+- `python3 tests/tunnel_restart_e2e.py <host-dll> <data-dir> <port>` - three restarts with the tunnel
+  enabled: it never starts itself, a stored token survives, no stray ngrok process.
+- `python3 tests/kill_switch_probe.py <public-url>` - run it from outside while someone presses
+  Disconnect; the verdict is a timeline, not an opinion.
 - `.github/workflows/windows-e2e.yml` - the installer job: silent install, upgrade over the previous
   release, uninstall.
 

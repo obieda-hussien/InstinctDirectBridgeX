@@ -46,6 +46,12 @@ jobs:
           run_probe 8842 python3 tests/remote_refresh_e2e.py || RC=1
           run_probe 8844 python3 tests/rate_limit_e2e.py || RC=1
           exit $RC
+      - name: restart with the tunnel configured (linux)
+        # The dangerous shape of this feature is a bridge that comes back with the tunnel on without
+        # anyone asking, or one that dies at boot because the tunnel cannot start. This drives three
+        # restarts against one data directory and checks the process list for strays.
+        run: |
+          python3 tests/tunnel_restart_e2e.py src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll "$RUNNER_TEMP/restart-data" 8872
       - name: OAuth consent and token flow (linux)
         # The HTTP-level test the consent fix needs: a forged approval, an invented consent token, a
         # replayed one and the real page-then-approve flow, against a started host rather than a unit

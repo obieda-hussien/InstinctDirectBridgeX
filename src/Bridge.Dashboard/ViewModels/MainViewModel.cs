@@ -162,9 +162,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>Shown instead of the "press the button to download it" paragraph once the agent is
     /// there, so the card never tells the user to fetch something they already have.</summary>
-    public string TunnelAgentInstalledText => string.IsNullOrWhiteSpace(TunnelAgentPath)
-        ? "The ngrok agent is installed. Press the button only to fetch it again or repair it."
-        : "The ngrok agent is installed at " + TunnelAgentPath + ". Press the button only to fetch it again or repair it.";
+    public string TunnelAgentInstalledText => Bridge.Core.TunnelAgentCopy.Installed(TunnelAgentPath);
 
     /// <summary>Connecting cannot work without the agent, so the button is disabled rather than left to
     /// fail on press. Disconnecting always stays available.</summary>

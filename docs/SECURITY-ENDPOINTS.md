@@ -18,6 +18,11 @@ on port 8788 that exists only as the tunnel's origin:
 | `127.0.0.1:8787` | everything, including the admin API the dashboard uses | no |
 | `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/pair`, `/health`, and `/oauth/token` for the `refresh_token` grant only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
 
+A request to the public address is classified before it is believed: only the bridge's own
+`{"status":"ok"}` counts as the machine being reachable. ngrok's edge answering with an `ERR_NGROK_...`
+page, a 429 or a 402 is a refusal at the edge - the machine is not reachable, and if the agent is still
+alive it is almost always the free plan's monthly ceiling (`Runtime/TunnelProbe.cs`, nine unit tests).
+
 Anything else on the origin port answers `404`. So a public visitor cannot reach `/admin/*` at all,
 even with the admin token, and the dashboard keeps its loopback-only assumption. The one route that was
 added after the first release is `/oauth/token`, and only for the refresh grant - see the table. `tests/rate_limit_e2e.py`
