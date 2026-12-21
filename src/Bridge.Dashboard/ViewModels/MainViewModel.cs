@@ -15,10 +15,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
     public RelayCommand RefreshCommand { get; }
+    public RelayCommand CreatePairingCommand { get; }
+    public ObservableCollection<string> Profiles { get; } = new();
+
+    private bool _loadingProfile;
 
     public MainViewModel()
     {
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
+        CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -83,6 +88,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _errorText = "";
     public string ErrorText { get => _errorText; private set => Set(ref _errorText, value); }
 
+    private string _pairingCode = "-";
+    public string PairingCode { get => _pairingCode; private set => Set(ref _pairingCode, value); }
+
+    private string _pairingExpiry = "Press the button to issue a one-time code.";
+    public string PairingExpiry { get => _pairingExpiry; private set => Set(ref _pairingExpiry, value); }
+
+    private string _selectedProfile = "";
+    public string SelectedProfile
+    {
+        get => _selectedProfile;
+        set
+        {
+            if (!Set(ref _selectedProfile, value)) return;
+            if (!_loadingProfile && !string.IsNullOrWhiteSpace(value)) _ = ChangeProfileAsync(value);
+        }
+    }
+
     public string DataDirectory { get; }
     public string EndpointHint { get; }
 
@@ -126,6 +148,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Reachability = n.ReachabilityNote ?? "-";
             }
 
+            var profileState = await _api.GetProfileAsync();
+            if (profileState is not null)
+            {
+                _loadingProfile = true;
+                try
+                {
+                    if (Profiles.Count == 0)
+                        foreach (var name in profileState.Available) Profiles.Add(name);
+                    if (!string.IsNullOrWhiteSpace(profileState.Active) && _selectedProfile != profileState.Active)
+                    {
+                        _selectedProfile = profileState.Active;
+                        Raise(nameof(SelectedProfile));
+                    }
+                }
+                finally { _loadingProfile = false; }
+            }
+
             Replace(Connections, await _api.GetConnectionsAsync());
             Replace(Permissions, await _api.GetPermissionsAsync());
             Replace(Tasks, await _api.GetTasksAsync());
@@ -135,6 +174,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _refreshing = false;
         }
+    }
+
+    private async Task CreatePairingAsync()
+    {
+        var pairing = await _api.CreatePairingAsync();
+        if (pairing is null)
+        {
+            PairingCode = "-";
+            PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        PairingCode = pairing.Code;
+        PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
+            ? expiry.ToLocalTime().ToString("HH:mm:ss")
+            : pairing.ExpiresAt) + " - paste it into the client once.";
+    }
+
+    private async Task ChangeProfileAsync(string name)
+    {
+        var result = await _api.SetProfileAsync(name);
+        if (result is null)
+        {
+            ErrorText = "Could not change the permission profile: " + (_api.LastError ?? "no answer");
+            return;
+        }
+        ErrorText = "";
+        Profile = result.Active;
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T>? items)

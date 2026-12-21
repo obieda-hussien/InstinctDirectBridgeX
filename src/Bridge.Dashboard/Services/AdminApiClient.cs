@@ -71,6 +71,33 @@ public sealed class AdminApiClient : IDisposable
     public Task<List<LogRowDto>?> GetLogAsync(int limit = 200, CancellationToken ct = default)
         => GetAsync<List<LogRowDto>>("/log?limit=" + limit, ct);
 
+    public async Task<PairingCodeDto?> CreatePairingAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await _http.PostAsync(_baseUrl + "/pairing", null, ct);
+            if (!response.IsSuccessStatusCode) { LastError = ((int)response.StatusCode).ToString(); return default; }
+            return await response.Content.ReadFromJsonAsync<PairingCodeDto>(cancellationToken: ct);
+        }
+        catch (Exception ex) { LastError = ex.GetBaseException().Message; return default; }
+    }
+
+    public Task<ProfileStateDto?> GetProfileAsync(CancellationToken ct = default)
+        => GetAsync<ProfileStateDto>("/profile", ct);
+
+    public async Task<ProfileStateDto?> SetProfileAsync(string name, CancellationToken ct = default)
+    {
+        try
+        {
+            using var content = JsonContent.Create(new ProfileChangeDto(name));
+            using var response = await _http.PostAsync(_baseUrl + "/profile", content, ct);
+            if (!response.IsSuccessStatusCode) { LastError = ((int)response.StatusCode).ToString(); return default; }
+            var changed = await response.Content.ReadFromJsonAsync<ProfileStateDto>(cancellationToken: ct);
+            return changed ?? await GetProfileAsync(ct);
+        }
+        catch (Exception ex) { LastError = ex.GetBaseException().Message; return default; }
+    }
+
     private async Task<T?> GetAsync<T>(string relative, CancellationToken ct)
     {
         try
