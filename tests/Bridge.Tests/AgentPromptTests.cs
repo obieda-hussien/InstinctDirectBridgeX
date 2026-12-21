@@ -1,0 +1,44 @@
+using Bridge.Core;
+using Xunit;
+
+namespace Bridge.Tests;
+
+/// <summary>
+/// The paste-ready prompt, asserted as text so it cannot drift away from the document it points at.
+/// The dashboard button that copies it is WPF and cannot be driven here; what can be checked without a
+/// desktop is that the words are the right words.
+/// </summary>
+public class AgentPromptTests
+{
+    [Fact]
+    public void ThePromptCarriesTheOriginTheDocumentAndTheCode()
+    {
+        var prompt = AgentPrompt.Compose("https://<your-static-domain>.ngrok-free.dev", "725dcf96098cd108ec");
+
+        Assert.Contains("https://<your-static-domain>.ngrok-free.dev/install.md", prompt);
+        Assert.Contains("725dcf96098cd108ec", prompt);
+        Assert.Contains("Instinct Direct Bridge X", prompt);
+    }
+
+    [Fact]
+    public void ThePromptTellsTheAgentNotToPrintSecrets()
+    {
+        var prompt = AgentPrompt.Compose("https://example.test", "abc123");
+        Assert.Contains("Do not print the code or any token", prompt);
+    }
+
+    [Fact]
+    public void ATrailingSlashDoesNotProduceADoubleSlash()
+    {
+        var prompt = AgentPrompt.Compose("https://example.test/", "abc123");
+        Assert.Contains("https://example.test/install.md", prompt);
+        Assert.DoesNotContain("example.test//install.md", prompt);
+    }
+
+    [Fact]
+    public void ThePromptAsksForProofRatherThanConfigurationAlone()
+    {
+        var prompt = AgentPrompt.Compose("https://example.test", "abc123");
+        Assert.Contains("prove it by calling one tool", prompt);
+    }
+}

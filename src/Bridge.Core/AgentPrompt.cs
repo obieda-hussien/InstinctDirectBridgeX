@@ -1,0 +1,25 @@
+namespace Bridge.Core;
+
+/// <summary>
+/// The paste-ready prompt the dashboard copies for the user: one line of intent, the setup document to
+/// fetch, and a fresh pairing code. It is the same text docs/ONE-PROMPT-INSTALL.md tells a person to
+/// assemble by hand - the point of the button is that nobody has to.
+/// </summary>
+public static class AgentPrompt
+{
+    public static string Compose(string origin, string code)
+    {
+        var root = (origin ?? "").Trim().TrimEnd('/');
+        return
+            "Connect to my machine through Instinct Direct Bridge X.\n" +
+            "\n" +
+            "Fetch " + root + "/install.md and follow it exactly. It states the origin, how to pair,\n" +
+            "the config for the client you are running, and what to do if something fails.\n" +
+            "\n" +
+            "My one-time pairing code: " + code + "\n" +
+            "\n" +
+            "Rules: pair first, then configure yourself, then prove it by calling one tool and showing me the\n" +
+            "result. Do not print the code or any token in your output. If the document says your client cannot\n" +
+            "do this, tell me that instead of inventing a workaround.\n";
+    }
+}

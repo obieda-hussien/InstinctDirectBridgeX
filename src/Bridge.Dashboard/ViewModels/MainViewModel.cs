@@ -32,6 +32,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ClearTunnelTokenCommand { get; }
     public RelayCommand DownloadTunnelAgentCommand { get; }
     public RelayCommand CreatePairingCommand { get; }
+    public RelayCommand CopyAgentPromptCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -44,6 +45,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearTunnelTokenCommand = new RelayCommand(() => _ = ClearTunnelTokenAsync());
         DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
+        CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -312,6 +314,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelRunning = tunnel.Running;
         TunnelClientFound = tunnel.ClientFound;
         TunnelAgentPath = tunnel.AgentPath ?? "";
+        TunnelOrigin = !string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? tunnel.PublicUrl!.TrimEnd('/')
+            : !string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname) ? "https://" + tunnel.ConfiguredHostname.TrimEnd('/')
+            : !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress) ? tunnel.LastKnownAddress!.TrimEnd('/')
+            : "";
         TunnelTokenConfigured = tunnel.TokenConfigured;
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
         // PublicUrl only exists while the tunnel is up. When it is down the tab must still name the
@@ -452,6 +458,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
             ? expiry.ToLocalTime().ToString("HH:mm:ss")
             : pairing.ExpiresAt) + " - paste it into the client once.";
+    }
+
+    /// <summary>The public origin an agent outside this machine has to use. Empty when the tunnel has
+    /// never run and has no configured hostname, in which case the prompt would be useless.</summary>
+    private string _tunnelOrigin = "";
+    public string TunnelOrigin { get => _tunnelOrigin; private set => Set(ref _tunnelOrigin, value); }
+
+    /// <summary>
+    /// Mint a code and put the whole paste-ready prompt on the clipboard. Minting at click time is the
+    /// point: a code left over from an earlier visit is expired or spent, and the user would paste a
+    /// dead one into the agent and get a 400 they cannot explain.
+    /// </summary>
+    private async Task CopyAgentPromptAsync()
+    {
+        await CreatePairingAsync();
+        if (string.IsNullOrWhiteSpace(PairingCode) || PairingCode == "-")
+        {
+            PairingExpiry = "No prompt was copied: no pairing code could be issued.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(TunnelOrigin))
+        {
+            PairingExpiry = "No prompt was copied: the tunnel has never run, so there is no public origin for an agent to fetch. Connect once, or set Tunnel:PublicHostname.";
+            return;
+        }
+
+        var prompt = Bridge.Core.AgentPrompt.Compose(TunnelOrigin, PairingCode);
+        try
+        {
+            System.Windows.Clipboard.SetText(prompt);
+            PairingExpiry = "Agent prompt copied, with a fresh code valid for five minutes. Paste it into the agent you want to connect.";
+        }
+        catch (Exception error)
+        {
+            // The clipboard can be locked by another process. The prompt is still worth handing over.
+            PairingExpiry = "Could not use the clipboard (" + error.Message + "). The prompt is: " + prompt;
+        }
     }
 
     private async Task ChangeProfileAsync(string name)
