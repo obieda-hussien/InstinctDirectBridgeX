@@ -59,7 +59,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $data | Out-Null
           $out = Join-Path $env:RUNNER_TEMP "host.out.log"
           $err = Join-Path $env:RUNNER_TEMP "host.err.log"
-          $arguments = @("src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll", "--data=$data", "--port=8849")
+          # The shipping host, not the Linux-friendly test host: this is the process the
+          # installer puts on the machine, and the only one with the desktop engine registered.
+          $arguments = @("src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll", "--data=$data", "--port=8849")
           $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           $ready = $false
           for ($i = 0; $i -lt 60; $i++) {
