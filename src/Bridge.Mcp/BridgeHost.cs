@@ -110,6 +110,8 @@ public static class BridgeHost
         builder.Services.AddSingleton(options.Network);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TunnelState>();
+        builder.Services.AddSingleton<Bridge.Mcp.Runtime.Tunnels.ITunnelProvider>(
+            _ => Bridge.Mcp.Runtime.Tunnels.TunnelProviderFactory.Create(options));
         builder.Services.AddSingleton<TunnelService>();
         builder.Services.AddHostedService<TunnelSupervisor>();
         builder.Services.AddSingleton(new RateLimiter());

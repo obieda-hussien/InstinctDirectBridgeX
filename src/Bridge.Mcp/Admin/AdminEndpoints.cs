@@ -169,9 +169,35 @@ public static class AdminEndpoints
                 EnabledInConfig = options.Tunnel.Enabled,
                 OriginPort = options.Tunnel.OriginPort,
                 ClientFound = tunnel.ClientAvailable,
+                Provider = tunnel.ProviderName,
+                TokenConfigured = tunnel.IsConfigured,
+                ConfigurationHint = tunnel.IsConfigured ? null : tunnel.ConfigurationHint,
                 CertificateThumbprint = thumbprint,
                 ReachableFromInternet = state.IsRunning && state.PublicUrl is not null
             });
+        });
+
+        // The authtoken is a secret: it goes in once, is stored encrypted in the data directory, and is
+        // never read back out to the dashboard, the audit journal or a log line.
+        group.MapPost("/tunnel/token", (TunnelTokenRequest request) =>
+        {
+            var token = request?.Token?.Trim();
+            if (string.IsNullOrWhiteSpace(token) || token.Length < 16)
+                return Results.BadRequest(new { error = "that does not look like an ngrok authtoken" });
+
+            var path = Path.Combine(options.DataDirectory, "secrets", "ngrok.authtoken");
+            Bridge.Core.Security.SecretStore.Write(path, token);
+            audit.Record("dashboard", "tunnel_token", "accepted", detail: "an authtoken was stored, encrypted");
+            var tunnel = app.Services.GetRequiredService<TunnelService>();
+            return Results.Json(new { configured = true, provider = tunnel.ProviderName });
+        });
+
+        group.MapPost("/tunnel/token/clear", () =>
+        {
+            var path = Path.Combine(options.DataDirectory, "secrets", "ngrok.authtoken");
+            Bridge.Core.Security.SecretStore.Delete(path);
+            audit.Record("dashboard", "tunnel_token", "cleared", detail: "the stored authtoken was removed");
+            return Results.Json(new { configured = false });
         });
 
         group.MapPost("/tunnel/start", async () =>
@@ -207,6 +233,8 @@ public static class AdminEndpoints
     }
 
     public sealed record ProfileChange(string? Name);
+
+    public sealed record TunnelTokenRequest(string? Token);
 
     private static (int Running, int Pending) CountTasks(BridgeDatabase db)
     {

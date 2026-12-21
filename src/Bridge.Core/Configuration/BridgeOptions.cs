@@ -53,6 +53,8 @@ public sealed class SecurityOptions
 /// </summary>
 public sealed class TunnelOptions
 {
+    /// <summary>Which tunnel client to run: "ngrok" (default) or "tailscale".</summary>
+    public string Provider { get; set; } = "ngrok";
     /// <summary>Whether the tunnel starts automatically with the host. Off by default.</summary>
     public bool Enabled { get; set; } = false;
     /// <summary>Path to the tunnel client. Empty means the copy next to the host.</summary>

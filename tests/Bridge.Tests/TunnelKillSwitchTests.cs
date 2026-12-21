@@ -3,6 +3,7 @@ using Bridge.Core.Configuration;
 using Bridge.Core.Data;
 using Bridge.Core.Logging;
 using Bridge.Mcp.Runtime;
+using Bridge.Mcp.Runtime.Tunnels;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -54,7 +55,8 @@ public sealed class TunnelKillSwitchTests : IDisposable
         };
     }
 
-    private TunnelService Service() => new(_options, _state, _audit, NullLogger<TunnelService>.Instance);
+    private TunnelService Service() => new(_options, _state, _audit, NullLogger<TunnelService>.Instance,
+        new StubProvider(_options.Tunnel.ClientPath));
 
     private int ChildPid()
     {
@@ -137,9 +139,40 @@ public sealed class TunnelKillSwitchTests : IDisposable
 
         var started = await service.StartAsync(CancellationToken.None);
         Assert.False(started.Ok);
-        Assert.Contains("tunnel client was not found", started.Error);
+        Assert.Contains("was not found", started.Error);
         Assert.False(_state.IsRunning);
         Assert.False(service.ClientAvailable);
+    }
+
+    /// <summary>A provider whose client is the stand-in script: same lifetime logic, no network.</summary>
+    private sealed class StubProvider : ITunnelProvider
+    {
+        private readonly string _client;
+        public StubProvider(string client) => _client = client;
+
+        public string Name => "stand-in";
+        public bool IsConfigured => true;
+        public string ConfigurationHint => "";
+        public string? ResolveClient() => File.Exists(_client) ? _client : null;
+        public string? WriteConfig(string configDirectory) => null;
+
+        public System.Diagnostics.ProcessStartInfo BuildStartInfo(string client, string originUrl, string? configPath)
+            => new(client, "tunnel --url " + originUrl)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+        public string? ParsePublicUrl(string line)
+        {
+            var index = line.IndexOf("https://", StringComparison.Ordinal);
+            if (index < 0 || !line.Contains("trycloudflare.com", StringComparison.Ordinal)) return null;
+            var end = index;
+            while (end < line.Length && !char.IsWhiteSpace(line[end]) && line[end] != '|') end++;
+            return line[index..end].Trim();
+        }
     }
 
     public void Dispose()

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text;
-using System.Text.RegularExpressions;
 using Bridge.Core.Configuration;
 using Bridge.Core.Logging;
 using Bridge.Core.Security;
+using Bridge.Mcp.Runtime.Tunnels;
 using Microsoft.Extensions.Logging;
 
 namespace Bridge.Mcp.Runtime;
@@ -50,23 +50,32 @@ public sealed class TunnelState
 /// </summary>
 public sealed class TunnelService : IAsyncDisposable
 {
-    private static readonly Regex UrlPattern = new(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.Compiled);
 
     private readonly BridgeOptions _options;
     private readonly TunnelState _state;
     private readonly AuditJournal _audit;
     private readonly ILogger<TunnelService> _logger;
+    private readonly ITunnelProvider _provider;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Process? _process;
     private ChildProcessGuard? _guard;
 
-    public TunnelService(BridgeOptions options, TunnelState state, AuditJournal audit, ILogger<TunnelService> logger)
+    public TunnelService(BridgeOptions options, TunnelState state, AuditJournal audit, ILogger<TunnelService> logger,
+        ITunnelProvider provider)
     {
         _options = options;
         _state = state;
         _audit = audit;
         _logger = logger;
+        _provider = provider;
     }
+
+    /// <summary>Which provider is running, for the dashboard.</summary>
+    public string ProviderName => _provider.Name;
+
+    /// <summary>Whether the provider has what it needs to start, and why not when it does not.</summary>
+    public bool IsConfigured => _provider.IsConfigured;
+    public string ConfigurationHint => _provider.ConfigurationHint;
 
     public async Task<(bool Ok, string? Url, string? Error)> StartAsync(CancellationToken ct)
     {
@@ -76,30 +85,22 @@ public sealed class TunnelService : IAsyncDisposable
             if (_process is { HasExited: false } && _state.IsRunning)
                 return (true, _state.PublicUrl, null);
 
-            var client = ResolveClient();
-            if (client is null)
-                return Fail("the tunnel client was not found next to the bridge (expected cloudflared.exe)");
+            if (!_provider.IsConfigured)
+                return Fail(_provider.ConfigurationHint);
 
-            var certificate = CertificateStore.Ensure(BridgePaths.CertificateDirectory(_options.DataDirectory));
-            var pem = CertificateStore.EnsurePem(BridgePaths.CertificateDirectory(_options.DataDirectory), certificate);
-            var scheme = _options.Server.RequireHttps ? "https" : "http";
+            var client = _provider.ResolveClient();
+            if (client is null)
+                return Fail("the " + _provider.Name + " client was not found. Install it, or set Tunnel:ClientPath " +
+                            "to the executable in bridge.config.json.");
+
             // The tunnel points at a separate loopback port, not at the main one. That port refuses the
             // admin API outright, so a public visitor cannot reach the dashboard token surface at all.
-            var origin = scheme + "://127.0.0.1:" + _options.Tunnel.OriginPort;
+            var origin = "https://127.0.0.1:" + _options.Tunnel.OriginPort;
+            var configPath = _provider.WriteConfig(Path.Combine(_options.DataDirectory, "tunnel"));
+            if (_provider.IsConfigured && configPath is null && _provider.Name == TunnelProviderFactory.Ngrok)
+                return Fail("the stored authtoken could not be read back, so the tunnel was not started");
 
-            var arguments = new StringBuilder();
-            arguments.Append("tunnel --url ").Append(origin);
-            arguments.Append(" --no-autoupdate");
-            if (_options.Server.RequireHttps) arguments.Append(" --origin-ca-pool \"").Append(pem).Append('"');
-            if (!string.IsNullOrWhiteSpace(_options.Tunnel.ExtraArguments)) arguments.Append(' ').Append(_options.Tunnel.ExtraArguments);
-
-            var info = new ProcessStartInfo(client, arguments.ToString())
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var info = _provider.BuildStartInfo(client, origin, configPath);
 
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             var url = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -108,8 +109,13 @@ public sealed class TunnelService : IAsyncDisposable
             {
                 if (line is null) return;
                 _logger.LogInformation("tunnel: {Line}", line);
-                var match = UrlPattern.Match(line);
-                if (match.Success) url.TrySetResult(match.Value);
+                var address = _provider.ParsePublicUrl(line);
+                if (address is not null) url.TrySetResult(address);
+                else
+                {
+                    var error = NgrokProvider.ParseError(line);
+                    if (error is not null) _state.MarkError(error);
+                }
             }
 
             process.OutputDataReceived += (_, e) => ReadLine(e.Data);
@@ -150,7 +156,8 @@ public sealed class TunnelService : IAsyncDisposable
             }
 
             _state.MarkStarted(publicUrl);
-            _audit.Record("dashboard", "tunnel", "started", target: publicUrl, detail: "the machine is reachable from the internet");
+            _audit.Record("dashboard", "tunnel", "started", target: publicUrl,
+                detail: _provider.Name + ": the machine is reachable from the internet");
             return (true, publicUrl, null);
         }
         finally { _gate.Release(); }
@@ -189,7 +196,8 @@ public sealed class TunnelService : IAsyncDisposable
             _guard?.Dispose();
             _guard = null;
             _state.MarkStopped();
-            _audit.Record("dashboard", "tunnel", "stopped", target: url ?? "", detail: "the public address was released");
+            _audit.Record("dashboard", "tunnel", "stopped", target: url ?? "",
+                detail: _provider.Name + ": the public address was released");
 
             if (url is not null)
             {
@@ -236,19 +244,7 @@ public sealed class TunnelService : IAsyncDisposable
     }
 
     /// <summary>Whether a tunnel client binary was found where the host expects it.</summary>
-    public bool ClientAvailable => ResolveClient() is not null;
-
-    private string? ResolveClient()
-    {
-        if (!string.IsNullOrWhiteSpace(_options.Tunnel.ClientPath) && File.Exists(_options.Tunnel.ClientPath))
-            return _options.Tunnel.ClientPath;
-        foreach (var name in new[] { "cloudflared.exe", "cloudflared" })
-        {
-            var candidate = Path.Combine(AppContext.BaseDirectory, name);
-            if (File.Exists(candidate)) return candidate;
-        }
-        return null;
-    }
+    public bool ClientAvailable => _provider.ResolveClient() is not null;
 
     public async ValueTask DisposeAsync()
     {
