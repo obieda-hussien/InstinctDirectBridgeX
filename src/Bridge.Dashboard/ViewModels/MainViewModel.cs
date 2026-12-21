@@ -283,7 +283,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : tunnel.CertificateThumbprint!;
         if (!string.IsNullOrWhiteSpace(tunnel.LastError)) TunnelDetail = tunnel.LastError!;
         else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + ".";
-        else if (!tunnel.ClientFound) TunnelDetail = "The tunnel client (cloudflared.exe) was not found next to the bridge.";
+        else if (!tunnel.ClientFound) TunnelDetail = "The ngrok agent was not found. Press Get the ngrok agent, or install it from ngrok.com/download.";
         else TunnelDetail = "Off. The bridge answers on this machine only.";
     }
 

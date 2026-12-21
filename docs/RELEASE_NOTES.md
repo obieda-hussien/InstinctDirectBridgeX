@@ -6,8 +6,8 @@ only been compiled, and from what has to be checked on the real machine.
 This build adds the thing he asked for after the pairing question: the bridge can be reached from the
 internet through an outbound tunnel, and the security around that is the point of the release.
 
-Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,812,672 bytes, SHA-256
-`842b6e96ea4e1c82330a70b24dd825b2e049759acec174436d9cdaf6a9575f2e`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,812,674 bytes, SHA-256
+`3b3c7d5ff52d06b3bb99b6342ae1629e5f857ddb545bd3ed1d31b2b57f6549f4`. Unsigned.
 
 ## What is new
 
