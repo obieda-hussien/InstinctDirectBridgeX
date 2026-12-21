@@ -277,6 +277,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
         if (!tunnel.Running && !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress))
             TunnelUrl = tunnel.LastKnownAddress! + "  (last known - press Connect to publish it again)";
+        else if (!tunnel.Running && !string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname))
+            TunnelUrl = "https://" + tunnel.ConfiguredHostname + "  (this account's fixed address - published when you connect)";
         TunnelUrl = string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? "-" : tunnel.PublicUrl!;
         TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
             ? "not available (HTTPS is off)"

@@ -198,12 +198,67 @@ def main():
         capture(token, handle, "dashboard-button-%02d" % position, report,
                 {"button": button, "invoked": ok})
 
-    json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing},
+    # ---- Internet Access: the one screen where a wrong state is dangerous ----
+    # It must be reachable, it must name the provider and the fixed address, and it must show the two
+    # states we care about: no token configured, and a token configured. Screenshots of both go back.
+    def tab_texts():
+        ok_texts, found_texts = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+        if not ok_texts:
+            return []
+        return [str(e.get("name", "")) for e in (found_texts.get("data") or {}).get("elements", []) if str(e.get("name", "")).strip()]
+
+    internet = {"reached": False, "provider": False, "address": False, "texts": [], "captures": []}
+    for _ in range(14):
+        texts_now = tab_texts()
+        if any("AUTHTOKEN" in t.upper() for t in texts_now) or any("INTERNET ACCESS" in t.upper() for t in texts_now):
+            internet["reached"] = True
+            break
+        call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
+        time.sleep(1.2)
+
+    if internet["reached"]:
+        with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
+            admin_token = handle.read().strip()
+
+        def admin_post(path, body):
+            request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "X-Bridge-Admin-Token": admin_token})
+            with open_url(request, 30) as response:
+                return json.loads(response.read().decode())
+
+        # State 1: no token configured.
+        admin_post("/admin/tunnel/token/clear", {})
+        time.sleep(4)
+        texts_off = tab_texts()
+        internet["texts"] = texts_off[:60]
+        entry = capture(token, handle, "internet-access-01-no-token", report)
+        internet["captures"].append(entry.get("path"))
+
+        # State 2: a token configured (a placeholder; nothing is started, so nothing leaves the machine).
+        admin_post("/admin/tunnel/token", {"token": "probe-placeholder-token-0000000000"})
+        time.sleep(4)
+        texts_on = tab_texts()
+        entry = capture(token, handle, "internet-access-02-token-configured", report)
+        internet["captures"].append(entry.get("path"))
+
+        joined = " | ".join(texts_on)
+        internet["provider"] = "ngrok" in joined.lower()
+        internet["address"] = "ngrok-free.dev" in joined.lower()
+        admin_post("/admin/tunnel/token/clear", {})
+        print(("PASS " if internet["provider"] and internet["address"] else "FAIL ")
+              + "Internet Access tab shows the provider and the fixed address :: " + joined[:300])
+    else:
+        print("FAIL the Internet Access tab was never reached")
+
+    json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet},
               open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
     print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
     if not pairing["ok"]:
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)
+    if not (internet["reached"] and internet["provider"] and internet["address"]):
+        print("the Internet Access tab did not show what it must")
+        sys.exit(5)
 
 
 if __name__ == "__main__":

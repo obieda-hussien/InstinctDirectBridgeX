@@ -64,7 +64,12 @@ public static class BridgeConfigLoader
             "MaxAttempts": 3
           },
           "Logging": { "Level": "Information", "WriteFiles": true, "RetentionDays": 14 },
-          "Network": { "RunDiagnosticsOnStartup": false, "AllowUpnpMapping": false }
+          "Network": { "RunDiagnosticsOnStartup": false, "AllowUpnpMapping": false },
+          "Tunnel": {
+            "Enabled": false,
+            "Provider": "ngrok",
+            "PublicHostname": "<your-static-domain>.ngrok-free.dev"
+          }
         }
         """;
         Directory.CreateDirectory(dataDirectory);
