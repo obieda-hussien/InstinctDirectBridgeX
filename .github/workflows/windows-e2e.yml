@@ -230,7 +230,7 @@ jobs:
           Say ("  previous host sha256: " + $oldHash)
 
           Say "== run it once so there is state to preserve =="
-          $host = Start-Process -FilePath $oldHost -PassThru
+          $oldProcess = Start-Process -FilePath $oldHost -PassThru
           for ($i = 0; $i -lt 40; $i++) {
             Start-Sleep -Milliseconds 500
             $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
@@ -240,7 +240,7 @@ jobs:
           Set-Content -Path $marker -Value "written before the upgrade"
           Say ("  marker written: " + (Test-Path $marker))
           # Leave the host running on purpose: the upgrade has to stop it itself.
-          Say ("  host left running with pid " + $host.Id)
+          Say ("  host left running with pid " + $oldProcess.Id)
 
           Say "== upgrade over it with the new installer =="
           $new = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
@@ -249,7 +249,7 @@ jobs:
           $newHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
           Say ("  installed host sha256 after upgrade: " + $newHash)
           Say ("  files replaced: " + ($newHash -ne $oldHash))
-          Say ("  old host process gone: " + (-not (Get-Process -Id $host.Id -ErrorAction SilentlyContinue)))
+          Say ("  old host process gone: " + (-not (Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue)))
           Say ("  install dir still one place: " + (Test-Path $install))
           Say ("  data directory kept: " + (Test-Path $data))
           Say ("  marker survived: " + (Test-Path $marker))
