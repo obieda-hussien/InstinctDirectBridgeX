@@ -22,6 +22,10 @@ jobs:
           dotnet-version: '10.0.x'
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: Pillow, for the stale-frame check
+        # The probe reads the captured pixels: every text assertion passes while the window still shows
+        # the previous tab underneath, so the check has to look at the image.
+        run: python -m pip install --quiet --disable-pip-version-check pillow
       - name: run the dashboard against a live bridge
         shell: pwsh
         run: |

@@ -128,6 +128,40 @@ def capture(token, handle, name, report, extra=None, must_differ_from=None):
     return entry
 
 
+# The part of the Execution Log tab that holds nothing: below the table header the body stays empty
+# until a task runs. A correct frame is one flat colour there. The stale-frame defect painted the
+# previous tab's cards into exactly this space, which is why this rectangle and not another.
+EMPTY_BOX = (30, 200, 1000, 700)
+
+
+def stale_frame_check(path):
+    """True when the empty part of a tab really is empty.
+
+    This exists because every text assertion passes while the pixels are wrong: UI Automation reports
+    only the selected tab's elements even when the window still shows the previous tab underneath. A
+    screenshot a human has to eyeball is not a test, so this reads the pixels.
+    """
+    try:
+        from PIL import Image
+    except ImportError:
+        print("FAIL the stale-frame check could not run: Pillow is not installed in this environment")
+        return False
+    try:
+        image = Image.open(path).convert("RGB")
+        crop = image.crop(EMPTY_BOX)
+        colours = crop.getcolors(maxcolors=1_000_000) or []
+        colours.sort(reverse=True)
+        coverage = colours[0][0] / float(crop.width * crop.height)
+    except Exception as error:  # noqa: BLE001 - a broken capture is a failure, not a skip
+        print("FAIL the stale-frame check could not read the capture: " + repr(error))
+        return False
+    ok = len(colours) <= 3 and coverage >= 0.98
+    print(("PASS " if ok else "FAIL ")
+          + "no stale frame under the selected tab :: colours=%d dominant-coverage=%.3f"
+          % (len(colours), coverage))
+    return ok
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     token = pair()
@@ -157,11 +191,26 @@ def main():
 
     # Walk the tabs. Ctrl+Tab is handled by the WPF TabControl itself.
     seen = []
+    stale_failed = []
     for index in range(1, 13):
         ok, _ = call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
         time.sleep(1.2)
         entry = capture(token, handle, "dashboard-%02d-tab" % index, report)
         seen.append(entry.get("sha256"))
+
+        # The Execution Log tab is the one with an empty body big enough to prove nothing is showing
+        # through it. Identify it by its own column headers, not by position in the cycle.
+        ok_texts, found_texts = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+        if ok_texts:
+            names = [str(e.get("name", "")) for e in (found_texts.get("data") or {}).get("elements", [])]
+            if any("ACTOR" in n.upper() for n in names) and any("DECISION" in n.upper() for n in names):
+                copied = entry.get("copied_to")
+                if copied and os.path.exists(copied):
+                    stale_ok = stale_frame_check(copied)
+                    report.append({"ok": stale_ok, "tool": "stale_frame_check", "path": copied,
+                                   "box": EMPTY_BOX, "tab": "execution-log"})
+                    if not stale_ok:
+                        stale_failed.append(index)
         if len(seen) > 1 and seen[0] == seen[-1]:
             print("back on the first tab after %d tabs" % index)
             break
@@ -374,6 +423,9 @@ def main():
     if not pairing["ok"]:
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)
+    if stale_failed:
+        print("the tab frame still shows the previous tab underneath it (captures %s)" % stale_failed)
+        sys.exit(6)
     if not (internet["reached"] and internet["provider"] and internet["address"]
             and internet["no_token_state"] and internet["token_state"] and internet["instructions_actionable"]
             and internet["agent_copy_correct"]):
