@@ -82,6 +82,12 @@ public static class BridgeHost
         builder.Services.AddSingleton<IProcessEngine>(_ => new ProcessEngine(options.Execution));
         builder.Services.AddSingleton<ISystemEngine, SystemEngine>();
         builder.Services.AddSingleton<INetworkEngine>(sp => new NetworkEngine(options.Network, sp.GetRequiredService<ISystemEngine>()));
+        builder.Services.AddSingleton(options.Execution);
+        builder.Services.AddSingleton(options.Security);
+        builder.Services.AddSingleton(options.Network);
+        builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<IToolInvoker, ToolInvoker>();
+        builder.Services.AddSingleton<TaskRunner>();
         builder.Services.AddSingleton<ToolAuthorizer>();
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 
@@ -138,6 +144,11 @@ public static class BridgeHost
             schema = schemaVersion,
             tools = runtime.ToolsTotal
         }));
+
+        // Anything left Running by a previous process is reconciled before we accept traffic.
+        var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();
+        if (recovered.Count > 0)
+            logger.LogWarning("reconciled {Count} interrupted tasks at startup", recovered.Count);
 
         app.MapMcp(options.Server.McpPath);
 

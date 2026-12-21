@@ -76,7 +76,16 @@ public static class ToolCatalog
         new("network.gateway", "UPnP gateway", "Discovers the internet gateway and its WAN address.", ToolCategory.Network),
         new("network.port_map_add", "Add port mapping", "Creates a UPnP port mapping so an external port reaches this machine.", ToolCategory.Network, Mutating: true),
         new("network.port_map_remove", "Remove port mapping", "Removes a UPnP port mapping.", ToolCategory.Network, Mutating: true),
-        new("network.firewall", "Firewall state", "Windows Defender Firewall state per profile.", ToolCategory.Network)
+        new("network.firewall", "Firewall state", "Windows Defender Firewall state per profile.", ToolCategory.Network),
+        new("tasks.start", "Start durable task", "Runs any tool as a durable, checkpointed task.", ToolCategory.Tasks, Mutating: true, LongRunning: true),
+        new("tasks.batch", "Run a batch", "Runs several tool calls in order as one durable task.", ToolCategory.Tasks, Mutating: true, LongRunning: true),
+        new("tasks.status", "Task status", "State, attempts, checkpoint and steps for one task.", ToolCategory.Tasks),
+        new("tasks.result", "Task result", "The recorded result of a finished task.", ToolCategory.Tasks),
+        new("tasks.list", "List tasks", "Recent tasks, newest first.", ToolCategory.Tasks),
+        new("tasks.cancel", "Cancel task", "Cancels a task that has not finished.", ToolCategory.Tasks, Mutating: true),
+        new("tasks.recover", "Recover tasks", "Finds tasks orphaned by a restart and marks them Unknown or RecoveryRequired.", ToolCategory.Tasks, Mutating: true),
+        new("tasks.resolve", "Resolve uncertain task", "Marks an uncertain task completed or failed, or explicitly allows a retry.", ToolCategory.Tasks, Mutating: true)
+
 
     };
 
