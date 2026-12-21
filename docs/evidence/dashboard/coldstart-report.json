@@ -1,0 +1,31 @@
+{
+  "dashboard_started_first": true,
+  "host_started_after": true,
+  "host_came_up": true,
+  "window": {
+    "handle": 262634,
+    "title": "Instinct Direct Bridge X",
+    "className": "HwndWrapper[InstinctBridgeXDashboard;;45277981-3192-42ca-982b-bf5b7026c64b]",
+    "processId": 1880,
+    "processName": "InstinctBridgeXDashboard",
+    "x": -141,
+    "y": -70,
+    "width": 1030,
+    "height": 781,
+    "visible": true,
+    "minimized": false,
+    "maximized": false,
+    "foreground": true,
+    "state": "normal"
+  },
+  "dashboard_online_without_restart": true,
+  "status_texts_seen": [
+    "Instinct Direct Bridge X",
+    "Instinct Direct Bridge X",
+    " DIRECT BRIDGE X",
+    "BRIDGE ONLINE",
+    "BRIDGE",
+    "C:\\Users\\runneradmin\\AppData\\Local\\InstinctBridgeX"
+  ],
+  "screenshot": "D:\\a\\_temp\\coldstart\\coldstart-final.png"
+}
