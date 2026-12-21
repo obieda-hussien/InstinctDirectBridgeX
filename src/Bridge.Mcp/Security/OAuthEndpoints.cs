@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using Bridge.Core.Configuration;
 using Bridge.Core.Data;
 using Bridge.Core.Logging;
@@ -105,38 +107,70 @@ public static class OAuthEndpoints
             if (string.IsNullOrWhiteSpace(codeChallenge))
                 return Results.Content(ErrorPage("PKCE required", "The bridge only accepts authorization requests with a code_challenge (S256)."), "text/html");
 
-            return Results.Content(ConsentPage(client.ClientName, string.IsNullOrWhiteSpace(scope) ? OAuthService.DefaultScope : scope,
-                clientId, redirectUri, codeChallenge, method, state), "text/html");
+            // The consent page may only be served to a browser on this machine, and only it may issue a
+            // code. A request that arrived through the tunnel is told where to approve it instead.
+            if (!IsLocalDirect(request))
+                return Results.Content(ErrorPage("Approve this on the machine",
+                    "A client asked for access to this bridge. This page cannot approve it over the internet. " +
+                    "Open this link on the machine that runs the bridge and approve it there: " +
+                    "https://127.0.0.1:" + options.Server.Port + "/oauth/authorize" + (request.QueryString.Value ?? "")),
+                    "text/html");
+
+            var consent = ConsentStore.Create(clientId, redirectUri, codeChallenge, method, scope, state);
+            request.HttpContext.Response.Cookies.Append(ConsentCookie, consent.Csrf, ConsentCookieOptions(request));
+            return Results.Content(ConsentPage(client.ClientName, string.IsNullOrWhiteSpace(scope) ? OAuthService.DefaultScope : scope, consent), "text/html");
         });
 
+        // The decision comes from the consent page the bridge served, on this machine, with the
+        // double-submit token it set. Nothing about the request is taken from the form: the pending
+        // record decides which client, redirect URI and challenge are authorized, so neither can be
+        // swapped between the page and the approval.
         app.MapPost("/oauth/authorize", async (HttpRequest request) =>
         {
+            if (!IsLocalDirect(request))
+                return Results.Content(ErrorPage("Not approved",
+                    "A request to authorize a client is only accepted on the machine that runs the bridge."), "text/html");
+
             var form = await request.ReadFormAsync();
-            var clientId = form["client_id"].ToString();
-            var redirectUri = form["redirect_uri"].ToString();
-            var codeChallenge = form["code_challenge"].ToString();
-            var method = form["code_challenge_method"].ToString();
-            var state = form["state"].ToString();
-            var scope = form["scope"].ToString();
+            var requestId = form["request_id"].ToString();
+            var submitted = form["csrf"].ToString();
             var approved = string.Equals(form["decision"].ToString(), "approve", StringComparison.OrdinalIgnoreCase);
 
-            var client = oauth.GetClient(clientId);
-            if (client is null || !oauth.IsRedirectUriAllowed(client, redirectUri))
-                return Results.Content(ErrorPage("Bad request", "Unknown client or redirect URI."), "text/html");
+            var consent = ConsentStore.Find(requestId);
+            if (consent is null)
+                return Results.Content(ErrorPage("Expired",
+                    "This approval request has expired or was already used. Start the client's sign-in again."), "text/html");
 
-            var separator = redirectUri.Contains('?') ? '&' : '?';
-            if (!approved)
+            var cookie = request.Cookies[ConsentCookie];
+            if (string.IsNullOrEmpty(cookie) || !FixedEquals(cookie, submitted) || !FixedEquals(submitted, consent.Csrf))
             {
-                audit.Record("oauth", "authorization", "denied", target: clientId, detail: "owner declined the consent prompt");
-                return Results.Redirect(redirectUri + separator + "error=access_denied" + StateSuffix(state));
+                audit.Record("oauth", "authorization", "denied", target: consent.ClientId,
+                    detail: "consent form did not carry the token the bridge set");
+                return Results.Content(ErrorPage("Refused",
+                    "The approval did not come from the consent page the bridge served."), "text/html");
             }
 
-            var (code, error) = oauth.CreateAuthorizationCode(clientId, redirectUri, codeChallenge, method, scope);
-            if (code is null)
-                return Results.Redirect(redirectUri + separator + "error=" + WebUtility.UrlEncode(error) + StateSuffix(state));
+            ConsentStore.Remove(requestId);
+            request.HttpContext.Response.Cookies.Delete(ConsentCookie, ConsentCookieOptions(request));
 
-            audit.Record("oauth", "authorization", "granted", target: clientId, detail: "authorization code issued to " + client.ClientName);
-            return Results.Redirect(redirectUri + separator + "code=" + WebUtility.UrlEncode(code) + StateSuffix(state));
+            var client = oauth.GetClient(consent.ClientId);
+            if (client is null)
+                return Results.Content(ErrorPage("Unknown client", "This client is not registered with the bridge."), "text/html");
+
+            var separator = consent.RedirectUri.Contains('?') ? '&' : '?';
+            if (!approved)
+            {
+                audit.Record("oauth", "authorization", "denied", target: consent.ClientId, detail: "owner declined the consent prompt");
+                return Results.Redirect(consent.RedirectUri + separator + "error=access_denied" + StateSuffix(consent.State));
+            }
+
+            var (code, error) = oauth.CreateAuthorizationCode(consent.ClientId, consent.RedirectUri, consent.CodeChallenge, consent.Method, consent.Scope);
+            if (code is null)
+                return Results.Redirect(consent.RedirectUri + separator + "error=" + WebUtility.UrlEncode(error) + StateSuffix(consent.State));
+
+            audit.Record("oauth", "authorization", "granted", target: consent.ClientId,
+                detail: "authorization code issued to " + client.ClientName + " after approval on the machine");
+            return Results.Redirect(consent.RedirectUri + separator + "code=" + WebUtility.UrlEncode(code) + StateSuffix(consent.State));
         });
 
         app.MapPost("/oauth/token", async (HttpRequest request) =>
@@ -234,8 +268,7 @@ public static class OAuthEndpoints
         catch { return null; }
     }
 
-    private static string ConsentPage(string clientName, string scope, string clientId, string redirectUri,
-        string codeChallenge, string method, string state)
+    private static string ConsentPage(string clientName, string scope, Consent consent)
     {
         static string H(string value) => WebUtility.HtmlEncode(value ?? "");
         var builder = new StringBuilder();
@@ -258,12 +291,8 @@ public static class OAuthEndpoints
         builder.Append("<ul><li>Read and run commands as your Windows user</li><li>See your screens and windows</li>");
         builder.Append("<li>Act through the tools your permission profile allows</li><li>Every call is written to the audit journal</li></ul>");
         builder.Append("<form method=\"post\" action=\"/oauth/authorize\">");
-        builder.Append("<input type=\"hidden\" name=\"client_id\" value=\"").Append(H(clientId)).Append("\">");
-        builder.Append("<input type=\"hidden\" name=\"redirect_uri\" value=\"").Append(H(redirectUri)).Append("\">");
-        builder.Append("<input type=\"hidden\" name=\"code_challenge\" value=\"").Append(H(codeChallenge)).Append("\">");
-        builder.Append("<input type=\"hidden\" name=\"code_challenge_method\" value=\"").Append(H(method)).Append("\">");
-        builder.Append("<input type=\"hidden\" name=\"scope\" value=\"").Append(H(scope)).Append("\">");
-        builder.Append("<input type=\"hidden\" name=\"state\" value=\"").Append(H(state)).Append("\">");
+        builder.Append("<input type=\"hidden\" name=\"request_id\" value=\"").Append(H(consent.RequestId)).Append("\">");
+        builder.Append("<input type=\"hidden\" name=\"csrf\" value=\"").Append(H(consent.Csrf)).Append("\">");
         builder.Append("<button class=\"approve\" name=\"decision\" value=\"approve\">Allow</button>");
         builder.Append("<button class=\"deny\" name=\"decision\" value=\"deny\">Deny</button>");
         builder.Append("</form></div></body></html>");
@@ -276,6 +305,77 @@ public static class OAuthEndpoints
         return "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + H(title) + "</title></head>" +
                "<body style=\"background:#0b1220;color:#e7eef9;font-family:Segoe UI,sans-serif;padding:48px\">" +
                "<h1 style=\"font-size:18px\">" + H(title) + "</h1><p style=\"color:#8fa3bf\">" + H(detail) + "</p></body></html>";
+    }
+    private const string ConsentCookie = "bridge_consent";
+
+    private static readonly string[] ForwardingHeaders = { "CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "Forwarded" };
+
+    /// <summary>
+    /// True only when the request reached the loopback listener directly: from this machine and with no
+    /// forwarding header. Traffic through the tunnel also arrives from 127.0.0.1, so the absence of a
+    /// forwarding header is the part that matters.
+    /// </summary>
+    internal static bool IsLocalDirect(HttpRequest request)
+    {
+        var connection = request.HttpContext.Connection;
+        if (connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote)) return false;
+        foreach (var header in ForwardingHeaders)
+            if (request.Headers.ContainsKey(header)) return false;
+        return true;
+    }
+
+    private static CookieOptions ConsentCookieOptions(HttpRequest request) => new()
+    {
+        HttpOnly = true,
+        Secure = request.IsHttps,
+        SameSite = SameSiteMode.Strict,
+        Path = "/oauth",
+        MaxAge = TimeSpan.FromMinutes(5)
+    };
+
+    internal static bool FixedEquals(string a, string b)
+        => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+
+    internal sealed record Consent(string RequestId, string Csrf, string ClientId, string RedirectUri,
+        string CodeChallenge, string Method, string Scope, string State, DateTimeOffset ExpiresAt);
+
+    /// <summary>
+    /// The pending consent requests. The record, not the form, decides what is being authorized, so the
+    /// redirect URI and the PKCE challenge cannot be swapped between the page and the decision.
+    /// </summary>
+    internal static class ConsentStore
+    {
+        private static readonly ConcurrentDictionary<string, Consent> Pending = new();
+        private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+
+        public static Consent Create(string clientId, string redirectUri, string codeChallenge, string method,
+            string scope, string state)
+        {
+            Sweep();
+            var consent = new Consent(
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant(),
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
+                clientId, redirectUri, codeChallenge, method, scope, state, DateTimeOffset.UtcNow.Add(Lifetime));
+            Pending[consent.RequestId] = consent;
+            return consent;
+        }
+
+        public static Consent? Find(string requestId)
+        {
+            if (string.IsNullOrEmpty(requestId)) return null;
+            if (!Pending.TryGetValue(requestId, out var consent)) return null;
+            if (consent.ExpiresAt <= DateTimeOffset.UtcNow) { Pending.TryRemove(requestId, out _); return null; }
+            return consent;
+        }
+
+        public static void Remove(string requestId) => Pending.TryRemove(requestId, out _);
+
+        private static void Sweep()
+        {
+            var now = DateTimeOffset.UtcNow;
+            foreach (var pair in Pending)
+                if (pair.Value.ExpiresAt <= now) Pending.TryRemove(pair.Key, out _);
+        }
     }
 }
 
@@ -313,3 +413,4 @@ public static class BearerAuth
         await next(context);
     }
 }
+
