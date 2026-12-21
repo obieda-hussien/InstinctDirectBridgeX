@@ -60,6 +60,7 @@ public sealed class RateLimitMiddleware
     {
         if (path.StartsWith("/pair", StringComparison.OrdinalIgnoreCase)) return "pair";
         if (path.StartsWith("/oauth/register", StringComparison.OrdinalIgnoreCase)) return "register";
+        if (path.StartsWith("/oauth/authorize", StringComparison.OrdinalIgnoreCase)) return "authorize";
         if (path.StartsWith("/oauth/token", StringComparison.OrdinalIgnoreCase)) return "token";
         if (path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)) return "admin";
         if (path.StartsWith("/mcp", StringComparison.OrdinalIgnoreCase)) return "mcp";
@@ -70,6 +71,7 @@ public sealed class RateLimitMiddleware
     {
         "pair" => (_options.PairPerMinute, _options.PairLockoutAfterFailures, _options.PairLockoutMinutes),
         "register" => (_options.RegisterPerMinute, 0, 0),
+        "authorize" => (_options.AuthorizePerMinute, 0, 0),
         "token" => (_options.TokenPerMinute, _options.TokenLockoutAfterFailures, _options.TokenLockoutMinutes),
         "admin" => (_options.AdminPerMinute, 0, 0),
         _ => (_options.McpPerMinute, 0, 0)
@@ -77,9 +79,9 @@ public sealed class RateLimitMiddleware
 
     /// <summary>
     /// The source address to count against. Behind the tunnel every connection arrives from the
-    /// tunnel client on loopback, so the real address comes from the header cloudflared sets - and
-    /// that header is only believed when the connection really is the local tunnel, because otherwise
-    /// any client could pick its own bucket by lying about its address.
+    /// tunnel client on loopback, so the real address comes from a forwarding header - and that header
+    /// is only believed when the connection really is the local tunnel, because otherwise any client
+    /// could pick its own bucket by lying about its address.
     /// </summary>
     private string Source(HttpContext context)
     {
@@ -92,4 +94,23 @@ public sealed class RateLimitMiddleware
         }
         return remote?.ToString() ?? "unknown";
     }
+
+    /// <summary>
+    /// The client address the tunnel reports. Cloudflare's tunnel sets CF-Connecting-IP and ngrok sets
+    /// X-Forwarded-For, so both are read, in that order. Reading only the Cloudflare header left every
+    /// ngrok client in one bucket, where a stranger could spend the whole limit and lock the owner out.
+    /// </summary>
+    private static string? ForwardedSource(HttpContext context)
+    {
+        var cloudflare = context.Request.Headers["CF-Connecting-IP"].ToString();
+        if (!string.IsNullOrWhiteSpace(cloudflare)) return cloudflare;
+
+        // X-Forwarded-For is a list; the first entry is the client the tunnel saw.
+        var forwardedFor = context.Request.Headers["X-Forwarded-For"].ToString();
+        if (!string.IsNullOrWhiteSpace(forwardedFor)) return forwardedFor.Split(',')[0].Trim();
+
+        var realIp = context.Request.Headers["X-Real-IP"].ToString();
+        return string.IsNullOrWhiteSpace(realIp) ? null : realIp;
+    }
 }
+
