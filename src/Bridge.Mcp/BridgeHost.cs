@@ -12,6 +12,7 @@ using Bridge.Core.Logging;
 using Bridge.Core.Security;
 using Bridge.Engines;
 using Bridge.Mcp.Admin;
+using Bridge.Mcp.Public;
 using Bridge.Mcp.Runtime;
 using Bridge.Mcp.Security;
 using ModelContextProtocol.Server;
@@ -142,12 +143,15 @@ public static class BridgeHost
             listenUrl + options.Server.AdminPath, Path.Combine(options.DataDirectory, "dashboard.token"));
 
         // Anything arriving on the tunnel-origin port is, by definition, reachable from the internet.
-        // Four routes are mounted there: the MCP endpoint, the single-use pairing code (which only the
+        // Five routes are mounted there: the MCP endpoint, the single-use pairing code (which only the
         // dashboard can issue, so a person on the machine is always in the loop), a bare health check,
-        // and the token endpoint - which on this port accepts the refresh_token grant only, so a client
-        // that has paired can renew itself without the owner at the keyboard. The authorization-code
-        // exchange and the consent page stay loopback-only: the consent page has no owner session behind
-        // it, and a consent page any POST can approve is not a gate. The admin API answers 404 here.
+        // the token endpoint - which on this port accepts the refresh_token grant only, so a client
+        // that has paired can renew itself without the owner at the keyboard - and the setup document at
+        // /install.md, which carries no secret, no machine identity and no tool count, so an agent that
+        // has never seen this machine can read the whole setup before it has a token. The
+        // authorization-code exchange and the consent page stay loopback-only: the consent page has no
+        // owner session behind it, and a consent page any POST can approve is not a gate. The admin API
+        // answers 404 here.
         app.Use(async (context, next) =>
         {
             if (IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.Loopback) &&
@@ -157,7 +161,8 @@ public static class BridgeHost
                 var allowed = path.StartsWithSegments(options.Server.McpPath)
                               || path.StartsWithSegments("/pair")
                               || path.StartsWithSegments("/health")
-                              || path.StartsWithSegments("/oauth/token");
+                              || path.StartsWithSegments("/oauth/token")
+                              || path.StartsWithSegments(InstallDocument.Path);
                 if (!allowed)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -200,6 +205,11 @@ public static class BridgeHost
         // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
         // and a tool count are free reconnaissance for anyone who finds the address.
         app.MapGet("/health", () => Results.Json(new { status = "ok" }));
+
+        // The one-prompt path: a public document that states this bridge's own origin and the exact
+        // configuration for each client, so an agent that can fetch a URL can set itself up. Same
+        // disclosure rule as /health - it says nothing about the machine beyond how to reach it.
+        app.MapInstallDocument(options, app.Services.GetRequiredService<TunnelState>());
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();

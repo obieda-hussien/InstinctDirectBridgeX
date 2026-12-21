@@ -9,7 +9,7 @@ var dataDirectory = Arg("--data") ?? Path.Combine(Path.GetTempPath(), "bridge-te
 var port = Arg("--port") ?? "8799";
 var https = string.Equals(Arg("--https"), "true", StringComparison.OrdinalIgnoreCase);
 
-var options = BridgeConfigLoader.Load(dataDirectory, new Dictionary<string, string?>
+var overrides = new Dictionary<string, string?>
 {
     ["DataDirectory"] = dataDirectory,
     ["Server:Port"] = port,
@@ -19,7 +19,12 @@ var options = BridgeConfigLoader.Load(dataDirectory, new Dictionary<string, stri
     ["Tunnel:OriginPort"] = Arg("--origin-port") ?? (int.Parse(port) + 1).ToString(),
     ["Logging:WriteFiles"] = "false",
     ["Logging:Level"] = "Warning"
-});
+};
+// Only when asked: the harness has to be able to exercise both origin paths - a reserved hostname from
+// config, and the fallback to the request's own host - without changing the default every other test sees.
+if (Arg("--public-hostname") is { } publicHostname) overrides["Tunnel:PublicHostname"] = publicHostname;
+
+var options = BridgeConfigLoader.Load(dataDirectory, overrides);
 
 var result = BridgeHost.Build(args, configurePlatformEngines: null, options);
 await result.App.RunAsync();

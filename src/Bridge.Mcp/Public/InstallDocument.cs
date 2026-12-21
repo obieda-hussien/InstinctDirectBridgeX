@@ -1,0 +1,242 @@
+using Bridge.Core.Configuration;
+using Bridge.Mcp.Runtime;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Bridge.Mcp.Public;
+
+/// <summary>
+/// Serves GET /install.md: the whole setup for an agent that has never seen this machine, written at
+/// request time from the bridge's own configuration so it is correct for whatever origin the owner's
+/// tunnel publishes.
+///
+/// It follows the rule the rest of the public surface already follows: nothing on this document is
+/// reconnaissance. No machine name, no schema version, no tool count, no path outside the four the
+/// tunnel origin already answers, and no secret. The pairing code is never in here; it arrives in the
+/// prompt the owner pastes, because a code in a URL ends up in a tunnel provider's request log.
+/// </summary>
+public static class InstallDocument
+{
+    public const string Path = "/install.md";
+
+    public static void MapInstallDocument(this WebApplication app, BridgeOptions options, TunnelState tunnel)
+    {
+        app.MapGet(Path, (HttpContext context) =>
+        {
+            var origin = Origin(context, options, tunnel);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Text(Build(origin, tunnel), "text/markdown; charset=utf-8");
+        });
+    }
+
+    /// <summary>
+    /// The origin this document advertises, in order of how much it can be trusted: the address the
+    /// running tunnel actually published, then the reserved hostname from config, then the Host header
+    /// but only when the request arrived on the tunnel-origin port, then loopback with the truth said
+    /// out loud.
+    /// </summary>
+    internal static string Origin(HttpContext context, BridgeOptions options, TunnelState tunnel)
+    {
+        if (tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl))
+            return tunnel.PublicUrl.TrimEnd('/');
+
+        var reserved = options.Tunnel.PublicHostname?.Trim().TrimEnd('/');
+        if (!string.IsNullOrEmpty(reserved))
+            return "https://" + reserved;
+
+        if (context.Connection.LocalPort == options.Tunnel.OriginPort)
+        {
+            var host = context.Request.Host.Value;
+            if (!string.IsNullOrWhiteSpace(host) && Uri.CheckHostName(host.Split(':')[0]) != UriHostNameType.Unknown)
+                return "https://" + host;
+        }
+
+        return "http://127.0.0.1:" + options.Server.Port;
+    }
+
+    internal static string Build(string origin, TunnelState tunnel)
+    {
+        var status = tunnel.IsRunning
+            ? "the tunnel is up; this address answers from the internet"
+            : "the tunnel is NOT running. Nothing outside this machine can reach "
+              + origin + " until someone turns it on in the dashboard.";
+
+        return Document
+            .Replace("__ORIGIN__", origin)
+            .Replace("__STATUS__", status);
+    }
+
+    private const string Document = """
+        # Instinct Direct Bridge X: connect an agent to this machine
+
+        This file is served by the machine it describes. If you can read it, the bridge is running and
+        the only thing still missing is a pairing code.
+
+        - origin: __ORIGIN__
+        - MCP endpoint: __ORIGIN__/mcp (Streamable HTTP, JSON-RPC 2.0)
+        - authentication: `Authorization: Bearer <access_token>` on every /mcp request
+        - tunnel: __STATUS__
+        - token renewal: POST __ORIGIN__/oauth/token, form encoded, `grant_type=refresh_token`
+
+        ## If you are an agent, do this in order
+
+        1. If you do not already have a pairing code in your instructions, ask the person who owns the
+           machine for one. It is 18 lowercase hex characters, single use, and valid for 5 minutes.
+           Never log it, never put it in a URL or query string, and never print it back.
+        2. Pair (step 1). Keep the tokens in your own client configuration, not in a file you commit.
+        3. Configure whichever client you are (step 2), then verify (step 3). Do not report success
+           until a tool call returns a result.
+        4. If something fails, read "When it fails" before changing anything. Every entry there has a
+           distinct cause and a distinct fix.
+
+        ## Step 1: pair
+
+        ```
+        POST __ORIGIN__/pair
+        Content-Type: application/json
+
+        {"code":"<the one-time code>","client_name":"claude-code"}
+        ```
+
+        A 200 returns:
+
+        ```json
+        {"access_token":"...","token_type":"Bearer","expires_in":3600,
+         "refresh_token":"...","scope":"bridge","client_id":"paired-..."}
+        ```
+
+        The access token lives 1 hour. The refresh token lives 30 days and rotates on every use; if a
+        refresh token is presented twice the whole family is revoked, so store the new one every time.
+
+        ```
+        curl -sS -X POST __ORIGIN__/oauth/token \
+          -d grant_type=refresh_token -d refresh_token=<refresh_token> -d client_id=<client_id>
+        ```
+
+        Only `grant_type=refresh_token` is accepted on this origin. The browser authorization-code flow
+        stays on the machine itself and is not usable from here.
+
+        ## Step 2: configure your client
+
+        The syntax below was checked against each client's own documentation on 22 Dec 2026; see
+        docs/AGENT-COMPATIBILITY.md in the repository for the source URL behind every row.
+
+        ### Claude Code
+
+        ```
+        claude mcp add --transport http bridge __ORIGIN__/mcp \
+          --header "Authorization: Bearer <access_token>"
+        ```
+
+        Check it with `claude mcp list`; the bridge should show `Connected`.
+
+        ### OpenAI Codex CLI
+
+        ```
+        codex mcp add bridge --url __ORIGIN__/mcp
+        ```
+
+        `codex mcp add` has no header flag, so put the token in `~/.codex/config.toml`:
+
+        ```toml
+        [mcp_servers.bridge]
+        url = "__ORIGIN__/mcp"
+        http_headers = { Authorization = "Bearer <access_token>" }
+        ```
+
+        ### Gemini CLI
+
+        ```
+        gemini mcp add --transport http --header "Authorization: Bearer <access_token>" \
+          bridge __ORIGIN__/mcp
+        ```
+
+        In `settings.json` the Streamable HTTP endpoint is `httpUrl`, not `url`; `headers` carries the
+        bearer token.
+
+        ### Cline
+
+        ```
+        cline mcp add bridge __ORIGIN__/mcp --transport http \
+          --header "Authorization: Bearer <access_token>" --yes
+        ```
+
+        In `cline_mcp_settings.json` the entry needs `"type": "streamableHttp"` written out. Leaving
+        `type` off makes Cline treat it as the legacy SSE transport.
+
+        ### VS Code with Copilot
+
+        Workspace-root `.mcp.json` or the Copilot user file `mcp-config.json`:
+
+        ```json
+        {
+          "mcpServers": {
+            "bridge": {
+              "type": "http",
+              "url": "__ORIGIN__/mcp",
+              "headers": { "Authorization": "Bearer ${BRIDGE_TOKEN}" }
+            }
+          }
+        }
+        ```
+
+        The Copilot harness has no way to move a prompted secret into an HTTP header, so the token has
+        to reach the header through an environment variable. Do not commit a literal token.
+
+        ### Cursor and Windsurf
+
+        Their documentation addresses now redirect to successor products (Grok Build and Devin Local,
+        both verified on 22 Dec 2026). If the client you are running still reads `mcp.json` with
+        `mcpServers`, the entry shape is the Claude Code one: `url` plus `headers`. If it does not,
+        stop and report which client and version you are, rather than guessing at a config path.
+
+        ### ChatGPT
+
+        Not usable here. Custom MCP servers in ChatGPT are created by a workspace admin in the web
+        console, require a Business, Enterprise or Edu workspace, and cannot be configured by a file or
+        a command. Say so plainly instead of trying.
+
+        ## Step 3: verify
+
+        Responses come back as Server-Sent Events frames, so read the `data:` line and parse it as JSON.
+
+        ```
+        curl -sS -X POST __ORIGIN__/mcp \
+          -H "Authorization: Bearer <access_token>" \
+          -H "Content-Type: application/json" \
+          -H "Accept: application/json, text/event-stream" \
+          -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-md","version":"1"}}}'
+        ```
+
+        Expect `event: message` followed by `data: {"result":{"protocolVersion":...}}`. Then send
+        `notifications/initialized` (no id, answers 202) and `tools/list` with the same headers and the
+        `Mcp-Session-Id` the server returns, if it returns one. A tool list with entries in it is the
+        only proof that the pairing worked.
+
+        ## When it fails
+
+        The windows and limits quoted below are the shipped defaults; they are configuration, so the
+        dashboard's owner can change them.
+
+        | Symptom | Cause | Fix |
+        |---|---|---|
+        | An HTML page instead of JSON | the tunnel provider shows a browser interstitial | send `ngrok-skip-browser-warning: 1` on every request, or use a client that is not browser-like |
+        | 404 with an empty body on /mcp, /pair or /install.md | this build does not serve that path on the public origin, or the tunnel points somewhere else | check `GET __ORIGIN__/health`; `{"status":"ok"}` means the tunnel is fine and the build is old |
+        | 404 on /admin/... | expected: the admin API is loopback-only and never public | nothing to fix |
+        | 401 `missing_token` | no Authorization header | add it |
+        | 401 `invalid_token` | token expired or revoked | renew, or ask for a new pairing code |
+        | 400 `code_required` | the body had no `code` field | send `{"code":"..."}` as JSON |
+        | 400 `invalid_pairing_code` | wrong code | ask for a fresh one; 10 failures lock pairing for 15 minutes |
+        | 400 `pairing_code_expired` | the code is older than 5 minutes | ask for a fresh one |
+        | 400 `pairing_code_already_used` | the code was already redeemed | ask for a fresh one |
+        | 429 `rate_limited` | more than 5 pair attempts a minute from one address | wait for the `Retry-After` seconds |
+        | 405 on /pair | you used GET | POST it |
+
+        ## What this document cannot do
+
+        It cannot install the bridge, start it, or turn the tunnel on. Someone on that machine has to
+        run the installer once, start the bridge, turn the tunnel on in the dashboard, and read a
+        pairing code out of it. Everything after that point is in this file, and nothing in this file
+        replaces that first step.
+        """;
+}
