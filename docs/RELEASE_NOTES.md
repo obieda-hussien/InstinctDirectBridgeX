@@ -18,8 +18,8 @@ request came back 401 and the window sat at BRIDGE OFFLINE with empty lists. The
 the token on every request and retries once on a 401, and there is a CI test that opens the dashboard
 first and starts the host afterwards to prove it recovers on its own.
 
-Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,771,370 bytes, SHA-256
-`cce94b3066d490319ffbcfdd35c9958c7451935c5fac76be532542358c90d362`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,771,393 bytes, SHA-256
+`b523e669c3b4875a940500ce9e34ef8f6bb55addd839da94f1e2d2fcc5704281`. Unsigned.
 
 ## Implemented
 
