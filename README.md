@@ -4,11 +4,20 @@ A Windows bridge that lets an Instinct drive the machine over MCP: shell, filesy
 desktop, installed applications, the network, and durable multi-step tasks. Loopback only, HTTPS,
 OAuth 2.1 with PKCE, per-tool permissions, and an audit journal for everything.
 
-**Status: pre-release, v0.1.0-pre.** The server side is exercised for real on Linux, and 42 of the 70
-tools have now been called for real against the shipping host on a Windows machine by the CI job in
-`.github/workflows/ci.yml`; the evidence is committed in `tests/windows-verified.json`. The elevated
-paths, the installer and the dashboard window have still never run. See `docs/INSTALL.md` and
-`docs/TOOL_MATRIX.md` for exactly what that means per tool.
+**Status: pre-release, v0.2.3-pre.** Everything below has been run, not just compiled, with one
+exception named at the end.
+
+- The shipping host and the dashboard have run on a Windows machine, in CI, on every push. 42 of the
+  70 tools were called against the real host there; the evidence is committed in
+  `tests/windows-verified.json` and `docs/evidence/dashboard/`.
+- The installer has been run on Windows: silent install, files, shortcuts, registry, start, uninstall,
+  reinstall, and an upgrade over the previous version.
+- The three elevated tools (`shell.run_elevated`, `process.start_elevated`, `system.env_set_machine`)
+  have **never** been through a UAC consent dialog, because a CI runner cannot click one.
+  `docs/UAC-TEST-PROCEDURE.md` is the manual procedure that closes that gap.
+- Nothing here has run on the user's own laptop yet.
+
+`docs/TOOL_MATRIX.md` says, per tool, which of those is true.
 
 ## What it is made of
 
@@ -22,6 +31,77 @@ paths, the installer and the dashboard window have still never run. See `docs/IN
 | `Bridge.TestHost` | net10.0 | The same host without Windows engines, so the MCP surface can be tested on Linux |
 | `Bridge.Dashboard` | WPF, net10.0-windows | Status, device, connections, permissions, tasks, execution log, pairing and profile switching |
 | `Bridge.Elevated` | net10.0-windows | The UAC helper: ACL-restricted named pipe, HMAC handshake, fixed operation set |
+
+## Installing and upgrading
+
+The installer is per-user: it needs no administrator rights and installs to
+`%LOCALAPPDATA%\InstinctDirectBridgeX`. The elevated helper raises its own UAC prompt only when an
+elevated tool is actually used.
+
+**It upgrades in place.** If an earlier version is already installed, the installer reads its location
+from `HKCU\Software\InstinctDirectBridgeX\InstallDir` and installs over that same directory. It does
+not create a second copy, and it does not ask you to uninstall first.
+
+Before it replaces any file it stops what is running - `InstinctBridgeX.exe` and
+`InstinctBridgeXDashboard.exe` are killed with `taskkill`, followed by a short settle so Windows
+releases the handles. The uninstall entry and the install location are rewritten in place, so you end
+up with one entry, not two.
+
+The data directory, `%LOCALAPPDATA%\InstinctBridgeX`, is **never touched** by install, upgrade or
+uninstall. That is where the config, the admin token, the pairing and OAuth state, the task history,
+the audit journal and the certificate live. Uninstalling leaves it behind on purpose, and the
+uninstaller tells you so; deleting it is a manual step.
+
+## Startup order
+
+The dashboard does not assume the bridge is up.
+
+1. On open it probes `GET /health` on the loopback port.
+2. If nothing answers, it starts `InstinctBridgeX.exe` from its own folder.
+3. It waits up to 45 seconds for the host to answer.
+4. Only then does it start polling the admin API.
+
+If the host still has not answered, the window says which of the two things happened - started but not
+answering, or not found next to the dashboard - instead of showing an empty dashboard that looks
+broken. You can open the dashboard first, start the host later, and it recovers on its own without a
+restart.
+
+## Pairing a client
+
+Pairing issues a bearer token without a browser flow. The dashboard's **Pairing & Access** tab calls
+`POST /admin/pairing` and shows a one-time code with its expiry. Paste that code into the client once;
+it is single use and short-lived, and it issues the same bearer token the OAuth browser flow would.
+
+Every admin call - GET and POST alike - authenticates with the `X-Bridge-Admin-Token` header, read from
+`dashboard.token` at the moment of the request rather than once at startup. That matters for the order
+above: a dashboard opened before the host has ever run finds the token on its next poll instead of
+being stuck unauthorized. A 401 triggers one retry with a freshly read token.
+
+## Network panel
+
+The host runs one network diagnosis about two seconds after it starts and stores the result, so the
+dashboard's network section has the NAT classification, public address and gateway the first time you
+open it. `network.diagnose` runs the same check on demand and returns the full report.
+
+## Requirements and tests
+
+- .NET 10 SDK to build; Windows 11 x64 to run. Nothing else.
+- `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 88 unit tests.
+- `bash scripts/collect-evidence.sh` - drives a live host and regenerates `docs/TOOL_MATRIX.md`.
+- `bash tests/reliability.sh` - concurrency, batch over the wire, hard-kill recovery.
+- `python3 tests/mcp_integration.py` - the live MCP surface on Linux.
+- `python3 tests/windows_smoke.py` - 42 tools against the real host on Windows, and the pairing route
+  with and without the token.
+- `python3 tests/dashboard_probe.py` - opens the dashboard, walks every tab, presses the pairing button
+  and fails if the window reports an error.
+- `python3 tests/dashboard_coldstart.py` - opens the dashboard first, starts the host afterwards, and
+  fails unless the window comes up online by itself.
+- `.github/workflows/windows-e2e.yml` - the installer job: silent install, upgrade over the previous
+  release, uninstall.
+
+Two of those are gates on purpose: the pairing checks fail the build if the route does not issue a
+code, and the upgrade step fails the build if an install over an existing one leaves two copies or
+loses the data directory.
 
 ## Security model in one paragraph
 
