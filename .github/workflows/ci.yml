@@ -27,20 +27,24 @@ jobs:
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
       - name: rate limits and tunnel-origin separation (linux)
-        # Starts the shipping host on a scratch port and drives the endpoints that become public
-        # when the tunnel is on: 429 with Retry-After past the limit, and 404 for /admin on the
-        # tunnel-origin port.
+        # Each probe gets its own host on its own ports. The rate-limit probe deliberately exhausts
+        # /pair to prove the 429 and leaves that source locked out for five minutes, so a probe that
+        # pairs for real cannot share a host with it, in either order.
         run: |
-          DATA="$(mktemp -d /tmp/bridge-rl-XXXXXX)"
-          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8842 &
-          HOST_PID=$!
-          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8842/health > /dev/null && break; done
-          # Order matters: this one pairs for real, and the rate-limit probe below deliberately trips
-          # the pairing lockout, so running them the other way round leaves nothing to pair with.
-          python3 tests/remote_refresh_e2e.py http://127.0.0.1:8842 http://127.0.0.1:8843 "$DATA/dashboard.token"
-          RC=$?
-          python3 tests/rate_limit_e2e.py http://127.0.0.1:8842 http://127.0.0.1:8843 "$DATA/dashboard.token" || RC=1
-          kill -9 $HOST_PID 2>/dev/null || true
+          run_probe() {
+            port="$1"; shift
+            data="$(mktemp -d /tmp/bridge-probe-XXXXXX)"
+            dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$data" --port="$port" &
+            pid=$!
+            for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 "http://127.0.0.1:$port/health" > /dev/null && break; done
+            "$@" "http://127.0.0.1:$port" "http://127.0.0.1:$((port + 1))" "$data/dashboard.token"
+            rc=$?
+            kill -9 $pid 2>/dev/null || true
+            return $rc
+          }
+          RC=0
+          run_probe 8842 python3 tests/remote_refresh_e2e.py || RC=1
+          run_probe 8844 python3 tests/rate_limit_e2e.py || RC=1
           exit $RC
       - name: OAuth consent and token flow (linux)
         # The HTTP-level test the consent fix needs: a forged approval, an invented consent token, a
