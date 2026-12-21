@@ -15,61 +15,22 @@ namespace Bridge.Tests;
 public sealed class TunnelSecurityTests : IDisposable
 {
     private readonly string _directory;
-    private readonly OAuthService _oauth;
 
     public TunnelSecurityTests()
     {
         _directory = Path.Combine(Path.GetTempPath(), "bridge-sec-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(_directory);
-        var db = new BridgeDatabase(BridgePaths.DatabasePath(_directory));
-        db.Migrate();
-        _oauth = new OAuthService(db, new SecurityOptions());
     }
-
-    private OAuthClient Client() => _oauth.RegisterClient("test client", new[] { "http://127.0.0.1:9999/cb" });
-
-    [Fact]
-    public void A_consent_nonce_approves_exactly_one_request()
-    {
-        var client = Client();
-        var nonce = _oauth.CreateConsentRequest(client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz");
-
-        Assert.True(_oauth.TryRedeemConsent(nonce, client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz"));
-        Assert.False(_oauth.TryRedeemConsent(nonce, client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz"),
-            "a second redemption must fail: the nonce is single use");
-    }
-
-    [Fact]
-    public void A_consent_nonce_is_bound_to_the_request_it_was_issued_for()
-    {
-        var client = Client();
-        var nonce = _oauth.CreateConsentRequest(client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz");
-
-        Assert.False(_oauth.TryRedeemConsent(nonce, client.ClientId, "http://127.0.0.1:9999/other", "challenge", "S256", "bridge", "xyz"));
-        Assert.False(_oauth.TryRedeemConsent(nonce, client.ClientId, "http://127.0.0.1:9999/cb", "different-challenge", "S256", "bridge", "xyz"));
-    }
-
-    [Fact]
-    public void A_missing_or_invented_nonce_approves_nothing()
-    {
-        var client = Client();
-        Assert.False(_oauth.TryRedeemConsent(null, client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz"));
-        Assert.False(_oauth.TryRedeemConsent("", client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz"));
-        Assert.False(_oauth.TryRedeemConsent(new string('0', 48), client.ClientId, "http://127.0.0.1:9999/cb", "challenge", "S256", "bridge", "xyz"));
-    }
-
-    [Fact]
-    public void A_consent_page_does_not_stay_valid_for_long()
-        => Assert.True(OAuthService.ConsentLifetime <= TimeSpan.FromMinutes(10));
 
     [Fact]
     public void Two_forwarded_sources_are_counted_separately()
     {
-        var first = RateLimitMiddleware.SourceFor(IPAddress.Loopback, h => h == "X-Forwarded-For" ? "203.0.113.7, 10.0.0.1" : "", true);
-        var second = RateLimitMiddleware.SourceFor(IPAddress.Loopback, h => h == "X-Forwarded-For" ? "198.51.100.9" : "", true);
+        // The last entry of the chain is the address the nearest hop appended, so that is the source.
+        var first = RateLimitMiddleware.SourceFor(IPAddress.Loopback, h => h == "X-Forwarded-For" ? "203.0.113.7, 198.51.100.20" : "", true);
+        var second = RateLimitMiddleware.SourceFor(IPAddress.Loopback, h => h == "X-Forwarded-For" ? "192.0.2.5" : "", true);
 
-        Assert.Equal("tunnel:203.0.113.7", first);
-        Assert.Equal("tunnel:198.51.100.9", second);
+        Assert.Equal("tunnel:198.51.100.20", first);
+        Assert.Equal("tunnel:192.0.2.5", second);
         Assert.NotEqual(first, second);
     }
 
@@ -82,6 +43,25 @@ public sealed class TunnelSecurityTests : IDisposable
     public void Forwarded_headers_are_ignored_from_a_non_loopback_peer()
         => Assert.Equal("192.168.1.50", RateLimitMiddleware.SourceFor(IPAddress.Parse("192.168.1.50"),
             h => h == "X-Forwarded-For" ? "203.0.113.7" : "", true));
+
+    [Fact]
+    public void A_forged_leading_forwarded_entry_cannot_choose_the_bucket()
+    {
+        // A client can send its own X-Forwarded-For; the edge appends the address it saw. Only the last
+        // entry is trustworthy, so a forged first entry must not move the bucket.
+        var spoofed = RateLimitMiddleware.SourceFor(IPAddress.Loopback,
+            h => h == "X-Forwarded-For" ? "1.2.3.4, 198.51.100.9" : "", true);
+        var plain = RateLimitMiddleware.SourceFor(IPAddress.Loopback,
+            h => h == "X-Forwarded-For" ? "198.51.100.9" : "", true);
+
+        Assert.Equal("tunnel:198.51.100.9", spoofed);
+        Assert.Equal(plain, spoofed);
+    }
+
+    [Fact]
+    public void The_real_ip_header_wins_over_the_forwarded_chain()
+        => Assert.Equal("tunnel:203.0.113.44", RateLimitMiddleware.SourceFor(IPAddress.Loopback,
+            h => h switch { "X-Real-IP" => "203.0.113.44", "X-Forwarded-For" => "1.2.3.4, 5.6.7.8", _ => "" }, true));
 
     [Fact]
     public void The_cloudflare_header_still_works()

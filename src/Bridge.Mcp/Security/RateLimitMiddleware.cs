@@ -71,7 +71,7 @@ public sealed class RateLimitMiddleware
     {
         "pair" => (_options.PairPerMinute, _options.PairLockoutAfterFailures, _options.PairLockoutMinutes),
         "register" => (_options.RegisterPerMinute, 0, 0),
-        "authorize" => (_options.AuthorizePerMinute, 10, 5),
+        "authorize" => (_options.AuthorizePerMinute, 0, 0),
         "token" => (_options.TokenPerMinute, _options.TokenLockoutAfterFailures, _options.TokenLockoutMinutes),
         "admin" => (_options.AdminPerMinute, 0, 0),
         _ => (_options.McpPerMinute, 0, 0)
@@ -79,9 +79,9 @@ public sealed class RateLimitMiddleware
 
     /// <summary>
     /// The source address to count against. Behind the tunnel every connection arrives from the
-    /// tunnel client on loopback, so the real address comes from the header cloudflared sets - and
-    /// that header is only believed when the connection really is the local tunnel, because otherwise
-    /// any client could pick its own bucket by lying about its address.
+    /// tunnel client on loopback, so the real address comes from a forwarding header - and that header
+    /// is only believed when the connection really is the local tunnel, because otherwise any client
+    /// could pick its own bucket by lying about its address.
     /// </summary>
     private string Source(HttpContext context)
         => SourceFor(context.Connection.RemoteIpAddress,
@@ -91,28 +91,41 @@ public sealed class RateLimitMiddleware
     /// Which source a request counts against.
     ///
     /// Behind a tunnel every connection arrives from the tunnel agent on loopback, so the real address is
-    /// in a header the provider sets. ngrok sets X-Forwarded-For, Cloudflare sets CF-Connecting-IP, and
-    /// X-Real-IP is the other common one - all three are honoured, in that order. They are only believed
-    /// when the connection really is the loopback hop and the tunnel is actually running, because
-    /// otherwise any local client could choose its own bucket by lying about its address.
+    /// in a header the provider sets. They are only believed when the connection really is the loopback
+    /// hop and the tunnel is actually running: otherwise any local client could pick its own bucket by
+    /// lying about its address.
+    ///
+    /// Order and position both matter. X-Real-IP wins when present, because a single-valued header is what
+    /// the edge itself sets. Otherwise the LAST entry of X-Forwarded-For is used: a client can send its
+    /// own X-Forwarded-For and every hop appends to it, so the first entry is whatever the caller chose to
+    /// claim while the last was written by the hop nearest to us. CF-Connecting-IP is the last fallback. A
+    /// forwarded address is prefixed so it can never collide with the loopback bucket.
     /// </summary>
     public static string SourceFor(IPAddress? remote, Func<string, string?> header, bool tunnelRunning)
     {
         var loopback = remote is not null && IPAddress.IsLoopback(remote);
         if (loopback && tunnelRunning)
         {
+            var realIp = header("X-Real-IP");
+            if (!string.IsNullOrWhiteSpace(realIp)) return "tunnel:" + realIp.Trim();
+
             var forwardedFor = header("X-Forwarded-For");
             if (!string.IsNullOrWhiteSpace(forwardedFor))
             {
-                var first = forwardedFor.Split(',')[0].Trim();
-                if (first.Length > 0) return "tunnel:" + first;
+                var entries = forwardedFor.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                for (var index = entries.Length - 1; index >= 0; index--)
+                {
+                    var candidate = entries[index].Trim();
+                    if (candidate.Length > 0) return "tunnel:" + candidate;
+                }
             }
-            foreach (var name in new[] { "CF-Connecting-IP", "X-Real-IP" })
-            {
-                var value = header(name);
-                if (!string.IsNullOrWhiteSpace(value)) return "tunnel:" + value.Trim();
-            }
+
+            var cloudflare = header("CF-Connecting-IP");
+            if (!string.IsNullOrWhiteSpace(cloudflare)) return "tunnel:" + cloudflare.Trim();
         }
         return remote?.ToString() ?? "unknown";
     }
+
+
 }
+

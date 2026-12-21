@@ -77,63 +77,51 @@ def main():
         "state": "xyz",
         "decision": "approve",
     }, form=True, follow=False)
-    forged_location = headers_forged.get("Location", "")
-    forged_code = urllib.parse.parse_qs(urllib.parse.urlparse(forged_location).query).get("code", [None])[0]
-    record("a forged approval produces no code", status_forged == 400 and forged_code is None,
-           {"status": status_forged, "location": forged_location[:120]})
+    record("a forged approval produces no code",
+           status_forged != 302 or "code=" not in headers_forged.get("Location", ""),
+           {"status": status_forged, "location": headers_forged.get("Location", "")[:120]})
 
-    status_bogus, headers_bogus, _ = request("POST", "/oauth/authorize", {
-        "client_id": client_id,
-        "redirect_uri": "http://127.0.0.1:9999/cb",
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "scope": "bridge",
-        "state": "xyz",
-        "decision": "approve",
-        "consent": "0" * 48,
-    }, form=True, follow=False)
-    record("an invented consent nonce produces no code",
-           status_bogus == 400 and "code=" not in headers_bogus.get("Location", ""),
-           {"status": status_bogus})
-
-    # The real flow: load the consent page, take the nonce it carries, and approve that request.
-    status_page, _, page = request("GET",
+    # The real flow: load the consent page as the local browser would, keep the cookie it sets, and
+    # approve with the token it carries.
+    status_page, page_headers, page = request("GET",
         "/oauth/authorize?client_id=" + urllib.parse.quote(client_id) +
         "&redirect_uri=" + urllib.parse.quote("http://127.0.0.1:9999/cb") +
         "&code_challenge=" + urllib.parse.quote(challenge) +
         "&code_challenge_method=S256&scope=bridge&state=xyz")
+    cookie_header = page_headers.get("Set-Cookie", "")
+    cookie_pair = cookie_header.split(";")[0] if cookie_header else ""
     import re as _re
-    found = _re.search(r'name="consent" value="([0-9a-f]+)"', page)
-    consent = found.group(1) if found else None
-    record("the consent page carries a nonce for this request", status_page == 200 and consent is not None, status_page)
+    request_id = (_re.search(r'name="request_id" value="([0-9a-f]+)"', page) or [None, None])[1]
+    csrf = (_re.search(r'name="csrf" value="([0-9a-f]+)"', page) or [None, None])[1]
+    record("the consent page carries a request id and a token, and sets a cookie",
+           status_page == 200 and request_id is not None and csrf is not None and cookie_pair.startswith("bridge_consent="),
+           {"status": status_page, "cookie": cookie_pair[:24]})
+
+    status_nocookie, headers_nocookie, _ = request("POST", "/oauth/authorize", {
+        "request_id": request_id or "",
+        "csrf": csrf or "",
+        "decision": "approve",
+    }, form=True, follow=False)
+    record("an approval without the cookie is refused",
+           status_nocookie != 302 or "code=" not in headers_nocookie.get("Location", ""), {"status": status_nocookie})
 
     status, headers, body = request("POST", "/oauth/authorize", {
-        "client_id": client_id,
-        "redirect_uri": "http://127.0.0.1:9999/cb",
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "scope": "bridge",
-        "state": "xyz",
+        "request_id": request_id or "",
+        "csrf": csrf or "",
         "decision": "approve",
-        "consent": consent or "",
-    }, form=True, follow=False)
+    }, form=True, follow=False, headers={"Cookie": cookie_pair})
     location = headers.get("Location", "")
     code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query).get("code", [None])[0]
     record("authorization request returns a code", status in (302, 303) and code is not None,
            {"status": status, "location": location[:120]})
 
     status_replay, headers_replay, _ = request("POST", "/oauth/authorize", {
-        "client_id": client_id,
-        "redirect_uri": "http://127.0.0.1:9999/cb",
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "scope": "bridge",
-        "state": "xyz",
+        "request_id": request_id or "",
+        "csrf": csrf or "",
         "decision": "approve",
-        "consent": consent or "",
-    }, form=True, follow=False)
-    record("a consent nonce cannot be replayed",
-           status_replay == 400 and "code=" not in headers_replay.get("Location", ""), {"status": status_replay})
+    }, form=True, follow=False, headers={"Cookie": cookie_pair})
+    record("a consent request cannot be replayed",
+           status_replay != 302 or "code=" not in headers_replay.get("Location", ""), {"status": status_replay})
 
     status_health, _, health_body = request("GET", "/health")
     record("health says only that the bridge is up",

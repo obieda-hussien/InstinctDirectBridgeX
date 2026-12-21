@@ -90,7 +90,7 @@ public sealed class RateLimitOptions
     public int PairLockoutAfterFailures { get; set; } = 10;
     public int PairLockoutMinutes { get; set; } = 15;
     public int RegisterPerMinute { get; set; } = 10;
-    public int AuthorizePerMinute { get; set; } = 10;
+    public int AuthorizePerMinute { get; set; } = 20;
     public int TokenPerMinute { get; set; } = 20;
     public int TokenLockoutAfterFailures { get; set; } = 30;
     public int TokenLockoutMinutes { get; set; } = 5;
@@ -128,3 +128,4 @@ public sealed class NetworkOptions
     public bool AllowUpnpMapping { get; set; } = false;
     public int UpnpLeaseSeconds { get; set; } = 3600;
 }
+
