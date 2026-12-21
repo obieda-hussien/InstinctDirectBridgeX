@@ -1,0 +1,649 @@
+{
+  "ok": true,
+  "data": {
+    "count": 70,
+    "categories": [
+      "Bridge",
+      "System",
+      "Shell",
+      "Filesystem",
+      "Process",
+      "Desktop",
+      "Applications",
+      "Tasks",
+      "Network"
+    ],
+    "tools": [
+      {
+        "name": "bridge.status",
+        "title": "Bridge status",
+        "description": "Device, version, uptime, active permission profile and counters.",
+        "category": "Bridge",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "bridge.ping",
+        "title": "Ping",
+        "description": "Liveness check that returns pong and the server time.",
+        "category": "Bridge",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "bridge.capabilities",
+        "title": "Capabilities",
+        "description": "Every tool this bridge exposes, with category and elevation requirements.",
+        "category": "Bridge",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "bridge.health",
+        "title": "Health",
+        "description": "Database, disk and engine readiness checks.",
+        "category": "Bridge",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "bridge.audit_tail",
+        "title": "Audit tail",
+        "description": "The most recent audit journal entries.",
+        "category": "Bridge",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.info",
+        "title": "System info",
+        "description": "OS, CPU count, memory, uptime, user, elevation and .NET version.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.drives",
+        "title": "Drives",
+        "description": "Volumes with capacity and free space.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.network_adapters",
+        "title": "Network adapters",
+        "description": "Adapters, addresses, gateways, MAC and link speed.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.env_get",
+        "title": "Read environment variable",
+        "description": "Reads an environment variable at process, user or machine scope.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.env_set",
+        "title": "Set environment variable",
+        "description": "Writes a process or user environment variable.",
+        "category": "System",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.env_set_machine",
+        "title": "Set machine environment variable",
+        "description": "Writes a machine-scope environment variable. Requires elevation.",
+        "category": "System",
+        "mutating": true,
+        "requires_elevation": true,
+        "long_running": false
+      },
+      {
+        "name": "system.services",
+        "title": "Services",
+        "description": "Windows service list with state and start type.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "system.local_time",
+        "title": "Local time",
+        "description": "Local clock, offset and time zone.",
+        "category": "System",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "shell.run",
+        "title": "Run command",
+        "description": "Runs a command line through a real shell and returns stdout, stderr and exit code.",
+        "category": "Shell",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "shell.run_elevated",
+        "title": "Run command elevated",
+        "description": "Runs a command line in an elevated session through the UAC helper. Requires elevation.",
+        "category": "Shell",
+        "mutating": true,
+        "requires_elevation": true,
+        "long_running": true
+      },
+      {
+        "name": "filesystem.list_directory",
+        "title": "List directory",
+        "description": "Lists files and folders, optionally recursive.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.stat",
+        "title": "Stat path",
+        "description": "Existence, size, timestamps, attributes and optional hash.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.read_text",
+        "title": "Read text file",
+        "description": "Reads a text file with an explicit byte limit and encoding detection.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.read_base64",
+        "title": "Read binary file",
+        "description": "Reads a file as base64 for small binary payloads.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.write_text",
+        "title": "Write text file",
+        "description": "Creates, overwrites or appends a UTF-8 text file.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.write_base64",
+        "title": "Write binary file",
+        "description": "Writes base64 content to a file.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.copy",
+        "title": "Copy",
+        "description": "Copies a file or directory tree.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.move",
+        "title": "Move",
+        "description": "Moves or renames a file or directory.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.delete",
+        "title": "Delete",
+        "description": "Deletes a file or a directory tree.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.create_directory",
+        "title": "Create directory",
+        "description": "Creates a directory and any missing parents.",
+        "category": "Filesystem",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.search",
+        "title": "Search",
+        "description": "Glob search under a root with a result cap.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.hash",
+        "title": "Hash",
+        "description": "sha256, sha512, sha1 or md5 of a file.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "filesystem.tail",
+        "title": "Tail",
+        "description": "The last N lines of a text file.",
+        "category": "Filesystem",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "process.list",
+        "title": "List processes",
+        "description": "Running processes with memory, session and window title.",
+        "category": "Process",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "process.details",
+        "title": "Process details",
+        "description": "One process by pid.",
+        "category": "Process",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "process.start",
+        "title": "Start process",
+        "description": "Starts an executable as the interactive user.",
+        "category": "Process",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "process.start_elevated",
+        "title": "Start process elevated",
+        "description": "Starts an executable elevated through the UAC helper. Requires elevation.",
+        "category": "Process",
+        "mutating": true,
+        "requires_elevation": true,
+        "long_running": false
+      },
+      {
+        "name": "process.kill",
+        "title": "Kill process",
+        "description": "Terminates a process, optionally its whole tree.",
+        "category": "Process",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "process.wait",
+        "title": "Wait for process",
+        "description": "Waits for a process to exit with a timeout.",
+        "category": "Process",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "desktop.session_state",
+        "title": "Desktop session state",
+        "description": "Interactive session availability: user, lock state, and why GUI work is refused.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.list_screens",
+        "title": "List screens",
+        "description": "Monitors with bounds, primary flag and DPI scale.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.screenshot",
+        "title": "Screenshot",
+        "description": "Captures a monitor to a PNG in the artifact directory.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "desktop.screenshot_window",
+        "title": "Screenshot window",
+        "description": "Captures one window to a PNG.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "desktop.list_windows",
+        "title": "List windows",
+        "description": "Top-level windows with handle, title, process and bounds.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.window",
+        "title": "Window details",
+        "description": "One window by handle.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.foreground_window",
+        "title": "Foreground window",
+        "description": "The window with focus.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.activate_window",
+        "title": "Activate window",
+        "description": "Restores and focuses a window.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.set_window_state",
+        "title": "Set window state",
+        "description": "Minimise, maximise, restore or close a window.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.move_window",
+        "title": "Move window",
+        "description": "Moves and resizes a window.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.move_mouse",
+        "title": "Move mouse",
+        "description": "Moves the pointer to absolute coordinates.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.click",
+        "title": "Click",
+        "description": "Clicks a mouse button at absolute coordinates.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.scroll",
+        "title": "Scroll",
+        "description": "Scrolls the wheel at absolute coordinates.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.type_text",
+        "title": "Type text",
+        "description": "Types unicode text into the focused control.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.send_keys",
+        "title": "Send keys",
+        "description": "Sends a key chord such as ctrl+c.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.clipboard_get",
+        "title": "Read clipboard",
+        "description": "Reads clipboard text.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.clipboard_set",
+        "title": "Write clipboard",
+        "description": "Writes clipboard text.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.uia_find",
+        "title": "Find UI elements",
+        "description": "Finds UI Automation elements inside a window.",
+        "category": "Desktop",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "desktop.uia_action",
+        "title": "Act on UI element",
+        "description": "Invokes, focuses or sets a value on a found element.",
+        "category": "Desktop",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "applications.list_installed",
+        "title": "List installed applications",
+        "description": "Installed applications from the registry.",
+        "category": "Applications",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "applications.list_start_menu",
+        "title": "List Start Menu",
+        "description": "Start Menu shortcuts with resolved targets.",
+        "category": "Applications",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "applications.launch",
+        "title": "Launch application",
+        "description": "Launches an application by name or path.",
+        "category": "Applications",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "network.diagnose",
+        "title": "Network diagnosis",
+        "description": "Adapters, gateway, public address, UPnP, firewall and a NAT classification.",
+        "category": "Network",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "network.public_ip",
+        "title": "Public IP",
+        "description": "The outside IPv4 address as probed over HTTPS.",
+        "category": "Network",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "network.gateway",
+        "title": "UPnP gateway",
+        "description": "Discovers the internet gateway and its WAN address.",
+        "category": "Network",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "network.port_map_add",
+        "title": "Add port mapping",
+        "description": "Creates a UPnP port mapping so an external port reaches this machine.",
+        "category": "Network",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "network.port_map_remove",
+        "title": "Remove port mapping",
+        "description": "Removes a UPnP port mapping.",
+        "category": "Network",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "network.firewall",
+        "title": "Firewall state",
+        "description": "Windows Defender Firewall state per profile.",
+        "category": "Network",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.start",
+        "title": "Start durable task",
+        "description": "Runs any tool as a durable, checkpointed task.",
+        "category": "Tasks",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "tasks.batch",
+        "title": "Run a batch",
+        "description": "Runs several tool calls in order as one durable task.",
+        "category": "Tasks",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": true
+      },
+      {
+        "name": "tasks.status",
+        "title": "Task status",
+        "description": "State, attempts, checkpoint and steps for one task.",
+        "category": "Tasks",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.result",
+        "title": "Task result",
+        "description": "The recorded result of a finished task.",
+        "category": "Tasks",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.list",
+        "title": "List tasks",
+        "description": "Recent tasks, newest first.",
+        "category": "Tasks",
+        "mutating": false,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.cancel",
+        "title": "Cancel task",
+        "description": "Cancels a task that has not finished.",
+        "category": "Tasks",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.recover",
+        "title": "Recover tasks",
+        "description": "Finds tasks orphaned by a restart and marks them Unknown or RecoveryRequired.",
+        "category": "Tasks",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      },
+      {
+        "name": "tasks.resolve",
+        "title": "Resolve uncertain task",
+        "description": "Marks an uncertain task completed or failed, or explicitly allows a retry.",
+        "category": "Tasks",
+        "mutating": true,
+        "requires_elevation": false,
+        "long_running": false
+      }
+    ]
+  }
+}

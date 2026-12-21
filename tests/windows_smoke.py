@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Exercise the bridge on a real Windows machine and record what actually happened.
+
+Starts from a running bridge host, pairs the way a real client does, calls a fixed list of
+tools, and writes {"verified": [...], "detail": {...}} - the shape scripts/generate_matrix.py
+reads for WINDOWS_VERIFIED. A tool is listed as verified only when the call returned an ok
+envelope on this machine. Anything that errors is recorded with its error and stays unverified.
+
+Standard library only, so a CI runner needs nothing installed.
+
+Usage: python windows_smoke.py <mcp-url> <data-dir> <output-json>
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8849/mcp"
+DATA_DIR = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "bridge-data")
+OUT = sys.argv[3] if len(sys.argv) > 3 else "windows-evidence.json"
+BASE = URL.rsplit("/mcp", 1)[0]
+
+
+def post(path, body, headers):
+    request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode())
+
+
+def pair():
+    with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
+        admin_token = handle.read().strip()
+    code = post("/admin/pairing", {}, {"X-Bridge-Admin-Token": admin_token})["code"]
+    return post("/pair", {"code": code, "client_name": "windows smoke"}, {})["access_token"]
+
+
+def call(token, tool, arguments):
+    """One JSON-RPC tools/call over Streamable HTTP; the answer may come back as SSE."""
+    body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode()
+    request = urllib.request.Request(URL, data=body, method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Accept": "application/json, text/event-stream",
+                                              "Authorization": "Bearer " + token})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        raw = response.read().decode("utf-8", "replace")
+    payload = None
+    for line in raw.splitlines():
+        if line.startswith("data: "):
+            payload = line[6:]
+            break
+    if payload is None:
+        payload = raw
+    envelope = json.loads(payload)
+    if "error" in envelope:
+        return False, envelope["error"]
+    content = envelope.get("result", {}).get("content") or []
+    text = content[0].get("text", "") if content else ""
+    try:
+        data = json.loads(text)
+    except Exception:
+        return False, {"unparsed": text[:300]}
+    if isinstance(data, dict) and data.get("ok") is False:
+        return False, data
+    return True, data
+
+
+def main():
+    work = os.path.join(DATA_DIR, "smoke")
+    os.makedirs(work, exist_ok=True)
+    text_file = os.path.join(work, "hello.txt")
+    copy_file = os.path.join(work, "copy.txt")
+    moved_file = os.path.join(work, "moved.txt")
+
+    plan = [
+        ("bridge.ping", {}),
+        ("bridge.status", {}),
+        ("bridge.capabilities", {}),
+        ("bridge.health", {}),
+        ("bridge.audit_tail", {"limit": 10}),
+        ("system.info", {}),
+        ("system.drives", {}),
+        ("system.network_adapters", {}),
+        ("system.local_time", {}),
+        ("system.services", {"max": 5}),
+        ("system.env_get", {"name": "PATH"}),
+        ("process.list", {"max": 5}),
+        ("filesystem.create_directory", {"path": work}),
+        ("filesystem.write_text", {"path": text_file, "content": "hello from a windows runner\nsecond line\n"}),
+        ("filesystem.read_text", {"path": text_file}),
+        ("filesystem.stat", {"path": text_file, "include_hash": True}),
+        ("filesystem.hash", {"path": text_file}),
+        ("filesystem.tail", {"path": text_file, "lines": 1}),
+        ("filesystem.copy", {"source": text_file, "destination": copy_file, "overwrite": True}),
+        ("filesystem.move", {"source": copy_file, "destination": moved_file, "overwrite": True}),
+        ("filesystem.search", {"root": work, "pattern": "*.txt"}),
+        ("filesystem.list_directory", {"path": work}),
+        ("filesystem.delete", {"path": moved_file}),
+        ("applications.list_installed", {}),
+        ("applications.list_start_menu", {"max": 5}),
+        ("desktop.session_state", {}),
+        ("desktop.list_screens", {}),
+        ("desktop.list_windows", {}),
+        ("desktop.foreground_window", {}),
+        ("desktop.screenshot", {}),
+        ("desktop.clipboard_set", {"text": "bridge windows smoke"}),
+        ("desktop.clipboard_get", {}),
+        ("desktop.send_keys", {"chord": "ctrl+shift+t"}),
+        ("desktop.type_text", {"text": "smoke"}),
+        ("network.gateway", {}),
+        ("network.public_ip", {}),
+        ("network.diagnose", {}),
+        ("shell.run", {"command": "echo windows-smoke", "shell": "cmd"}),
+        ("shell.run", {"command": "Get-Date -Format o", "shell": "powershell"}),
+    ]
+
+    token = pair()
+    verified, detail = [], {}
+    for tool, arguments in plan:
+        try:
+            ok, data = call(token, tool, arguments)
+        except Exception as error:  # a transport failure is a real result, not a crash
+            ok, data = False, {"exception": str(error)[:400]}
+        key = tool if tool not in detail else tool + "#2"
+        detail[key] = {"ok": ok, "sample": json.dumps(data)[:600]}
+        if ok:
+            verified.append(tool)
+        print(("PASS " if ok else "FAIL ") + key + " :: " + json.dumps(data)[:220])
+
+    # Durable tasks: start one, wait, read it back.
+    try:
+        ok, started = call(token, "tasks.start", {"tool": "shell.run", "arguments_json": json.dumps({"command": "echo durable"})})
+        detail["tasks.start"] = {"ok": ok, "sample": json.dumps(started)[:600]}
+        if ok:
+            verified.append("tasks.start")
+            task_id = (started.get("data") or {}).get("task_id") or started.get("task_id")
+            for _ in range(20):
+                time.sleep(0.5)
+                ok2, state = call(token, "tasks.status", {"task_id": task_id})
+                if ok2 and str((state.get("data") or {}).get("state", "")).lower() in ("completed", "failed", "canceled"):
+                    break
+            for tool, args in (("tasks.status", {"task_id": task_id}), ("tasks.result", {"task_id": task_id}), ("tasks.list", {"limit": 5})):
+                try:
+                    ok3, data3 = call(token, tool, args)
+                except Exception as error:
+                    ok3, data3 = False, {"exception": str(error)[:400]}
+                detail[tool] = {"ok": ok3, "sample": json.dumps(data3)[:600]}
+                if ok3:
+                    verified.append(tool)
+                print(("PASS " if ok3 else "FAIL ") + tool + " :: " + json.dumps(data3)[:220])
+    except Exception as error:
+        detail["tasks.start"] = {"ok": False, "exception": str(error)[:400]}
+        print("FAIL tasks.start :: " + str(error)[:220])
+
+    evidence = {
+        "platform": sys.platform,
+        "machine": os.environ.get("COMPUTERNAME", ""),
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "verified": sorted(set(verified)),
+        "detail": detail,
+    }
+    with open(OUT, "w") as handle:
+        json.dump(evidence, handle, indent=2)
+    print("verified %d of %d tool calls; wrote %s" % (len(set(verified)), len(detail), OUT))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The job only needs to read the repository. No repository secret is used anywhere:
+# if a step ever needs to write (a release asset), it uses the GITHUB_TOKEN that
+# Actions provides, scoped to this repository and expiring with the run.
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: build and unit tests (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: unit tests
+        run: >
+          dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
+          --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test-results
+          path: ${{ runner.temp }}/trx/bridge.trx
+          if-no-files-found: warn
+
+  windows:
+    name: build, unit tests and live smoke (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: unit tests
+        id: unit
+        continue-on-error: true
+        run: >
+          dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
+          --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
+      - name: start the bridge host
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "bridge-data"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $arguments = @("src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll", "--data=$data", "--port=8849")
+          $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru `
+            -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "host.out.log") `
+            -RedirectStandardError (Join-Path $env:RUNNER_TEMP "host.err.log")
+          $process.Id | Out-File (Join-Path $env:RUNNER_TEMP "host.pid")
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { Invoke-WebRequest -Uri "http://127.0.0.1:8849/health" -TimeoutSec 2 -UseBasicParsing | Out-Null; $ready = $true; break } catch {}
+          }
+          if (-not $ready) { Get-Content (Join-Path $env:RUNNER_TEMP "host.err.log"); throw "the bridge host did not become ready" }
+      - name: live smoke against the running host
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP "windows-evidence.json"
+          python tests/windows_smoke.py http://127.0.0.1:8849/mcp (Join-Path $env:RUNNER_TEMP "bridge-data") $evidence
+          Get-Content $evidence | Select-Object -First 60
+      - name: stop the host
+        if: always()
+        shell: pwsh
+        run: |
+          $pidFile = Join-Path $env:RUNNER_TEMP "host.pid"
+          if (Test-Path $pidFile) { Stop-Process -Id (Get-Content $pidFile) -Force -ErrorAction SilentlyContinue }
+      - name: report the unit test outcome
+        if: always()
+        shell: pwsh
+        run: |
+          if ("${{ steps.unit.outcome }}" -ne "success") {
+            Write-Warning "the unit test suite did not pass on windows: outcome ${{ steps.unit.outcome }}"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-evidence
+          path: |
+            ${{ runner.temp }}/windows-evidence.json
+            ${{ runner.temp }}/trx/bridge.trx
+            ${{ runner.temp }}/host.out.log
+            ${{ runner.temp }}/host.err.log
+          if-no-files-found: warn

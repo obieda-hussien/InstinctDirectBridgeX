@@ -61,12 +61,22 @@ def load_windows(path):
         return set()
 
 
+def load_engine_map(path):
+    try:
+        with open(path) as handle:
+            payload = json.load(handle)
+        return payload.get("groups", {}), payload.get("overrides", {})
+    except Exception:
+        return {}, {}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--capabilities", required=True)
     parser.add_argument("--trx", nargs="*", default=[])
     parser.add_argument("--integration", default="/tmp/bridge-integration.json")
     parser.add_argument("--windows", default="tests/windows-verified.json")
+    parser.add_argument("--engine-map", default="tests/engine-map.json")
     parser.add_argument("--build-ok", default="false")
     parser.add_argument("--out", default="docs/TOOL_MATRIX.md")
     args = parser.parse_args()
@@ -75,6 +85,7 @@ def main():
     tests = load_test_names(args.trx)
     integration = load_integration(args.integration)
     windows = load_windows(args.windows)
+    engine_groups, engine_overrides = load_engine_map(args.engine_map)
     build_ok = args.build_ok.lower() == "true"
 
     rows = []
@@ -93,8 +104,12 @@ def main():
         if win:
             highest = "WINDOWS_VERIFIED"
         counts[highest] += 1
+        group = name.split(".", 1)[0]
+        mapped = engine_overrides.get(name) or engine_groups.get(group) or {}
         rows.append({
             "name": name,
+            "engine": mapped.get("engine", "-"),
+            "tests": ", ".join(mapped.get("tests", [])) if mapped.get("tests") else "none",
             "category": category,
             "elevated": needs_elevation,
             "implemented": "yes",
@@ -120,17 +135,42 @@ def main():
     lines.append(f"Tools: {len(rows)} | Build verified: {build_ok} | Unit test result files read: {len(args.trx)} | "
                  f"Live integration tools exercised: {len([k for k, v in integration.items() if v.get('calls')])}")
     lines.append("")
-    lines.append("| Tool | Category | Elevated | IMPLEMENTED | BUILD_VERIFIED | UNIT_TESTED | INTEGRATION_TESTED | WINDOWS_VERIFIED | Highest state |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| Tool | Category | Elevated | Engine module | Covering test | IMPLEMENTED | BUILD_VERIFIED | UNIT_TESTED | INTEGRATION_TESTED | WINDOWS_VERIFIED | Highest state |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in rows:
         values = dict(row)
         values["elevated"] = "yes" if row["elevated"] else "-"
-        lines.append("| `{name}` | {category} | {elevated} | {implemented} | {build} | {unit} | {integration} | {windows} | **{highest}** |".format(**values))
+        lines.append("| `{name}` | {category} | {elevated} | {engine} | {tests} | {implemented} | {build} | {unit} | {integration} | {windows} | **{highest}** |".format(**values))
     lines.append("")
     lines.append("## Totals by highest state")
     lines.append("")
     for state in ["WINDOWS_VERIFIED", "INTEGRATION_TESTED", "UNIT_TESTED", "BUILD_VERIFIED", "IMPLEMENTED"]:
         lines.append(f"- {state}: {counts[state]}")
+    lines.append("")
+    lines.append("## Why UNIT_TESTED is 0 by name")
+    lines.append("")
+    lines.append("`UNIT_TESTED` in the table means a passing unit test names that exact tool string. No test does,")
+    lines.append("because the tests exercise the engine modules underneath the tools rather than each tool string.")
+    lines.append("Naming tools in test names to move this number would be inventing evidence, so the column stays at 0")
+    lines.append("and the real chain is shown instead: the Engine module column and the table below say which module")
+    lines.append("backs each tool and which test file covers that module.")
+    lines.append("")
+    lines.append("## Engine and test mapping")
+    lines.append("")
+    lines.append("From `tests/engine-map.json`. The map says what is tested; it does not upgrade anything.")
+    lines.append("")
+    lines.append("| Group | Tool source | Engine module | Covering test | What that test covers | What it does not cover |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for group, entry in engine_groups.items():
+        group_tools = [row["name"] for row in rows if row["name"].split(".", 1)[0] == group]
+        tests = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
+        lines.append("| `{g}` ({n} tools) | `{t}` | {e} | {te} | {c} | {l} |".format(
+            g=group, n=len(group_tools), t=entry.get("tools", "-"), e=entry.get("engine", "-"),
+            te=tests, c=entry.get("covers", "-"), l=entry.get("limits", "-")))
+    for name, entry in engine_overrides.items():
+        tests = ", ".join(entry.get("tests", [])) if entry.get("tests") else "none"
+        lines.append("| `{g}` | (override) | see group row | {te} | {c} | {l} |".format(
+            g=name, te=tests, c=entry.get("covers", "-"), l=entry.get("limits", "-")))
     lines.append("")
     lines.append("## What this means")
     lines.append("")

@@ -11,78 +11,78 @@ and SKIPPED-NEEDS-WINDOWS is never counted as a pass.
 
 Tools: 70 | Build verified: True | Unit test result files read: 1 | Live integration tools exercised: 23
 
-| Tool | Category | Elevated | IMPLEMENTED | BUILD_VERIFIED | UNIT_TESTED | INTEGRATION_TESTED | WINDOWS_VERIFIED | Highest state |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `bridge.status` | Bridge | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `bridge.ping` | Bridge | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `bridge.capabilities` | Bridge | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `bridge.health` | Bridge | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `bridge.audit_tail` | Bridge | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `system.info` | System | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `system.drives` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.network_adapters` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.env_get` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.env_set` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.env_set_machine` | System | yes | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.services` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `system.local_time` | System | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `shell.run` | Shell | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `shell.run_elevated` | Shell | yes | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.list_directory` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.stat` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.read_text` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.read_base64` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.write_text` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.write_base64` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.copy` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.move` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.delete` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.create_directory` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.search` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `filesystem.hash` | Filesystem | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `filesystem.tail` | Filesystem | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `process.list` | Process | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `process.details` | Process | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `process.start` | Process | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `process.start_elevated` | Process | yes | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `process.kill` | Process | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `process.wait` | Process | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.session_state` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.list_screens` | Desktop | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `desktop.screenshot` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.screenshot_window` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.list_windows` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.window` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.foreground_window` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.activate_window` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.set_window_state` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.move_window` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.move_mouse` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.click` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.scroll` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.type_text` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.send_keys` | Desktop | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `desktop.clipboard_get` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.clipboard_set` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.uia_find` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `desktop.uia_action` | Desktop | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `applications.list_installed` | Applications | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `applications.list_start_menu` | Applications | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `applications.launch` | Applications | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `network.diagnose` | Network | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `network.public_ip` | Network | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `network.gateway` | Network | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `network.port_map_add` | Network | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `network.port_map_remove` | Network | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `network.firewall` | Network | - | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
-| `tasks.start` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.batch` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.status` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.result` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.list` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.cancel` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.recover` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
-| `tasks.resolve` | Tasks | - | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| Tool | Category | Elevated | Engine module | Covering test | IMPLEMENTED | BUILD_VERIFIED | UNIT_TESTED | INTEGRATION_TESTED | WINDOWS_VERIFIED | Highest state |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `bridge.status` | Bridge | - | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `bridge.ping` | Bridge | - | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `bridge.capabilities` | Bridge | - | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `bridge.health` | Bridge | - | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `bridge.audit_tail` | Bridge | - | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `system.info` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `system.drives` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.network_adapters` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.env_get` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.env_set` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.env_set_machine` | System | yes | - | ElevatedIpcTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.services` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `system.local_time` | System | - | Bridge.Engines/SystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `shell.run` | Shell | - | Bridge.Engines/ShellEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `shell.run_elevated` | Shell | yes | - | ElevatedIpcTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.list_directory` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.stat` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.read_text` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.read_base64` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.write_text` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.write_base64` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.copy` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.move` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.delete` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.create_directory` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.search` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `filesystem.hash` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `filesystem.tail` | Filesystem | - | Bridge.Engines/FileSystemEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `process.list` | Process | - | Bridge.Engines/ProcessEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `process.details` | Process | - | Bridge.Engines/ProcessEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `process.start` | Process | - | Bridge.Engines/ProcessEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `process.start_elevated` | Process | yes | - | ElevatedIpcTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `process.kill` | Process | - | Bridge.Engines/ProcessEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `process.wait` | Process | - | Bridge.Engines/ProcessEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.session_state` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.list_screens` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `desktop.screenshot` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.screenshot_window` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.list_windows` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.window` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.foreground_window` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.activate_window` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.set_window_state` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.move_window` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.move_mouse` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.click` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.scroll` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.type_text` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.send_keys` | Desktop | - | - | KeyChordTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `desktop.clipboard_get` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.clipboard_set` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.uia_find` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `desktop.uia_action` | Desktop | - | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `applications.list_installed` | Applications | - | src/Bridge.Desktop/ApplicationsEngine.cs | none | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `applications.list_start_menu` | Applications | - | src/Bridge.Desktop/ApplicationsEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `applications.launch` | Applications | - | src/Bridge.Desktop/ApplicationsEngine.cs | none | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `network.diagnose` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `network.public_ip` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `network.gateway` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `network.port_map_add` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `network.port_map_remove` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `network.firewall` | Network | - | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | yes | yes | - | yes | NOT VERIFIED | **INTEGRATION_TESTED** |
+| `tasks.start` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.batch` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.status` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.result` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.list` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.cancel` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.recover` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
+| `tasks.resolve` | Tasks | - | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | yes | yes | - | - | NOT VERIFIED | **BUILD_VERIFIED** |
 
 ## Totals by highest state
 
@@ -91,6 +91,34 @@ Tools: 70 | Build verified: True | Unit test result files read: 1 | Live integra
 - UNIT_TESTED: 0
 - BUILD_VERIFIED: 47
 - IMPLEMENTED: 0
+
+## Why UNIT_TESTED is 0 by name
+
+`UNIT_TESTED` in the table means a passing unit test names that exact tool string. No test does,
+because the tests exercise the engine modules underneath the tools rather than each tool string.
+Naming tools in test names to move this number would be inventing evidence, so the column stays at 0
+and the real chain is shown instead: the Engine module column and the table below say which module
+backs each tool and which test file covers that module.
+
+## Engine and test mapping
+
+From `tests/engine-map.json`. The map says what is tested; it does not upgrade anything.
+
+| Group | Tool source | Engine module | Covering test | What that test covers | What it does not cover |
+| --- | --- | --- | --- | --- | --- |
+| `bridge` (5 tools) | `src/Bridge.Mcp/Tools/BridgeTools.cs` | Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions | SmokeTests.cs, AuthorizationTests.cs | schema migrations apply cleanly and are idempotent, device identity is stable across calls, config defaults point at loopback and https, and every catalog tool is authorizable under each profile | does not exercise the HTTP surface of these tools; that is the live MCP run's job |
+| `system` (8 tools) | `src/Bridge.Mcp/Tools/SystemTools.cs` | Bridge.Engines/SystemEngine.cs | none | nothing at module level | the engine has no unit test; the tools are registered and authorizable, nothing more |
+| `process` (6 tools) | `src/Bridge.Mcp/Tools/ProcessTools.cs` | Bridge.Engines/ProcessEngine.cs | none | nothing at module level | no unit test; process handling is only exercised by the live run where it is called |
+| `shell` (2 tools) | `src/Bridge.Mcp/Tools/ShellTools.cs` | Bridge.Engines/ShellEngine.cs | none | nothing at module level | no unit test; the live run calls shell.run but not every argument shape |
+| `filesystem` (13 tools) | `src/Bridge.Mcp/Tools/FileSystemTools.cs` | Bridge.Engines/FileSystemEngine.cs | none | nothing at module level | no unit test; path containment and traversal rules are only covered where the live run happens to touch them |
+| `network` (6 tools) | `src/Bridge.Mcp/Tools/NetworkTools.cs` | Bridge.Engines/NetworkEngine.cs | NetworkClassifierTests.cs | the NAT/CGNAT/double-NAT/layered-NAT classifier rules and private-range boundaries | the live probes (gateway, public IP, UPnP, firewall) are not unit tested; the classifier test feeds it fixed inputs |
+| `desktop` (19 tools) | `src/Bridge.Mcp/Tools/DesktopTools.cs` | src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs | KeyChordTests.cs, SessionPolicyTests.cs | key-chord parsing for send_keys, and the session gate (session 0, service host, locked, disconnected, no logged-on user, different session) | no window, mouse, keyboard, clipboard, screenshot or UIA interaction is tested anywhere; this needs an interactive Windows session |
+| `applications` (3 tools) | `src/Bridge.Mcp/Tools/ApplicationTools.cs` | src/Bridge.Desktop/ApplicationsEngine.cs | none | nothing at module level | start-menu and installed-app enumeration is untested; it reads the real shell folders on Windows |
+| `tasks` (8 tools) | `src/Bridge.Mcp/Tools/TaskTools.cs` | Bridge.Core task runtime: TaskStore, TaskRunner, batch executor | TaskRuntimeTests.cs | tasks are persisted before they run, idempotency keys, exclusive leases, checkpoint before a mutating side effect, disconnect leaves a mutating task Unknown and cancels a read-only one, recovery on restart, batch parent/child and stop-at-first-failure, unknown task ids | covers the runtime, not each tool a task can call |
+| `desktop.send_keys` | (override) | see group row | KeyChordTests.cs | the chord parser that turns a chord string into virtual-key events | the events are never sent to a real window |
+| `shell.run_elevated` | (override) | see group row | ElevatedIpcTests.cs | the authenticated ACL-restricted pipe between the host and the UAC helper: HMAC handshake, wrong secret refused, oversized frames refused | the real UAC consent dialog is never shown in a test |
+| `process.start_elevated` | (override) | see group row | ElevatedIpcTests.cs | the host-to-helper transport used to launch an elevated process | no process is actually launched elevated in a test |
+| `system.env_set_machine` | (override) | see group row | ElevatedIpcTests.cs | the host-to-helper transport used for a machine-wide environment change | no machine environment variable is actually changed in a test |
 
 ## What this means
 

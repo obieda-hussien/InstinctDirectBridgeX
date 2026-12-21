@@ -1,0 +1,90 @@
+{
+  "_comment": "Which engine module backs each tool group, and which test file covers that module. This is a map, not evidence: the states in docs/TOOL_MATRIX.md still come from test results. Written by hand from the source tree; regenerate with scripts/generate_matrix.py.",
+  "groups": {
+    "bridge": {
+      "tools": "src/Bridge.Mcp/Tools/BridgeTools.cs",
+      "engine": "Bridge.Core: Data/BridgeDatabase, Security/DeviceIdentity, Configuration/BridgeOptions",
+      "tests": ["SmokeTests.cs", "AuthorizationTests.cs"],
+      "covers": "schema migrations apply cleanly and are idempotent, device identity is stable across calls, config defaults point at loopback and https, and every catalog tool is authorizable under each profile",
+      "limits": "does not exercise the HTTP surface of these tools; that is the live MCP run's job"
+    },
+    "system": {
+      "tools": "src/Bridge.Mcp/Tools/SystemTools.cs",
+      "engine": "Bridge.Engines/SystemEngine.cs",
+      "tests": [],
+      "covers": "nothing at module level",
+      "limits": "the engine has no unit test; the tools are registered and authorizable, nothing more"
+    },
+    "process": {
+      "tools": "src/Bridge.Mcp/Tools/ProcessTools.cs",
+      "engine": "Bridge.Engines/ProcessEngine.cs",
+      "tests": [],
+      "covers": "nothing at module level",
+      "limits": "no unit test; process handling is only exercised by the live run where it is called"
+    },
+    "shell": {
+      "tools": "src/Bridge.Mcp/Tools/ShellTools.cs",
+      "engine": "Bridge.Engines/ShellEngine.cs",
+      "tests": [],
+      "covers": "nothing at module level",
+      "limits": "no unit test; the live run calls shell.run but not every argument shape"
+    },
+    "filesystem": {
+      "tools": "src/Bridge.Mcp/Tools/FileSystemTools.cs",
+      "engine": "Bridge.Engines/FileSystemEngine.cs",
+      "tests": [],
+      "covers": "nothing at module level",
+      "limits": "no unit test; path containment and traversal rules are only covered where the live run happens to touch them"
+    },
+    "network": {
+      "tools": "src/Bridge.Mcp/Tools/NetworkTools.cs",
+      "engine": "Bridge.Engines/NetworkEngine.cs",
+      "tests": ["NetworkClassifierTests.cs"],
+      "covers": "the NAT/CGNAT/double-NAT/layered-NAT classifier rules and private-range boundaries",
+      "limits": "the live probes (gateway, public IP, UPnP, firewall) are not unit tested; the classifier test feeds it fixed inputs"
+    },
+    "desktop": {
+      "tools": "src/Bridge.Mcp/Tools/DesktopTools.cs",
+      "engine": "src/Bridge.Desktop/DesktopEngine.cs, SessionMonitor.cs, NativeMethods.cs",
+      "tests": ["KeyChordTests.cs", "SessionPolicyTests.cs"],
+      "covers": "key-chord parsing for send_keys, and the session gate (session 0, service host, locked, disconnected, no logged-on user, different session)",
+      "limits": "no window, mouse, keyboard, clipboard, screenshot or UIA interaction is tested anywhere; this needs an interactive Windows session"
+    },
+    "applications": {
+      "tools": "src/Bridge.Mcp/Tools/ApplicationTools.cs",
+      "engine": "src/Bridge.Desktop/ApplicationsEngine.cs",
+      "tests": [],
+      "covers": "nothing at module level",
+      "limits": "start-menu and installed-app enumeration is untested; it reads the real shell folders on Windows"
+    },
+    "tasks": {
+      "tools": "src/Bridge.Mcp/Tools/TaskTools.cs",
+      "engine": "Bridge.Core task runtime: TaskStore, TaskRunner, batch executor",
+      "tests": ["TaskRuntimeTests.cs"],
+      "covers": "tasks are persisted before they run, idempotency keys, exclusive leases, checkpoint before a mutating side effect, disconnect leaves a mutating task Unknown and cancels a read-only one, recovery on restart, batch parent/child and stop-at-first-failure, unknown task ids",
+      "limits": "covers the runtime, not each tool a task can call"
+    }
+  },
+  "overrides": {
+    "desktop.send_keys": {
+      "tests": ["KeyChordTests.cs"],
+      "covers": "the chord parser that turns a chord string into virtual-key events",
+      "limits": "the events are never sent to a real window"
+    },
+    "shell.run_elevated": {
+      "tests": ["ElevatedIpcTests.cs"],
+      "covers": "the authenticated ACL-restricted pipe between the host and the UAC helper: HMAC handshake, wrong secret refused, oversized frames refused",
+      "limits": "the real UAC consent dialog is never shown in a test"
+    },
+    "process.start_elevated": {
+      "tests": ["ElevatedIpcTests.cs"],
+      "covers": "the host-to-helper transport used to launch an elevated process",
+      "limits": "no process is actually launched elevated in a test"
+    },
+    "system.env_set_machine": {
+      "tests": ["ElevatedIpcTests.cs"],
+      "covers": "the host-to-helper transport used for a machine-wide environment change",
+      "limits": "no machine environment variable is actually changed in a test"
+    }
+  }
+}
