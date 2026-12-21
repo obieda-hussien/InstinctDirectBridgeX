@@ -210,11 +210,15 @@ public sealed class TunnelService : IAsyncDisposable
         try
         {
             // Certificate validation is not skipped anywhere in this product, including this probe.
-            // A TLS failure still means something is serving that hostname, so it counts as "still up";
-            // only a DNS or connection failure counts as gone.
+            // "Still up" means the bridge itself answered: a 2xx /health carrying the bridge's own JSON.
+            // A dead quick tunnel does not stop resolving - Cloudflare's edge keeps the hostname and
+            // serves an error page (502/530) - so a non-2xx or a body that is not the bridge's health
+            // payload means nothing is reachable through that address any more.
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
             using var response = await client.GetAsync(url + "/health", ct);
-            return true;
+            if (!response.IsSuccessStatusCode) return false;
+            var body = await response.Content.ReadAsStringAsync(ct);
+            return body.Contains("\"status\":\"ok\"", StringComparison.Ordinal);
         }
         catch (HttpRequestException error) when (error.InnerException is System.Security.Authentication.AuthenticationException)
         {

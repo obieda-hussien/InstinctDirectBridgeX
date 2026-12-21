@@ -57,8 +57,12 @@ jobs:
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: unit tests
+        # TunnelKillSwitchTests spawns a POSIX stand-in for the tunnel client, so it runs in the linux
+        # job. The Windows half of that lifetime - the kill-on-close job object - is covered for real by
+        # the `tunnel` job below, which starts cloudflared and closes it again.
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
+          --filter "FullyQualifiedName!~TunnelKillSwitchTests"
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
       - name: live smoke against a real bridge host
         shell: pwsh
