@@ -80,6 +80,9 @@ def main():
         first = json.loads(body)
     except Exception:  # noqa: BLE001
         pass
+    if status == 429:
+        print("the pairing limit is already tripped for this source: run this script before "
+              "rate_limit_e2e.py, which deliberately trips the pairing lockout")
     record("pairing works on the tunnel origin", status == 200 and "access_token" in first, str(status) + " " + body[:160])
     record("the pair response names the client it issued the token to",
            bool(first.get("client_id")), str(first.get("client_id")))
