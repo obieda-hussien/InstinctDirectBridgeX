@@ -120,19 +120,15 @@ jobs:
           # every host, which absolute paths passed through /D do not. So stage the binaries next to
           # the script and let it find them there.
           $pub = Join-Path $env:RUNNER_TEMP "pub"
-          $stage = "installer/dist"
-          foreach ($part in @("server", "dashboard", "elevated")) {
-            New-Item -ItemType Directory -Force -Path (Join-Path $stage $part) | Out-Null
+          $server = Join-Path $pub "server\InstinctBridgeX.exe"
+          $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
+          $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
+          foreach ($path in @($server, $dashboard, $elevated)) {
+            if (-not (Test-Path $path)) { throw "missing published binary: $path" }
+            Write-Host ("using: " + $path + " " + (Get-Item $path).Length)
           }
-          Copy-Item (Join-Path $pub "server/InstinctBridgeX.exe") (Join-Path $stage "server") -Force
-          Copy-Item (Join-Path $pub "dashboard/InstinctBridgeXDashboard.exe") (Join-Path $stage "dashboard") -Force
-          Copy-Item (Join-Path $pub "elevated/Bridge.Elevated.exe") (Join-Path $stage "elevated") -Force
-          Get-ChildItem $stage -Recurse -Filter *.exe | Format-Table FullName, Length | Out-String | Write-Host
-          Push-Location installer
-          try {
-            & "C:\Program Files (x86)\NSIS\makensis.exe" /DPUBDIR=dist InstinctDirectBridgeX.nsi
-            if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
-          } finally { Pop-Location }
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=0.2.0-pre" installer/InstinctDirectBridgeX.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: install, verify, start, uninstall, verify, reinstall
         shell: pwsh

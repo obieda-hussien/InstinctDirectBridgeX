@@ -39,9 +39,9 @@ SetCompressor /SOLID zlib
 Section "Bridge" SecBridge
   SetOutPath "$INSTDIR"
 
-  File "${PUBDIR}/server/InstinctBridgeX.exe"
-  File "${PUBDIR}/dashboard/InstinctBridgeXDashboard.exe"
-  File "${PUBDIR}/elevated/Bridge.Elevated.exe"
+  File "${SERVER_EXE}"
+  File "${DASHBOARD_EXE}"
+  File "${ELEVATED_EXE}"
   File "../docs/INSTALL.md"
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
