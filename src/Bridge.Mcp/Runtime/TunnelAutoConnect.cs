@@ -13,6 +13,10 @@ namespace Bridge.Mcp.Runtime;
 ///
 /// It is false until the owner has connected the tunnel by hand at least once. That is the property
 /// worth keeping: a bridge that has never been exposed cannot start exposing itself after a reboot.
+///
+/// Do not "tidy" this into the settings table. The rule it encodes is that a switch deciding whether a
+/// machine goes on the internet must not depend on a database migration having run, and it has to be
+/// readable - and removable - on a machine whose window will not open.
 /// </summary>
 public static class TunnelAutoConnect
 {

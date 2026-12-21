@@ -1,3 +1,57 @@
+# Release notes - v0.4.0-pre
+
+Pre-release. Three things in one install: one-prompt setup for any MCP client, a button that copies
+that prompt for you, and a tunnel that comes back by itself after a restart.
+
+## The tunnel now reconnects by itself - and it starts OFF
+
+**It is off until someone presses Connect once.** That first press is you saying this machine may be
+reachable from the internet. From then on the bridge brings the tunnel back by itself whenever it
+starts, including after an upgrade, with nobody at the keyboard. To stop that, untick the box next to
+Connect; the machine then stays local after a restart until Connect is pressed again.
+
+It reconnects **only if the ngrok agent is on the machine**. If the agent is missing, the reconnect
+fails, the window says so, and the journal records the attempt - it does not sit in a retry loop.
+The red reachability banner is unchanged: an automatic tunnel is exactly as loud as a manual one.
+Every reconnect is journalled as `auto-start` (actor `host`), separate from a manual connect
+(actor `dashboard`), so the journal can always answer "who opened this machine".
+
+The setting lives in `<data>/tunnel/auto-connect` rather than in the database, because it is read
+while the host is starting, before anything opens the database - and because deleting that file is
+the fix on a machine whose window cannot be opened.
+
+## One prompt, any MCP client
+
+`GET /install.md` on the bridge's own public origin: a plain markdown document that states the origin,
+how to pair, the configuration for the client being used, and a failure table with the real error
+strings this bridge returns. It carries no dashboard token, no bearer value, no machine identity and
+no tool count - it tells a stranger how to ask for a pairing code, not how to get one.
+
+The dashboard's Pairing & Access tab now has **Copy agent prompt** next to Create pairing code. It
+mints a fresh code at click time (a code from an earlier visit is spent or expired) and puts the whole
+paste-ready prompt on the clipboard. Before this the user assembled that prompt by hand from the
+document, which was the friction the feature exists to remove.
+
+## Verified
+
+- 149 unit tests, including the prompt text, the UTF-8 shell contract and the probe classifier.
+- `tests/tunnel_restart_e2e.py` 25 checks: the flag starts off; switching it on makes the host try by
+  itself; a failed reconnect is journalled, leaves the tunnel off and leaves no process; switching it
+  off stops the attempt entirely.
+- `tests/install_md_e2e.py` 14 checks against a running host: the document served on the tunnel origin
+  and on loopback, no token in it, the admin API still 404 there, then the document's own flow -
+  mint a code, pair on the origin, `initialize`, `tools/list`, and a 401 without a token.
+- The Windows dashboard probe and the installer job run on this commit; their artifacts are the
+  evidence, and the probe photographs the new checkbox and the new button.
+
+## Still not proven
+
+- The reconnect with a real ngrok agent and a real token: the CI runner has neither, so what is proven
+  is the decision path and the failure path. His machine is the first real reconnect.
+- Anything in this release on Windows beyond the dashboard probe and the installer: the document
+  endpoint and the reconnect were exercised on Linux against `Bridge.TestHost`.
+- The kill switch against a real public address, and the free plan's ceiling with real traffic.
+
 # Release notes - v0.3.1-pre
 
 Pre-release. This one is stability and honest instrumentation: what happens on a restart, what the
