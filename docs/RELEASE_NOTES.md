@@ -6,14 +6,20 @@ Windows, and what has never run at all.
 This build adds two things he asked for: the installer now upgrades an existing install in place,
 and the dashboard waits for the bridge host before it asks it anything.
 
-The previous build fixed the defect that made v0.2.0-pre and v0.2.1-pre unusable on a real machine: if the
+It also fixes the second half of that defect: the call that issues a pairing code is a POST, and the
+previous build's per-request token was only attached to GETs, so pairing returned 401 on a machine
+where everything else looked healthy. Every admin call now goes through one path that attaches the
+token, and two tests cover it: one asserts the route answers with a code and refuses without the
+token, the other drives the Pairing & Access tab in the real window and fails if it reports an error.
+
+The build before that fixed the defect that made v0.2.0-pre and v0.2.1-pre unusable on a real machine: if the
 dashboard was opened before the bridge host had ever run, it never picked up the admin token, so every
 request came back 401 and the window sat at BRIDGE OFFLINE with empty lists. The dashboard now reads
 the token on every request and retries once on a 401, and there is a CI test that opens the dashboard
 first and starts the host afterwards to prove it recovers on its own.
 
-Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,772,207 bytes, SHA-256
-`a8cde784ad59b530ec803f5f540c013316491217cf7049ecbfb9dcfe9cd093b9`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.3-pre-setup.exe`, 191,771,370 bytes, SHA-256
+`cce94b3066d490319ffbcfdd35c9958c7451935c5fac76be532542358c90d362`. Unsigned.
 
 ## Implemented
 
