@@ -143,16 +143,27 @@ def main():
     # Pairing: the call that issues a code is a POST, and it is the one that broke on his machine.
     # Walk to the last tab, press its button, and read the result out of the window.
     pairing = {"attempted": False, "ok": False, "texts": []}
-    for _ in range(6):
+    def pairing_button():
+        ok_find, found_now = call(token, "desktop.uia_find", {"window_handle": handle, "max": 300})
+        if not ok_find:
+            return None, []
+        elements = (found_now.get("data") or {}).get("elements", [])
+        found_buttons = [e for e in elements if str(e.get("controlType")) == "Button"]
+        for position_now, button_now in enumerate(found_buttons):
+            label_now = str(button_now.get("name", "")).lower()
+            if "pair" in label_now or "code" in label_now:
+                return position_now, found_buttons
+        return None, found_buttons
+
+    # Cycle forward through every tab until the button that issues a pairing code is on screen.
+    position, buttons = pairing_button()
+    for _ in range(8):
+        if position is not None:
+            break
         call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
-        time.sleep(0.8)
-    for _ in range(3):
-        call(token, "desktop.send_keys", {"chord": "ctrl+shift+tab"})
-        time.sleep(0.8)
-    ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "max": 200})
-    if ok:
-        elements = (found.get("data") or {}).get("elements", [])
-        buttons = [element for element in elements if str(element.get("controlType")) == "Button"]
+        time.sleep(1.2)
+        position, buttons = pairing_button()
+    if True:
         for position, button in enumerate(buttons):
             label = str(button.get("name", ""))
             if "pair" in label.lower() or "code" in label.lower():
