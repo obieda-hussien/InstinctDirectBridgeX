@@ -150,7 +150,9 @@ public sealed class NetworkEngine : INetworkEngine
         var payload = Encoding.ASCII.GetBytes(request);
         await udp.SendAsync(payload, new IPEndPoint(SsdpMulticast, SsdpPort), ct).ConfigureAwait(false);
 
-        var deadline = DateTime.UtcNow.AddSeconds(Math.Clamp(_options.DiagnosticsTimeoutSeconds, 2, 15));
+        // SSDP answers arrive in milliseconds; waiting the full HTTP timeout here would make every
+        // diagnosis feel slow, so the discovery window is capped separately.
+        var deadline = DateTime.UtcNow.AddSeconds(Math.Clamp(Math.Min(_options.DiagnosticsTimeoutSeconds, 3), 1, 3));
         var locations = new List<string>();
 
         while (DateTime.UtcNow < deadline && locations.Count < 4)

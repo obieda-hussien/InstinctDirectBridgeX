@@ -13,6 +13,33 @@ from mcp.client.streamable_http import streamable_http_client
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8799/mcp"
 WORKDIR = sys.argv[2] if len(sys.argv) > 2 else "/tmp/bridge-mcp-work"
+DATA_DIR = sys.argv[3] if len(sys.argv) > 3 else None
+
+import urllib.request
+import httpx2
+
+
+def pair_with_bridge():
+    """Pair the way a real client would: read the dashboard token, mint a pairing code, redeem it."""
+    if not DATA_DIR:
+        return None
+    try:
+        with open(DATA_DIR + "/dashboard.token") as handle:
+            admin_token = handle.read().strip()
+        base = URL.rsplit("/mcp", 1)[0]
+        request = urllib.request.Request(base + "/admin/pairing", method="POST",
+                                        headers={"X-Bridge-Admin-Token": admin_token})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            code = json.loads(response.read().decode())["code"]
+        body = json.dumps({"code": code, "client_name": "python integration test"}).encode()
+        request = urllib.request.Request(base + "/pair", data=body, method="POST",
+                                        headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            tokens = json.loads(response.read().decode())
+        return tokens.get("access_token")
+    except Exception as error:
+        print("pairing failed: " + str(error))
+        return None
 
 results = []
 
@@ -40,9 +67,13 @@ async def call(session, tool, args=None):
 
 
 async def main():
-    async with streamable_http_client(URL) as streams:
+    access_token = pair_with_bridge()
+    record("pairing issues a bearer token", bool(access_token), "token acquired" if access_token else "no token")
+    headers = {"Authorization": "Bearer " + access_token} if access_token else {}
+    http_client = httpx2.AsyncClient(headers=headers)
+    async with streamable_http_client(URL, http_client=http_client) as streams:
         read, write = streams[0], streams[1]
-        async with ClientSession(read, write) as session:
+        async with ClientSession(read, write, read_timeout_seconds=120) as session:
             init = await session.initialize()
             print("protocol:", init.protocol_version, "server:", init.server_info.name, init.server_info.version)
 
