@@ -39,6 +39,19 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: OAuth consent and token flow (linux)
+        # The HTTP-level test the consent fix needs: a forged approval, an invented consent token, a
+        # replayed one and the real page-then-approve flow, against a started host rather than a unit
+        # test that calls the service directly.
+        run: |
+          DATA="$(mktemp -d /tmp/bridge-oauth-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8852 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8852/health > /dev/null && break; done
+          python3 tests/oauth_e2e.py http://127.0.0.1:8852
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:
