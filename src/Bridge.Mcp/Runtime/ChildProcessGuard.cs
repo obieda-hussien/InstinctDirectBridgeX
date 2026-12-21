@@ -70,14 +70,14 @@ public sealed class ChildProcessGuard : IDisposable
     /// <summary>Puts a started process inside the guard. Returns false when the assignment failed.</summary>
     public bool Attach(Process process)
     {
-        if (!_active) return false;
+        if (!_active || !OperatingSystem.IsWindows()) return false;
         try { return NativeMethods.AssignProcessToJobObject(_job, process.Handle); }
         catch { return false; }
     }
 
     public void Dispose()
     {
-        if (_job == IntPtr.Zero) return;
+        if (_job == IntPtr.Zero || !OperatingSystem.IsWindows()) return;
         // Closing the handle is the kill: every process still in the job is terminated.
         NativeMethods.CloseHandle(_job);
         _job = IntPtr.Zero;
