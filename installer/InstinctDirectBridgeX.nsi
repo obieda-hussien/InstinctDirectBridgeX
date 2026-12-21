@@ -42,7 +42,7 @@ Section "Bridge" SecBridge
   File "${SERVER_EXE}"
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
-  File "../docs/INSTALL.md"
+  File "${INSTALL_MD}"
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.
