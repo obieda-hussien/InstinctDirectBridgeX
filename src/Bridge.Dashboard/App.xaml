@@ -106,6 +106,9 @@
             <Setter Property="BorderThickness" Value="0" />
         </Style>
 
+        <!-- The stock WPF button template paints a disabled button in the system's light chrome and
+             greys its text, which on this dark window came out as a white box with invisible writing.
+             The template is spelled out here so the disabled state stays readable: dimmed, not blank. -->
         <Style TargetType="Button">
             <Setter Property="Background" Value="#16233A" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
@@ -115,6 +118,35 @@
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#1D2E4C" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#0C1524" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Background" Value="#101A29" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#1B2739" />
+                                <Setter Property="Foreground" Value="#5C6C84" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>
