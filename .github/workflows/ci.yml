@@ -53,29 +53,18 @@ jobs:
       - name: live smoke against a real bridge host
         shell: pwsh
         # One step on purpose: the runner kills a step's child processes when the step ends,
-        # so the host has to start and be exercised inside the same step.
+        # so the host has to start and be exercised inside the same step. The host is the
+        # shipping binary with its default configuration: TLS on 127.0.0.1:8787, data under
+        # %LOCALAPPDATA%\InstinctBridgeX. tests/windows_smoke.py waits for it to be ready.
         run: |
-          $data = Join-Path $env:RUNNER_TEMP "bridge-data"
-          New-Item -ItemType Directory -Force -Path $data | Out-Null
           $out = Join-Path $env:RUNNER_TEMP "host.out.log"
           $err = Join-Path $env:RUNNER_TEMP "host.err.log"
-          # The shipping host, not the Linux-friendly test host: this is the process the
-          # installer puts on the machine, and the only one with the desktop engine registered.
-          $arguments = @("src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll", "--data=$data", "--port=8849")
-          $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          $ready = $false
-          for ($i = 0; $i -lt 60; $i++) {
-            Start-Sleep -Milliseconds 500
-            try { Invoke-WebRequest -Uri "http://127.0.0.1:8849/health" -TimeoutSec 2 -UseBasicParsing | Out-Null; $ready = $true; break } catch {}
-          }
-          if (-not $ready) {
-            Get-Content $out, $err -ErrorAction SilentlyContinue
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw "the bridge host did not become ready"
-          }
+          $dll = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll"
+          $process = Start-Process -FilePath "dotnet" -ArgumentList @($dll) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           $code = 0
           try {
-            python tests/windows_smoke.py http://127.0.0.1:8849/mcp $data (Join-Path $env:RUNNER_TEMP "windows-evidence.json")
+            $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
+            python tests/windows_smoke.py https://127.0.0.1:8787/mcp $data (Join-Path $env:RUNNER_TEMP "windows-evidence.json")
             if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 40

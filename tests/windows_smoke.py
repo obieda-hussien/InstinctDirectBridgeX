@@ -12,6 +12,7 @@ Usage: python windows_smoke.py <mcp-url> <data-dir> <output-json>
 """
 import json
 import os
+import ssl
 import sys
 import time
 import urllib.error
@@ -23,11 +24,36 @@ DATA_DIR = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.environ.get("RU
 OUT = sys.argv[3] if len(sys.argv) > 3 else "windows-evidence.json"
 BASE = URL.rsplit("/mcp", 1)[0]
 
+# The bridge serves TLS with a certificate it generates for itself, so a loopback client
+# cannot verify it. Anything that is not loopback keeps normal verification.
+LOOPBACK = any(host in URL for host in ("127.0.0.1", "localhost", "[::1]"))
+CONTEXT = ssl._create_unverified_context() if URL.startswith("https") and LOOPBACK else None
+
+
+def open_url(request, timeout):
+    if CONTEXT is not None:
+        return urllib.request.urlopen(request, timeout=timeout, context=CONTEXT)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def wait_until_ready(seconds=90):
+    """The host takes a few seconds to migrate, mint a certificate and start listening."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            with open_url(BASE + "/health", 5) as response:
+                if response.status < 500:
+                    return True
+        except Exception:
+            pass
+        time.sleep(1)
+    return False
+
 
 def post(path, body, headers):
     request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with open_url(request, 30) as response:
         return json.loads(response.read().decode())
 
 
@@ -46,7 +72,7 @@ def call(token, tool, arguments):
                                      headers={"Content-Type": "application/json",
                                               "Accept": "application/json, text/event-stream",
                                               "Authorization": "Bearer " + token})
-    with urllib.request.urlopen(request, timeout=90) as response:
+    with open_url(request, 90) as response:
         raw = response.read().decode("utf-8", "replace")
     payload = None
     for line in raw.splitlines():
@@ -70,6 +96,9 @@ def call(token, tool, arguments):
 
 
 def main():
+    if not wait_until_ready():
+        print("the bridge host never answered at " + BASE + "/health")
+        sys.exit(2)
     work = os.path.join(DATA_DIR, "smoke")
     os.makedirs(work, exist_ok=True)
     text_file = os.path.join(work, "hello.txt")
