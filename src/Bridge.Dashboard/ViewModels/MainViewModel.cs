@@ -129,14 +129,35 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Raise(nameof(TunnelStateBrush));
             Raise(nameof(TunnelToggleText));
             Raise(nameof(TunnelBannerText));
+            Raise(nameof(CanToggleTunnel));
         }
     }
+
+    // The ngrok agent is not bundled with the installer, so on a fresh install this is false and the tab
+    // has to offer the download next to the connect button rather than only naming it further down.
+    private bool _tunnelClientFound = true;
+    public bool TunnelClientFound
+    {
+        get => _tunnelClientFound;
+        private set
+        {
+            if (!Set(ref _tunnelClientFound, value)) return;
+            Raise(nameof(TunnelAgentMissing));
+            Raise(nameof(CanToggleTunnel));
+        }
+    }
+
+    public bool TunnelAgentMissing => !TunnelClientFound;
+
+    /// <summary>Connecting cannot work without the agent, so the button is disabled rather than left to
+    /// fail on press. Disconnecting always stays available.</summary>
+    public bool CanToggleTunnel => TunnelRunning || TunnelClientFound;
 
     public string TunnelStateText => TunnelRunning ? "REACHABLE FROM THE INTERNET" : "LOCAL ONLY";
     public string TunnelStateBrush => TunnelRunning ? "#F87171" : "#34D399";
     public string TunnelToggleText => TunnelRunning ? "Disconnect from the internet" : "Connect to the internet";
     public string TunnelBannerText => TunnelRunning
-        ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press Disconnect to close it."
+        ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press \"Disconnect from the internet\" to close it."
         : "";
 
     private string _tunnelUrl = "-";
@@ -274,6 +295,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
         TunnelRunning = tunnel.Running;
+        TunnelClientFound = tunnel.ClientFound;
         TunnelTokenConfigured = tunnel.TokenConfigured;
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
         // PublicUrl only exists while the tunnel is up. When it is down the tab must still name the
@@ -294,7 +316,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + "."
             + (tunnel.CrashGuardActive ? "" : "  WARNING: the tunnel client could not be placed in a kill-on-close job, so a crash of the bridge would leave it running. Disconnect before closing the bridge by any other means.")
             + (tunnel.AddressAnswering ? "" : "  WARNING: the public address stopped answering; the tunnel may have dropped. Disconnect and connect again.");
-        else if (!tunnel.ClientFound) TunnelDetail = "The ngrok agent was not found. Press Get the ngrok agent, or install it from ngrok.com/download.";
+        else if (!tunnel.ClientFound) TunnelDetail = "The ngrok agent was not found. Press \"Get the ngrok agent\", or install it from ngrok.com/download.";
         else TunnelDetail = "Off. The bridge answers on this machine only.";
     }
 

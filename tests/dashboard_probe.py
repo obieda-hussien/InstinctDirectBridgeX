@@ -11,6 +11,7 @@ Usage: python dashboard_probe.py <mcp-url> <output-dir>
 """
 import json
 import os
+import re
 import ssl
 import sys
 import time
@@ -306,6 +307,30 @@ def main():
         internet["provider"] = "ngrok" in joined.lower()
         internet["address"] = "ngrok-free.dev" in joined.lower()
         internet["texts"] = texts_on[:80]
+
+        # The tab must not tell the user to press something that is not there. Any button named in
+        # quotes after "Press" in the tab's own text has to exist as a button in the automation tree
+        # of the tab that is on screen right now.
+        def buttons_now():
+            ok_buttons, found_buttons = call(token, "desktop.uia_find",
+                                             {"window_handle": handle, "control_type": "Button", "max": 200})
+            if not ok_buttons:
+                return []
+            return [str(e.get("name", "")).strip()
+                    for e in (found_buttons.get("data") or {}).get("elements", []) if str(e.get("name", "")).strip()]
+
+        mentioned = []
+        for text in texts_off + texts_on:
+            mentioned.extend(match.group(1).strip() for match in re.finditer(r'[Pp]ress\s+"([^"]{2,60})"', text))
+        available = buttons_now()
+        internet["mentioned_buttons"] = sorted(set(mentioned))
+        internet["buttons_on_tab"] = available
+        internet["instructions_actionable"] = all(
+            any(name.lower() == button.lower() for button in available) for name in mentioned)
+        print(("PASS " if internet["instructions_actionable"] else "FAIL ")
+              + "every button the tab tells the user to press exists :: mentioned=%s buttons=%s"
+              % (internet["mentioned_buttons"], available[:12]))
+
         admin_post("/admin/tunnel/token/clear", {})
         print(("PASS " if internet["provider"] and internet["address"] and internet["token_state"] else "FAIL ")
               + "Internet Access tab shows the provider and the fixed address :: " + joined[:600])
@@ -319,7 +344,7 @@ def main():
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)
     if not (internet["reached"] and internet["provider"] and internet["address"]
-            and internet["no_token_state"] and internet["token_state"]):
+            and internet["no_token_state"] and internet["token_state"] and internet["instructions_actionable"]):
         print("the Internet Access tab did not show what it must")
         sys.exit(5)
 
