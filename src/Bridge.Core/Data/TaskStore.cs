@@ -153,16 +153,21 @@ public sealed class TaskStore
     /// started side-effecting work is moved to Unknown (its effect may or may not have happened);
     /// one that never started is safe to mark RecoveryRequired and run again.
     /// </summary>
-    public IReadOnlyList<TaskRecord> RecoverOrphans()
+    /// <summary>
+    /// Reconciles tasks left behind by a previous process. A fresh host owns no leases, so on a
+    /// single-host deployment (the shipping model) every Running task is an orphan regardless of
+    /// whether its old lease has expired yet.
+    /// </summary>
+    public IReadOnlyList<TaskRecord> RecoverOrphans(bool assumeSingleRunner = true)
     {
         var now = DateTimeOffset.UtcNow;
         var recovered = new List<TaskRecord>();
         using var conn = _db.Open();
 
-        var orphans = Sql.Query(conn, """
-            SELECT * FROM task
-            WHERE state IN ('Running','Pending') AND (lease_expires_at IS NULL OR lease_expires_at < $now)
-            """, Map, ("$now", now.ToString("O")));
+        var orphans = assumeSingleRunner
+            ? Sql.Query(conn, "SELECT * FROM task WHERE state IN ('Running','Pending')", Map)
+            : Sql.Query(conn, "SELECT * FROM task WHERE state IN ('Running','Pending') AND (lease_expires_at IS NULL OR lease_expires_at < $now)",
+                Map, ("$now", now.ToString("O")));
 
         foreach (var orphan in orphans)
         {
