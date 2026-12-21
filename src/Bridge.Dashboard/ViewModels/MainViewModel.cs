@@ -27,6 +27,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public RelayCommand RefreshCommand { get; }
     public RelayCommand ToggleTunnelCommand { get; }
+    public RelayCommand SaveTunnelTokenCommand { get; }
+    public RelayCommand ClearTunnelTokenCommand { get; }
+    public RelayCommand DownloadTunnelAgentCommand { get; }
     public RelayCommand CreatePairingCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
@@ -36,6 +39,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
+        SaveTunnelTokenCommand = new RelayCommand(() => _ = SaveTunnelTokenAsync());
+        ClearTunnelTokenCommand = new RelayCommand(() => _ = ClearTunnelTokenAsync());
+        DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
@@ -139,6 +145,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         private set { if (Set(ref _tunnelUrl, value)) Raise(nameof(TunnelBannerText)); }
     }
 
+    /// <summary>The paste field. The value is handed to the bridge and cleared from the box; it is
+    /// never read back, so there is nothing to display afterwards.</summary>
+    private string _tunnelTokenInput = "";
+    public string TunnelTokenInput { get => _tunnelTokenInput; set => Set(ref _tunnelTokenInput, value); }
+
+    private bool _tunnelTokenConfigured;
+    public bool TunnelTokenConfigured
+    {
+        get => _tunnelTokenConfigured;
+        private set
+        {
+            if (!Set(ref _tunnelTokenConfigured, value)) return;
+            Raise(nameof(TunnelTokenStatus));
+        }
+    }
+
+    public string TunnelTokenStatus => TunnelTokenConfigured
+        ? "A token is configured and stored encrypted. The value is never shown again."
+        : "No token configured. Paste your ngrok authtoken below once.";
+
+    private string _tunnelProvider = "-";
+    public string TunnelProvider { get => _tunnelProvider; private set => Set(ref _tunnelProvider, value); }
+
+    private string _tunnelAgentStatus = "";
+    public string TunnelAgentStatus { get => _tunnelAgentStatus; private set => Set(ref _tunnelAgentStatus, value); }
+
     private string _tunnelThumbprint = "-";
     public string TunnelThumbprint { get => _tunnelThumbprint; private set => Set(ref _tunnelThumbprint, value); }
 
@@ -163,9 +195,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 }
                 else if (!stopped.Ok)
                 {
-                    // Never dress a failed kill switch as success.
-                    TunnelDetail = "STOP NOT CONFIRMED: " + (stopped.Error ?? "the address may still answer") +
-                                   ". Treat this machine as exposed and close the bridge from the tray or Task Manager.";
+                    // Never dress a failed kill switch as success. With a reserved domain the hostname
+                    // does not disappear, so an answer usually means another session holds it.
+                    TunnelDetail = "STOP NOT CONFIRMED: the address still answers. Check for another ngrok session " +
+                                   "on this account, and treat this machine as exposed until it stops answering. " +
+                                   "(" + (stopped.Error ?? "no detail") + ")";
                 }
                 else
                 {
@@ -187,6 +221,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task SaveTunnelTokenAsync()
+    {
+        var token = (TunnelTokenInput ?? "").Trim();
+        if (token.Length == 0)
+        {
+            TunnelAgentStatus = "Paste the authtoken first.";
+            return;
+        }
+
+        var result = await _api.SetTunnelTokenAsync(token);
+        // Clear the box either way: the value lives in the bridge now, not in this window.
+        TunnelTokenInput = "";
+        if (result is null || !result.Configured)
+        {
+            TunnelAgentStatus = "The token was not stored: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        TunnelTokenConfigured = true;
+        TunnelAgentStatus = "Token stored. Press Connect to the internet when you are ready.";
+    }
+
+    private async Task ClearTunnelTokenAsync()
+    {
+        var result = await _api.ClearTunnelTokenAsync();
+        if (result is null)
+        {
+            TunnelAgentStatus = "Could not clear the token: " + (_api.LastError ?? "no answer from the bridge");
+            return;
+        }
+        TunnelTokenConfigured = result.Configured;
+        TunnelAgentStatus = "Token cleared. Nothing on this machine can start the tunnel until a new one is pasted.";
+    }
+
+    private async Task DownloadTunnelAgentAsync()
+    {
+        TunnelAgentStatus = "Downloading the ngrok agent and checking its SHA-256...";
+        var result = await _api.DownloadTunnelAgentAsync();
+        TunnelAgentStatus = result is { Ok: true }
+            ? "The ngrok agent was downloaded, verified against ngrok's published hash, and installed."
+            : "The agent was not installed: " + (result?.Error ?? _api.LastError ?? "no answer from the bridge");
+        await RefreshTunnelAsync();
+    }
+
     private async Task RefreshTunnelAsync()
     {
         var tunnel = await _api.GetTunnelAsync();
@@ -196,6 +273,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
         TunnelRunning = tunnel.Running;
+        TunnelTokenConfigured = tunnel.TokenConfigured;
+        TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
+        if (!tunnel.Running && !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress))
+            TunnelUrl = tunnel.LastKnownAddress! + "  (last known - press Connect to publish it again)";
         TunnelUrl = string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? "-" : tunnel.PublicUrl!;
         TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
             ? "not available (HTTPS is off)"

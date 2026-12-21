@@ -170,6 +170,9 @@ public static class AdminEndpoints
                 OriginPort = options.Tunnel.OriginPort,
                 ClientFound = tunnel.ClientAvailable,
                 Provider = tunnel.ProviderName,
+                ConfiguredHostname = string.IsNullOrWhiteSpace(options.Tunnel.PublicHostname) ? null : options.Tunnel.PublicHostname,
+                LastKnownAddress = tunnel.LastKnownAddress,
+                AgentVersion = Bridge.Mcp.Runtime.Tunnels.NgrokAgentInstaller.PinnedVersion,
                 TokenConfigured = tunnel.IsConfigured,
                 ConfigurationHint = tunnel.IsConfigured ? null : tunnel.ConfigurationHint,
                 CertificateThumbprint = thumbprint,
@@ -198,6 +201,19 @@ public static class AdminEndpoints
             Bridge.Core.Security.SecretStore.Delete(path);
             audit.Record("dashboard", "tunnel_token", "cleared", detail: "the stored authtoken was removed");
             return Results.Json(new { configured = false });
+        });
+
+        // Fetches the ngrok agent once, on an explicit click, and refuses a file that does not match the
+        // hash ngrok publishes for that release. The agent is not bundled: see NgrokAgentInstaller.
+        group.MapPost("/tunnel/agent/download", async () =>
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            var result = await Bridge.Mcp.Runtime.Tunnels.NgrokAgentInstaller.InstallAsync(
+                options.DataDirectory, http, CancellationToken.None);
+            audit.Record("dashboard", "tunnel_agent", result.Ok ? "installed" : "refused",
+                detail: result.Ok ? "ngrok agent " + Bridge.Mcp.Runtime.Tunnels.NgrokAgentInstaller.PinnedVersion + " verified and installed" : result.Error);
+            return Results.Json(new { ok = result.Ok, path = result.Path, error = result.Error },
+                statusCode: result.Ok ? 200 : 502);
         });
 
         group.MapPost("/tunnel/start", async () =>

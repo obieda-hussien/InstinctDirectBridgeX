@@ -75,6 +75,9 @@ public sealed class NgrokProvider : ITunnelProvider
             if (inPath is not null) return inPath;
         }
 
+        var managed = NgrokAgentInstaller.TargetPath(_options.DataDirectory);
+        if (File.Exists(managed)) return managed;
+
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (!string.IsNullOrEmpty(localAppData))
         {
@@ -132,6 +135,12 @@ public sealed class NgrokProvider : ITunnelProvider
             " --upstream-tls-verify --upstream-tls-verify-cas \"" +
             CertificateStore.EnsurePem(BridgePaths.CertificateDirectory(_options.DataDirectory),
                 CertificateStore.Ensure(BridgePaths.CertificateDirectory(_options.DataDirectory))) + "\"";
+
+        // A reserved dev domain is fixed for the account, so the address can be pinned instead of
+        // discovered. Passing it explicitly also means a second session on the same account cannot
+        // quietly take the name.
+        if (!string.IsNullOrWhiteSpace(_options.Tunnel.PublicHostname))
+            arguments += " --url https://" + _options.Tunnel.PublicHostname.Trim().TrimEnd('/');
 
         if (!string.IsNullOrWhiteSpace(configPath)) arguments += " --config \"" + configPath + "\"";
         if (!string.IsNullOrWhiteSpace(_options.Tunnel.ExtraArguments)) arguments += " " + _options.Tunnel.ExtraArguments;

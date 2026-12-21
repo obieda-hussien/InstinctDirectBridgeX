@@ -12,6 +12,7 @@ certificate is self-signed and the pinning that protects the dashboard lives in 
 public calls verify normally: that side is Cloudflare's certificate.
 """
 import json
+import os
 import ssl
 import sys
 import time
@@ -53,17 +54,31 @@ def main():
         record("admin token available", False, "no token file")
         return 1
 
+    # The agent is fetched through the bridge's own endpoint, which verifies the published SHA-256.
+    status, body = call("POST", BASE + "/admin/tunnel/agent/download", LOOPBACK, token)
+    record("the ngrok agent was downloaded and hash-checked", status == 200 and json.loads(body).get("ok") is True, body[:300])
+
+    authtoken = os.environ.get("NGROK_AUTHTOKEN", "").strip()
+    if authtoken:
+        status, body = call("POST", BASE + "/admin/tunnel/token", LOOPBACK, token, {"token": authtoken})
+        record("the authtoken was stored", status == 200 and json.loads(body).get("configured") is True, body[:200])
+
     status, body = call("GET", BASE + "/admin/tunnel", LOOPBACK, token)
     record("tunnel status is readable", status == 200, body[:200])
     if status != 200:
         return 1
-    record("tunnel starts off", json.loads(body).get("running") is False, body[:200])
-    record("the tunnel client was found next to the host", json.loads(body).get("clientFound") is True, body[:200])
+    state = json.loads(body)
+    record("tunnel starts off", state.get("running") is False, body[:200])
+    record("the tunnel client was found", state.get("clientFound") is True, body[:200])
+    record("a token is configured", state.get("tokenConfigured") is True, body[:200])
 
     status, body = call("POST", BASE + "/admin/tunnel/start", LOOPBACK, token)
     record("start returned 200", status == 200, body[:300])
     url = (json.loads(body).get("publicUrl") if status == 200 else None) or ""
     record("a public address was issued", url.startswith("https://"), url)
+    configured = json.loads(call("GET", BASE + "/admin/tunnel", LOOPBACK, token)[1]).get("configuredHostname")
+    if configured:
+        record("the address is the account's fixed domain", configured in url, url)
     if not url:
         return 1
 

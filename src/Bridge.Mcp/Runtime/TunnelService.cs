@@ -156,6 +156,7 @@ public sealed class TunnelService : IAsyncDisposable
             }
 
             _state.MarkStarted(publicUrl);
+            RememberAddress(publicUrl);
             _audit.Record("dashboard", "tunnel", "started", target: publicUrl,
                 detail: _provider.Name + ": the machine is reachable from the internet");
             return (true, publicUrl, null);
@@ -223,7 +224,12 @@ public sealed class TunnelService : IAsyncDisposable
             // serves an error page (502/530) - so a non-2xx or a body that is not the bridge's health
             // payload means nothing is reachable through that address any more.
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-            using var response = await client.GetAsync(url + "/health", ct);
+            // ngrok's free plan can inject a browser-warning interstitial on GETs that carry a browser
+            // user agent. This probe is not a browser, but it must never be able to read that page and
+            // call a healthy tunnel down, so it opts out explicitly.
+            using var request = new HttpRequestMessage(HttpMethod.Get, url + "/health");
+            request.Headers.TryAddWithoutValidation("ngrok-skip-browser-warning", "1");
+            using var response = await client.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode) return false;
             var body = await response.Content.ReadAsStringAsync(ct);
             return body.Contains("\"status\":\"ok\"", StringComparison.Ordinal);
@@ -241,6 +247,28 @@ public sealed class TunnelService : IAsyncDisposable
         _audit.Record("dashboard", "tunnel", "failed", detail: message);
         _logger.LogWarning("tunnel start failed: {Message}", message);
         return (false, null, message);
+    }
+
+    private string AddressFile => Path.Combine(_options.DataDirectory, "tunnel", "last-url.txt");
+
+    /// <summary>The address from the previous run, so the tab can show it before this one starts.</summary>
+    public string? LastKnownAddress
+    {
+        get
+        {
+            try { return File.Exists(AddressFile) ? File.ReadAllText(AddressFile).Trim() : null; }
+            catch { return null; }
+        }
+    }
+
+    private void RememberAddress(string url)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(AddressFile)!);
+            File.WriteAllText(AddressFile, url);
+        }
+        catch { /* a missing breadcrumb is not a reason to fail a start */ }
     }
 
     /// <summary>Whether a tunnel client binary was found where the host expects it.</summary>

@@ -98,18 +98,36 @@ bridge keeps listening on `127.0.0.1` and never opens an inbound port. While the
 strip sits across the top of every tab saying the machine is reachable from the internet, with the
 address that is reachable.
 
-`Disconnect` is a kill switch, not a status change: it kills the tunnel client's process tree, waits for
-the exit, and then requests the public address. If the address still answers, the window says the stop
-was not confirmed and tells you to treat the machine as exposed. The tunnel is also stopped on host
-shutdown, on a crash (the client runs in a Windows job object with `KILL_ON_JOB_CLOSE`, so the kernel
-kills it), and by the uninstaller.
+The tunnel client is ngrok. Its free plan gives the account one fixed dev domain
+(`<name>.ngrok-free.dev`) that does not change when the agent restarts, and its edge passes
+Server-Sent Events through, which the MCP transport needs. The agent is not bundled with the installer:
+the tab has a `Get the ngrok agent` button that downloads it once from ngrok's own release, checks it
+against the SHA-256 ngrok publishes for that version, and refuses anything that does not match. If the
+download cannot happen, install ngrok yourself from ngrok.com/download; the bridge finds it on the PATH
+or in `%LOCALAPPDATA%\ngrok`.
 
-The tunnel client is `cloudflared.exe`, shipped inside the installer. The tunnel points at a second
-loopback listener on port 8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and
-`/health`; `/admin/*` is not mounted there, so the dashboard API stays loopback-only. Every public
-endpoint is rate limited and the pairing and token routes lock a source out after repeated failures.
-`docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits, and the TLS
+The authtoken is pasted into the tab once. It is stored encrypted in the bridge data directory (DPAPI,
+bound to the Windows account), never shown again, never logged, never in the audit journal and never on
+a command line. `Clear token` removes it, and with no token the tunnel cannot start at all.
+
+`Disconnect` is a kill switch, not a status change: it kills the agent's process tree, waits for the
+exit, and then requests the public address. If the address still answers it says so and tells you to
+treat the machine as exposed, and to check for another ngrok session on the account - with a fixed
+domain the hostname never disappears, so an answer means something is still serving it. The tunnel is
+also stopped on host shutdown, on a crash (the agent runs in a Windows job object with
+`KILL_ON_JOB_CLOSE`, so the kernel kills it), and by the uninstaller.
+
+The tunnel points at a second loopback listener on port 8788 that serves only `/mcp`, `/oauth/*`,
+`/.well-known/*`, `/pair` and `/health`; `/admin/*` is not mounted there, so the dashboard API stays
+loopback-only. Every public endpoint is rate limited and the pairing and token routes lock a source out
+after repeated failures. The hop from the agent to the bridge is verified: the agent is given
+`--upstream-tls-verify` with the bridge certificate as its CA, so nothing is accepted blindly.
+`docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits and the TLS
 arrangement.
+
+The provider is one interface (`ITunnelProvider`) with ngrok as the default and Tailscale Funnel behind
+the same interface, selected by `Tunnel:Provider` in `bridge.config.json`. Nothing else in the product
+knows which client is running.
 
 ## Requirements and tests
 

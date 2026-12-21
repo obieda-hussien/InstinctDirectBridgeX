@@ -13,12 +13,6 @@ Unicode true
 
 ; Release version. Overridable so one script builds any pre-release:
 ;   makensis -DVERSION=0.2.0-pre installer/InstinctDirectBridgeX.nsi
-; The tunnel client the bridge starts when the user turns internet access on. Shipped, not downloaded
-; at run time, so the file that leaves this machine is the file that was hashed into the release.
-!ifndef CLOUDFLARED_EXE
-  !define CLOUDFLARED_EXE "/tmp/pub/cloudflared.exe"
-!endif
-
 !ifndef VERSION
   !define VERSION "0.1.0-pre"
 !endif
@@ -56,10 +50,10 @@ Section "Bridge" SecBridge
   ; tasks and logs stay exactly where they are.
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeXDashboard.exe'
-  ; The bridge kills its tunnel client when it exits. This is the second line of defence for an
-  ; upgrade over a build that was killed rather than closed, so no upgrade can leave a public
-  ; address alive while the binaries are swapped.
-  nsExec::ExecToLog 'taskkill /f /im cloudflared.exe'
+  ; The tunnel agent is not bundled (ngrok's terms require their written consent to redistribute it to
+  ; people who keep their own account; the dashboard downloads and hash-checks it instead). It dies with
+  ; the bridge through the Windows job object, so there is no blanket kill of ngrok.exe here: that would
+  ; also kill any ngrok session the user runs for something else.
   Sleep 1500
 
   SetOutPath "$INSTDIR"
@@ -68,7 +62,6 @@ Section "Bridge" SecBridge
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
-  File "${CLOUDFLARED_EXE}"
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.
@@ -91,14 +84,12 @@ Section "Bridge" SecBridge
 SectionEnd
 
 Section "Uninstall"
-  ; Kill switch on removal: stop the bridge, then make sure the tunnel client is gone before the
-  ; files disappear. Without this an uninstall could leave the machine reachable with no dashboard
-  ; left to turn it off.
+  ; Kill switch on removal: stop the bridge, which takes its tunnel agent with it (the agent runs in a
+  ; job object with kill-on-close). Without this an uninstall could leave the machine reachable with no
+  ; dashboard left to turn it off.
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
-  nsExec::ExecToLog 'taskkill /f /im cloudflared.exe'
   Sleep 800
 
-  Delete "$INSTDIR\cloudflared.exe"
   Delete "$INSTDIR\InstinctBridgeX.exe"
   Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
   Delete "$INSTDIR\Bridge.Elevated.exe"

@@ -92,24 +92,32 @@ audit journal and task history. Delete `%LOCALAPPDATA%\InstinctBridgeX` by hand 
 
 The bridge works without this. Everything above runs with the bridge reachable on this machine only.
 
-If you want to reach the bridge from somewhere else, open the dashboard, go to the **Internet Access**
-tab, and press **Connect to the internet**. A red strip appears across the top of the window with the
-public address; that strip is there for as long as the address works. Give the address to the client
-instead of the loopback one.
+If you want to reach the bridge from somewhere else:
 
-To close it again, press **Disconnect**. That is a kill switch: it stops the tunnel client and then
-checks the public address. If the check still gets an answer, the window says the stop was **not**
-confirmed and tells you to treat the machine as exposed - that message is not a glitch, take it
-seriously and close the bridge.
+1. Open the dashboard, `Internet Access` tab.
+2. Press **Get the ngrok agent**. It downloads the agent once from ngrok's own release, checks it
+   against the SHA-256 ngrok publishes, and refuses anything that does not match. If the download
+   cannot happen, install ngrok yourself from ngrok.com/download and press Refresh; the bridge finds it
+   on the PATH or in `%LOCALAPPDATA%\ngrok`.
+3. Paste your ngrok authtoken (from dashboard.ngrok.com, "Your Authtoken") into the field and press
+   **Save token**. It is stored encrypted and is never shown again. `Clear token` removes it.
+4. Press **Connect to the internet**. A red strip appears across the top of the window with the public
+   address; that strip stays for as long as the address works. Give that address to the client.
+
+The address is your account's fixed dev domain, so it is the same every time you connect. To close it,
+press **Disconnect**. That is a kill switch: it stops the agent and then checks the address. If the
+check still gets an answer from the bridge, the window says the stop was **not** confirmed and tells you
+to treat the machine as exposed - take that seriously, and check whether another ngrok session is
+running on the same account.
 
 Things worth knowing:
 
-- The address is different every time you connect. It is unguessable but not secret.
+- The address is fixed, so it is not a secret. Your bearer token is what protects it.
 - While it is on, anyone who has a valid token can use the bridge. The permission profile still applies.
-- The tunnel is closed when you close the bridge, when the bridge crashes, and when you uninstall. You
-  do not have to remember it.
-- The installer includes `cloudflared.exe` (56,006,800 bytes, SHA-256
-  `6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`). The bridge never downloads it.
+- The free ngrok plan allows 20,000 HTTP requests and 1 GB of traffic a month, and 3 concurrent
+  endpoints. The tab does not show a usage counter on purpose: reading usage needs an API key with more
+  scope than the agent token. If the tunnel stops answering mid-month, check your ngrok usage page.
+- The tunnel is closed when you close the bridge, when the bridge crashes, and when you uninstall.
 - `docs/SECURITY-ENDPOINTS.md` lists every endpoint that becomes reachable and what protects it.
 
 ## 8. What is not verified yet
@@ -120,8 +128,9 @@ Be clear-eyed about this build:
   `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one.
 - **Nothing is code-signed.** SmartScreen will warn on the installer and on every executable.
 - **The tunnel has not been run from your network.** Everything around it is tested - the process is
-  started, killed and confirmed gone - but the Cloudflare handshake itself has not been exercised on a
-  real machine. The first Connect is the real test of that part.
+  started, killed and confirmed gone, the address is parsed from the agent's own log, the hash check
+  refuses a wrong file - but the ngrok handshake itself has not been exercised on a real machine. The
+  first Connect is the real test of that part.
 - **The new Internet Access tab has not been photographed on Windows.** The window builds and the
   existing dashboard probe still walks every tab, but that tab is new in this build.
 - **What has run on Windows:** the installer has been installed, upgraded over itself and uninstalled

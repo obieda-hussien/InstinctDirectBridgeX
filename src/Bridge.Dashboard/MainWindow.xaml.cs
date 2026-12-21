@@ -39,10 +39,17 @@ public partial class MainWindow : Window
             await _viewModel.RefreshAsync();
             _timer.Start();
         };
+        // The PasswordBox is not bindable by design, so the typed value is handed to the view model here
+        // and nowhere else. It never leaves this process except as the POST body to the local bridge.
         Closed += (_, _) =>
         {
             _timer.Stop();
             _viewModel.Dispose();
         };
+    }
+
+    private void TunnelTokenBox_OnPasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.PasswordBox box) _viewModel.TunnelTokenInput = box.Password;
     }
 }

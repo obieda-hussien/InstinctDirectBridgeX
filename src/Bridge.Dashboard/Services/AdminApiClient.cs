@@ -112,6 +112,15 @@ public sealed class AdminApiClient : IDisposable
     public Task<TunnelStatusDto?> GetTunnelAsync(CancellationToken ct = default)
         => GetAsync<TunnelStatusDto>("/tunnel", ct);
 
+    public Task<TunnelTokenResultDto?> SetTunnelTokenAsync(string token, CancellationToken ct = default)
+        => SendAsync<TunnelTokenResultDto>(HttpMethod.Post, "/tunnel/token", JsonContent.Create(new { token }), ct);
+
+    public Task<TunnelTokenResultDto?> ClearTunnelTokenAsync(CancellationToken ct = default)
+        => SendAsync<TunnelTokenResultDto>(HttpMethod.Post, "/tunnel/token/clear", null, ct);
+
+    public Task<AgentDownloadResultDto?> DownloadTunnelAgentAsync(CancellationToken ct = default)
+        => SendAsync<AgentDownloadResultDto>(HttpMethod.Post, "/tunnel/agent/download", null, ct);
+
     public Task<TunnelStartResultDto?> StartTunnelAsync(CancellationToken ct = default)
         => SendAsync<TunnelStartResultDto>(HttpMethod.Post, "/tunnel/start", null, ct);
 

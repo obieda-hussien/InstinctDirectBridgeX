@@ -9,7 +9,16 @@ public sealed record TunnelStatusDto(
     int OriginPort,
     bool ClientFound,
     string? CertificateThumbprint,
-    bool ReachableFromInternet);
+    bool ReachableFromInternet,
+    string? Provider = null,
+    bool TokenConfigured = false,
+    string? ConfigurationHint = null,
+    string? ConfiguredHostname = null,
+    string? LastKnownAddress = null,
+    string? AgentVersion = null);
+
+public sealed record TunnelTokenResultDto(bool Configured, string? Provider);
+public sealed record AgentDownloadResultDto(bool Ok, string? Path, string? Error);
 
 public sealed record TunnelStartResultDto(bool Ok, string? PublicUrl, string? Error);
 public sealed record TunnelStopResultDto(bool Ok, string? Error, bool Running, string? PublicUrl, string? Note);

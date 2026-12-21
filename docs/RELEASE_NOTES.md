@@ -1,64 +1,88 @@
 # Release notes - v0.2.4-pre
 
-Pre-release. Not a finished product. The sections below separate what was run and passed from what
-has only been compiled, and from what has to be checked on the real machine.
+Pre-release. Not a finished product. The sections below separate what was run and passed from what has
+only been compiled, and from what has to be checked on the real machine.
 
-This build adds the thing he asked for after the pairing question: the bridge can now be reached from
-the internet through an outbound tunnel, and the security around that is the point of the release.
+This build adds the thing he asked for after the pairing question: the bridge can be reached from the
+internet through an outbound tunnel, and the security around that is the point of the release.
 
-Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 210,795,849 bytes, SHA-256
-`1c38deaac86b9c99ebc46821657a577db8ed24cae359f7a6895596c5b71989ee`. Unsigned.
+Installer: `InstinctDirectBridgeX-0.2.4-pre-setup.exe`, 191,812,652 bytes, SHA-256
+`b051428981d574078e5432aad40c069cd6dc93cce4ed447f3763e0aeca388017`. Unsigned.
 
 ## What is new
 
 - **Internet access, off by default.** A new tab in the dashboard, `Internet Access`, switches an
-  outbound tunnel on and off. The bridge still listens on `127.0.0.1` and nothing about how it listens
-  changed; the tunnel client (`cloudflared.exe`, shipped in the installer, 56,006,800 bytes) makes an
-  outbound connection and publishes a public address.
+  outbound tunnel on and off. The bridge still listens on `127.0.0.1`; nothing about how it listens
+  changed. The tunnel client is ngrok, chosen because its free plan gives the account one fixed dev
+  domain that survives restarts and because its edge passes Server-Sent Events, which the MCP transport
+  requires. A quick Cloudflare tunnel was built first and abandoned: it does not carry SSE, so every MCP
+  call through it would have failed. That is documented rather than hidden.
+- **The agent is fetched, not bundled, and checked.** `Get the ngrok agent` downloads ngrok 3.39.17 from
+  ngrok's own release, verifies the archive against the SHA-256 ngrok publishes for that version
+  (`b0d75fed...`), and refuses and deletes anything that does not match. ngrok's terms require their
+  written consent to redistribute the agent to people who keep their own account, so it is not in the
+  installer.
+- **The authtoken is a secret, treated as one.** Pasted once into the tab, stored encrypted in the data
+  directory (DPAPI on Windows), never shown again, never logged, never in the audit journal, never on a
+  command line. `Clear token` removes it in one action, and with no token the tunnel cannot start.
 - **The window says when it is exposed.** While the tunnel is up there is a red strip across the top of
-  every tab: "This machine is reachable from the internet right now at <address>". The tab shows the
-  same state, the address, and the certificate thumbprint. There is no state where the tunnel is up and
-  the window looks calm.
-- **A kill switch that proves itself.** `Disconnect` kills the client's process tree, waits for the exit,
-  and then requests the public address. If it still answers, the window says the stop was **not**
-  confirmed and tells the user to treat the machine as exposed. The tunnel is also torn down on host
-  shutdown, on a crash (Windows job object, `KILL_ON_JOB_CLOSE`, so the kernel does it), and on
+  every tab with the address that is reachable. There is no state where the tunnel is up and the window
+  looks calm.
+- **A kill switch that proves itself.** `Disconnect` kills the agent's process tree, waits for the exit,
+  and then requests the public address. Because the dev domain is fixed, the hostname keeps resolving
+  after the agent stops, so the test is "does the bridge answer there", not "does the name answer". If
+  it does, the window says the stop was **not** confirmed, names the likely cause (another ngrok session
+  on the account), and tells the user to treat the machine as exposed. The tunnel is also torn down on
+  host shutdown, on a crash (Windows job object, `KILL_ON_JOB_CLOSE`, so the kernel does it), and on
   uninstall.
 - **The tunnel cannot reach the admin API.** The tunnel points at a second loopback listener on port
   8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and `/health`. `/admin/*` is not
   mounted there and answers 404, so the dashboard surface keeps its loopback-only assumption.
 - **Rate limits and lockouts** on the endpoints that are now public: see
   `docs/SECURITY-ENDPOINTS.md` for the numbers and the reasoning behind each one.
-- **TLS without skipping verification.** The tunnel client verifies the bridge certificate against that
-  certificate as its own CA (`--origin-ca-pool`); the dashboard pins the same certificate by thumbprint.
-  There is no `skip verification` path in the product, including the probe that confirms a stopped
-  tunnel's address no longer answers.
+- **TLS without skipping verification.** The agent runs with `--upstream-tls-verify
+  --upstream-tls-verify-cas <bridge.crt>`, so the hop from the agent to the bridge is verified against
+  the bridge's own certificate instead of being accepted blindly (ngrok does not verify its upstream by
+  default). The dashboard pins the same certificate by thumbprint. There is no skip-verification path
+  anywhere, including the probe that confirms a stopped tunnel is gone, which also sends
+  `ngrok-skip-browser-warning` so ngrok's free-plan interstitial can never be read as an answer.
+- **The provider is one interface.** `ITunnelProvider` with ngrok as the default and Tailscale Funnel
+  behind the same interface, chosen by `Tunnel:Provider`. The kill switch, the origin port, the limits
+  and the dashboard do not know which client runs.
 
 ## Tested, and how
 
 Run and passed in this build:
 
-- `tests/Bridge.Tests/RateLimiterTests.cs` (6 tests, Linux): allows up to the limit then refuses with a
-  `Retry-After`, the window rolls over, sources are counted separately, repeated failures lock an
-  address out and the lockout expires, a success clears the failure count, quiet sources are dropped.
-- `tests/Bridge.Tests/TunnelKillSwitchTests.cs` (4 tests, Linux): a real child process is started through
-  the real `TunnelService`, then stopped; the test asserts the child pid is gone afterwards, not just
-  that the state says "stopped". Also: starting twice keeps one client, stopping when it never started is
-  not an error, and a missing client binary is reported rather than faked.
-- `tests/rate_limit_e2e.py` (12 checks, against a running host): the origin port serves `/health` and
+- 108 unit tests, 17 of them new for this feature: the rate limiter (limit, window rollover, per-source
+  isolation, lockout and expiry, success clears failures, sweep), the kill switch against a real child
+  process (pid gone after the stop, not just a flag), the ngrok provider (address parsed from the
+  agent's own JSON log and not from ordinary lines, error lines recognised, `--upstream-tls-verify` and
+  our CA present with no skip-anything flag, the token absent from the command line, a missing token
+  reported instead of starting), the encrypted token round trip, and the agent download (a file that
+  does not match the published hash is refused and deleted, a matching one is installed where the
+  provider looks for it).
+- `tests/rate_limit_e2e.py` (13 checks, against a running host): the origin port serves `/health` and
   OAuth metadata and returns **404** for `/admin/status` and `/admin/tunnel`; `/pair` refuses with `429`
   plus `Retry-After` once the limit is passed; registration and token are limited in their own buckets;
-  the admin API still answers on the main port afterwards.
+  a JSON body on the token endpoint is a 400, not a 500; the admin API still answers on the main port.
+- The previous build's real-tunnel CI job passed on commit 0401b42 with a Cloudflare quick tunnel: a
+  public address was issued, answered `/health` from the runner, refused `/admin/status` with 404, and
+  the kill switch confirmed the stop. That proves the tunnel lifetime, the origin separation and the
+  stop-confirmation probe against a real public address. It does not prove the ngrok path, and it did
+  not carry an MCP call - which is exactly why the provider changed.
 
 Not tested here, and needing the real machine:
 
-- The tunnel itself against Cloudflare from his network. The build machine has no internet path for
-  `cloudflared`, so no public address was ever obtained here. Everything around the process - spawn,
-  URL parsing, kill, confirmation - is covered by the tests above; the Cloudflare handshake is not.
+- The ngrok handshake from his network. No authtoken exists on the build machine, so no ngrok address
+  was ever obtained here.
 - The Windows job object kill-on-crash path. It is Windows-only code and could not execute here; it is
   marked as needing Windows in the tool matrix.
-- The dashboard's Internet Access tab rendering. The window builds and the existing dashboard probe still
-  runs, but the new tab has not been photographed on Windows.
+- The dashboard's Internet Access tab rendering. The window builds and the existing dashboard probe
+  still runs, but the new tab has not been photographed on Windows.
+- The 20,000 requests / 1 GB monthly ceiling of the free plan. No usage counter is shown because
+  reading it needs an API key with more scope than the agent token; the tab and the docs say so instead
+  of showing a number that cannot be verified.
 
 # Release notes - v0.2.3-pre
 

@@ -5,7 +5,7 @@ lot of quiet work: it was the reason an unauthenticated `/health` was fine, the 
 requests could only come from the user's own machine, and the reason the dashboard token could be a
 plain file on disk.
 
-v0.2.4-pre adds an optional outbound tunnel. When it is on, the client-facing endpoints below are on
+v0.2.4-pre adds an optional outbound tunnel (ngrok by default). When it is on, the client-facing endpoints below are on
 the public internet. This page says, for every endpoint, what protects it in that state.
 
 ## The structural change
@@ -16,7 +16,7 @@ on port 8788 that exists only as the tunnel's origin:
 | Listener | Serves | Reachable from the internet |
 | --- | --- | --- |
 | `127.0.0.1:8787` | everything, including the admin API the dashboard uses | no |
-| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair`, `/health` only | yes, while the tunnel is on |
+| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair`, `/health` only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
 
 Anything else on the origin port answers `404`. So a public visitor cannot reach `/admin/*` at all,
 even with the admin token, and the dashboard keeps its loopback-only assumption. `tests/rate_limit_e2e.py`
@@ -34,7 +34,7 @@ asserts this against a running host: `/admin/status` on the origin port returns 
 | `POST /oauth/register` | yes | Free and stateless by design (dynamic client registration), so the only protection is the flood limit: 10/minute per source. A registered client still cannot do anything without a user-approved authorize step. |
 | `POST /pair` | yes | A 72-bit single-use code that expires in 5 minutes and can only be issued from the dashboard (loopback + admin token). 5 attempts/minute per source; 10 failed redemptions locks that source out for 15 minutes. |
 | `GET /.well-known/oauth-*` | yes | Public by design; they describe where to authenticate. No secrets. |
-| `/admin/*` (status, connections, permissions, tasks, log, network, pairing, profile, tunnel, tunnel/start, tunnel/stop, health) | **no** | Not mounted on the tunnel origin port at all (404). On the loopback port: `X-Bridge-Admin-Token`, a 64-hex per-install secret in a user-only file, plus 120 requests/minute per source. The tunnel controls are here, so only the dashboard can switch the tunnel on. |
+| `/admin/*` (status, connections, permissions, tasks, log, network, pairing, profile, tunnel, tunnel/start, tunnel/stop, tunnel/token, tunnel/token/clear, tunnel/agent/download, health) | **no** | Not mounted on the tunnel origin port at all (404). On the loopback port: `X-Bridge-Admin-Token`, a 64-hex per-install secret in a user-only file, plus 120 requests/minute per source. The tunnel controls are here, so only the dashboard can switch the tunnel on. |
 
 ## The numbers, and why
 
@@ -60,16 +60,14 @@ minute, fixed, per source, and dropped after 5 minutes of silence so a scan cann
 ## TLS, and why nothing skips verification
 
 The bridge generates its own certificate on first run, keeps the private key in the data directory, and
-pins it by thumbprint in the dashboard. The tunnel client is pointed at the bridge's certificate as its
-**origin CA pool** (`--origin-ca-pool`), so the hop from the tunnel client to the bridge is verified
-against that certificate rather than left unverified. The certificate is issued as its own root so that
-works. The public side is Cloudflare's own certificate for the `trycloudflare.com` hostname.
+pins it by thumbprint in the dashboard. The tunnel agent is started with `--upstream-tls-verify` and
+`--upstream-tls-verify-cas <bridge.crt>`, so the hop from the agent to the bridge is verified against
+the bridge's own certificate. ngrok does not verify its upstream by default; that pair of flags is what
+turns the default into verification. The public side is ngrok's certificate for the dev domain.
 
 There is no `skip verification` option anywhere in this product: not for the dashboard, not for the
-tunnel origin, not for the check that confirms a stopped tunnel's address no longer answers. That last
-one is worth a note: it treats a TLS failure as "something is still serving that name", and only a DNS
-or connection failure as "gone", so it cannot report a live tunnel as dead because of a certificate
-mismatch.
+tunnel origin, not for the check that confirms a stopped tunnel's address no longer answers. That check sends `ngrok-skip-browser-warning` so ngrok's free-plan interstitial can never be read as an
+answer, and it treats only a 2xx carrying the bridge's own `/health` JSON as "still up".
 
 The dashboard shows the certificate thumbprint on the Internet Access tab, next to the public address.
 
@@ -78,8 +76,11 @@ The dashboard shows the certificate thumbprint on the Internet Access tab, next 
 Four paths, in order of how likely they are to be needed:
 
 1. **Dashboard toggle.** `POST /admin/tunnel/stop` kills the client's process tree, waits for the exit,
-   and then requests the public address. If the address still answers, the call returns `500` and the
-   window says the stop was **not** confirmed instead of showing a green light.
+   and then requests the public address. With a fixed dev domain the hostname keeps resolving after the
+   agent stops, so the test is not "does the name answer" but "does the bridge answer there". If it
+   does, the call returns `500` and the window says the stop was **not** confirmed, names the likely
+   cause (another ngrok session on the same account), and tells the user to treat the machine as
+   exposed.
 2. **Host shutdown.** A hosted service stops the tunnel on every shutdown the host can observe: normal
    exit, service stop, Ctrl+C, an exception that reaches the host.
 3. **Crash.** The tunnel client is placed in a Windows job object with `KILL_ON_JOB_CLOSE`. If the bridge
@@ -93,9 +94,13 @@ Stated plainly, because it is the honest half of the table:
 
 - Anyone who obtains a valid access token can use the bridge from the internet. The token is the
   boundary; the tunnel does not add a second one.
-- The public address is unguessable but not secret. It appears in Cloudflare's own logs and in
-  certificate transparency for the hostname, and it changes every time the tunnel restarts.
+- The public address is fixed for the account, so it is not a secret at all: the same string every time,
+  visible in ngrok's logs. Anyone who learns it can attempt requests; the bearer token is the only thing
+  between that address and the tools.
 - The permission profile still decides what a token can do. Standard profile over a tunnel is the same
   authority as Standard profile on the machine.
 - Nothing here stops the user from leaving the tunnel on. The dashboard says so loudly, and that is the
   design: visible, one click off, not silently self-expiring.
+- Usage is metered by ngrok, not by us: 20,000 HTTP requests and 1 GB out per month on the free plan.
+  Reading usage needs an API key with more scope than the agent token, so the tab shows no counter it
+  cannot verify, and says so.

@@ -55,6 +55,12 @@ public sealed class TunnelOptions
 {
     /// <summary>Which tunnel client to run: "ngrok" (default) or "tailscale".</summary>
     public string Provider { get; set; } = "ngrok";
+    /// <summary>
+    /// The reserved hostname to publish on, when the provider has one. Empty means "whatever the
+    /// provider assigns". A free ngrok account's dev domain is fixed, so setting it makes the public
+    /// address the same on every start.
+    /// </summary>
+    public string PublicHostname { get; set; } = "";
     /// <summary>Whether the tunnel starts automatically with the host. Off by default.</summary>
     public bool Enabled { get; set; } = false;
     /// <summary>Path to the tunnel client. Empty means the copy next to the host.</summary>

@@ -58,10 +58,14 @@ public static class SecretStore
     // ---- Windows: DPAPI, current user ----
 
     private static byte[] Protected(string value)
-        => ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser);
+        => OperatingSystem.IsWindows()
+            ? ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser)
+            : throw new PlatformNotSupportedException("DPAPI is Windows only; the AES path is used elsewhere");
 
     private static string? Unprotected(byte[] payload)
-        => Encoding.UTF8.GetString(ProtectedData.Unprotect(payload, Entropy, DataProtectionScope.CurrentUser));
+        => OperatingSystem.IsWindows()
+            ? Encoding.UTF8.GetString(ProtectedData.Unprotect(payload, Entropy, DataProtectionScope.CurrentUser))
+            : null;
 
     // ---- everywhere else: AES-GCM with a key file next to the data directory ----
 
