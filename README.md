@@ -4,9 +4,11 @@ A Windows bridge that lets an Instinct drive the machine over MCP: shell, filesy
 desktop, installed applications, the network, and durable multi-step tasks. Loopback only, HTTPS,
 OAuth 2.1 with PKCE, per-tool permissions, and an audit journal for everything.
 
-**Status: pre-release, v0.1.0-pre.** The server side is exercised for real on Linux. The Windows-only
-code compiles but has never executed. See `docs/INSTALL.md` and `docs/TOOL_MATRIX.md` for exactly what
-that means per tool.
+**Status: pre-release, v0.1.0-pre.** The server side is exercised for real on Linux, and 42 of the 70
+tools have now been called for real against the shipping host on a Windows machine by the CI job in
+`.github/workflows/ci.yml`; the evidence is committed in `tests/windows-verified.json`. The elevated
+paths, the installer and the dashboard window have still never run. See `docs/INSTALL.md` and
+`docs/TOOL_MATRIX.md` for exactly what that means per tool.
 
 ## What it is made of
 

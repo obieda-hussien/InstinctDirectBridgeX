@@ -48,11 +48,35 @@ Installer: `InstinctDirectBridgeX-0.1.0-pre-setup.exe`, 180,862,988 bytes, SHA-2
 - Performance: bridge host idles at about 96 MB resident and 0.1% CPU; 60 sequential calls at about
   100 calls/second peak near 105 MB and 58% of one vCPU.
 
+## Verified on Windows
+
+A GitHub Actions `windows-latest` runner now builds this code, runs the same 88 unit tests, starts the
+shipping host (`InstinctBridgeX`) with its default configuration, and calls 42 of the 70 tools against
+it for real. All 42 answered. The evidence file is committed at `tests/windows-verified.json` and the
+run is linked from it. What that run actually did:
+
+- a real screenshot: a 1024x768 PNG, 89 KB, with its SHA-256
+- `desktop.session_state` reporting an interactive desktop in session 2, unlocked, automation allowed
+- three top-level windows enumerated with handles, class names, process names and bounds
+- the clipboard written and read back
+- a key chord sent (`ctrl+shift+t`), and text typed
+- 300 installed applications read from the registry
+- `shell.run` through `cmd.exe`, exit code 0, stdout captured
+- a durable task started, polled to completion, its result read back
+
+That run also found and confirmed a real defect, which is why it mattered: the host could not serve
+TLS on Windows at all, because the certificate's private key was loaded as ephemeral and SChannel
+refuses to hand a server certificate a key it cannot reach. Fixed in the same commit series; the fix
+is what the 42-tool run is standing on.
+
 ## Not verified - the honest list
 
-- **Nothing in this build has run on Windows.** Every `.exe` here is cross-compiled on Linux. The
-  desktop engine, applications engine, session monitor, UAC helper, service enumeration and Windows
-  firewall check have never executed. They are compile-and-review only.
+- **The elevated paths have never run.** `shell.run_elevated`, `process.start_elevated` and
+  `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one. The transport
+  underneath them is unit tested; the consent flow is not.
+- **The installer itself has never been run.** The `.exe` is built and its contents are the same
+  binaries that the runner executed, but nobody has clicked through the NSIS wizard or run the
+  uninstaller.
 - **The dashboard has never been rendered.** XAML compiles; no one has seen the window.
 - **The WPF dashboard's memory and CPU are unmeasured.** Only the bridge host has numbers.
 - **Unsigned.** SmartScreen will warn on the installer and on every executable.

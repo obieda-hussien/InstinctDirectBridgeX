@@ -94,10 +94,14 @@ Be clear-eyed about this build:
 
 - **The dashboard has never been rendered.** It compiles and its XAML is valid, but no one has seen it
   on a screen. Layout, colours and bindings are unproven.
-- **No desktop or elevation code has ever executed on Windows.** Screenshots, window control, UI
-  Automation, synthetic input, the clipboard, the applications engine, the session monitor and the UAC
-  helper are all compile-only. They are written against the documented Windows APIs but never run.
+- **The elevated paths have never run.** `shell.run_elevated`, `process.start_elevated` and
+  `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one.
+- **The installer has never been run.** Nobody has clicked through this wizard or run the uninstaller.
 - **Nothing is code-signed.** SmartScreen will warn on the installer and on every executable.
+- **What has run on Windows:** a `windows-latest` CI runner builds this code, runs the 88 unit tests,
+  starts the shipping host and calls 42 tools for real - screenshots, window enumeration, the
+  clipboard, key chords, the applications engine, the session monitor, files, processes, shell,
+  network and durable tasks. `tests/windows-verified.json` lists them and links the run.
 - **The WPF dashboard's memory and CPU are unmeasured.** Only the bridge host has real numbers.
 - Everything else - shell, filesystem, process, system, network, OAuth, permissions, durable tasks - has
   been exercised for real against a running bridge on Linux, with the results in `docs/TOOL_MATRIX.md`.
