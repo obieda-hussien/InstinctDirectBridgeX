@@ -123,6 +123,25 @@ public sealed class TunnelKillSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_client_that_died_on_its_own_is_still_probed_where_it_last_was()
+    {
+        // The address a dead client leaves behind is the one that matters: with a fixed domain another
+        // session on the same account could be serving it. StopAsync must probe the last published address
+        // even though the running state no longer holds one.
+        Directory.CreateDirectory(Path.Combine(_directory, "tunnel"));
+        File.WriteAllText(Path.Combine(_directory, "tunnel", "last-url.txt"),
+            "https://fake-test-abc123.trycloudflare.com");
+        Assert.False(_state.IsRunning);
+
+        await using var service = Service();
+        var stopped = await service.StopAsync(CancellationToken.None);
+
+        Assert.True(stopped.Ok, stopped.Error);
+        var target = _audit.Tail(10).Select(e => e.Target).FirstOrDefault(t => t is not null && t.Contains("trycloudflare"));
+        Assert.NotNull(target);
+    }
+
+    [Fact]
     public async Task Stopping_when_it_was_never_started_is_not_an_error()
     {
         await using var service = Service();

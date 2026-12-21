@@ -176,7 +176,9 @@ public static class AdminEndpoints
                 TokenConfigured = tunnel.IsConfigured,
                 ConfigurationHint = tunnel.IsConfigured ? null : tunnel.ConfigurationHint,
                 CertificateThumbprint = thumbprint,
-                ReachableFromInternet = state.IsRunning && state.PublicUrl is not null
+                ReachableFromInternet = state.IsRunning && state.PublicUrl is not null,
+                CrashGuardActive = state.CrashGuardActive,
+                AddressAnswering = state.Reachable
             });
         });
 

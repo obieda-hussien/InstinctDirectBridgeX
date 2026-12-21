@@ -69,6 +69,9 @@ public sealed class TunnelOptions
     public string ExtraArguments { get; set; } = "";
     /// <summary>How long to wait for a public URL before calling the attempt failed.</summary>
     public int StartTimeoutSeconds { get; set; } = 45;
+    /// <summary>How often to check the public address while the tunnel is up. Each check is one request
+    /// against the provider's monthly quota, so this is minutes, not seconds.</summary>
+    public int HealthCheckMinutes { get; set; } = 10;
     /// <summary>
     /// The extra loopback port the tunnel client points at. It serves the MCP and OAuth endpoints only;
     /// the admin API the dashboard uses is not mounted on it, so exposing the tunnel cannot expose the

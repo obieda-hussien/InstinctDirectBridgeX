@@ -285,7 +285,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? "not available (HTTPS is off)"
             : tunnel.CertificateThumbprint!;
         if (!string.IsNullOrWhiteSpace(tunnel.LastError)) TunnelDetail = tunnel.LastError!;
-        else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + ".";
+        else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + "."
+            + (tunnel.CrashGuardActive ? "" : "  WARNING: the tunnel client could not be placed in a kill-on-close job, so a crash of the bridge would leave it running. Disconnect before closing the bridge by any other means.")
+            + (tunnel.AddressAnswering ? "" : "  WARNING: the public address stopped answering; the tunnel may have dropped. Disconnect and connect again.");
         else if (!tunnel.ClientFound) TunnelDetail = "The ngrok agent was not found. Press Get the ngrok agent, or install it from ngrok.com/download.";
         else TunnelDetail = "Off. The bridge answers on this machine only.";
     }
