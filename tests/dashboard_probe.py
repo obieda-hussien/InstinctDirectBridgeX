@@ -218,8 +218,9 @@ def main():
         time.sleep(1.2)
 
     if internet["reached"]:
-        with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
-            admin_token = handle.read().strip()
+        # Not "handle": that name holds the window handle this whole script passes around.
+        with open(os.path.join(DATA_DIR, "dashboard.token")) as token_file:
+            admin_token = token_file.read().strip()
 
         def admin_post(path, body, attempt=0):
             request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",

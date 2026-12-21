@@ -53,8 +53,13 @@ def main():
     status, _, body = request("GET", ORIGIN + "/admin/tunnel", headers={"X-Bridge-Admin-Token": "irrelevant"})
     record("origin port refuses the tunnel controls", status == 404, str(status) + " " + body[:120])
 
+    # The OAuth surface is deliberately not mounted on the tunnel origin: the consent page has no owner
+    # session behind it yet, so the remote path is a pairing code. 404 is the requirement, not a bug.
     status, _, body = request("GET", ORIGIN + "/.well-known/oauth-authorization-server")
-    record("origin port serves OAuth metadata", status == 200 and "issuer" in body, status)
+    record("origin port does not serve the OAuth surface", status == 404, status)
+
+    status, _, body = request("GET", ORIGIN + "/health")
+    record("origin port health describes nothing", status == 200 and body.strip() == '{"status":"ok"}', body[:80])
 
     # 2. Pairing is rate limited, and the refusal carries Retry-After.
     codes = []
