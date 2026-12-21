@@ -43,9 +43,13 @@ a string typed into the workflow.
   with dynamic registration open that was a complete bypass. It now requires a single-use nonce minted
   with the page, bound to every parameter and expiring in five minutes, and it is not exposed at all. The
   remote path is a pairing code from the dashboard.
-- **The tunnel cannot reach the admin API.** The tunnel points at a second loopback listener on port
-  8788 that serves only `/mcp`, `/oauth/*`, `/.well-known/*`, `/pair` and `/health`. `/admin/*` is not
-  mounted there and answers 404, so the dashboard surface keeps its loopback-only assumption.
+- **The tunnel cannot reach the admin API or the OAuth surface.** The tunnel points at a second
+  loopback listener that serves only `/mcp`, `/pair` and `/health`; every other path answers 404 there.
+  That was measured on a live host, not assumed: on the tunnel port `/oauth/register`,
+  `/oauth/authorize`, `/oauth/token`, `/.well-known/oauth-authorization-server` and `/admin/status` all
+  returned 404 while `/health` returned `{"status":"ok"}`, and the same host served `/oauth/register`
+  normally on the loopback port. The guard is a port-level allowlist (`BridgeHost.cs:156-157`), so a new
+  public route has to be added there or it will 404 on the tunnel.
 - **Rate limits and lockouts** on the endpoints that are now public: see
   `docs/SECURITY-ENDPOINTS.md` for the numbers and the reasoning behind each one.
 - **TLS without skipping verification.** The agent runs with `--upstream-tls-verify
@@ -62,7 +66,7 @@ a string typed into the workflow.
 
 Run and passed in this build:
 
-- 116 unit tests, 25 of them new for this feature: the rate limiter (limit, window rollover, per-source
+- 123 unit tests, 25 of them new for this feature: the rate limiter (limit, window rollover, per-source
   isolation, lockout and expiry, success clears failures, sweep), the kill switch against a real child
   process (pid gone after the stop, not just a flag), the ngrok provider (address parsed from the
   agent's own JSON log and not from ordinary lines, error lines recognised, `--upstream-tls-verify` and
@@ -79,6 +83,12 @@ Run and passed in this build:
   OAuth metadata and returns **404** for `/admin/status` and `/admin/tunnel`; `/pair` refuses with `429`
   plus `Retry-After` once the limit is passed; registration and token are limited in their own buckets;
   a JSON body on the token endpoint is a 400, not a 500; the admin API still answers on the main port.
+- The Windows jobs in this build's own CI, all green on commit `0df91e5`: the dashboard was launched
+  next to a live bridge and driven through UI Automation (every tab screenshotted, both Internet Access
+  states captured - no token and token configured - with the provider, the fixed address and the token
+  status read out of the window, and a check that every button the tab's text names actually exists in
+  the window); and the installer installed, started, uninstalled, reinstalled and upgraded over an
+  existing install.
 - The previous build's real-tunnel CI job passed on commit 0401b42 with a Cloudflare quick tunnel: a
   public address was issued, answered `/health` from the runner, refused `/admin/status` with 404, and
   the kill switch confirmed the stop. That proves the tunnel lifetime, the origin separation and the
@@ -89,10 +99,14 @@ Not tested here, and needing the real machine:
 
 - The ngrok handshake from his network. No authtoken exists on the build machine, so no ngrok address
   was ever obtained here.
-- The Windows job object kill-on-crash path. It is Windows-only code and could not execute here; it is
-  marked as needing Windows in the tool matrix.
-- The dashboard's Internet Access tab rendering. The window builds and the existing dashboard probe
-  still runs, but the new tab has not been photographed on Windows.
+- The Windows job object kill-on-crash path. It is Windows-only code that never ran here; it is asserted
+  by unit tests only and marked as needing Windows in the tool matrix.
+- A real install on a real Windows machine. The install, upgrade and uninstall evidence above is a
+  GitHub Actions `windows-latest` runner's, not a person's machine, and the build is unsigned, so
+  SmartScreen will warn the first user who runs it.
+- The ngrok handshake from his network. The CI job that would exercise a real public address skips
+  when the repository has no `NGROK_AUTHTOKEN`, and it skipped in this build's run - it is a skip, not a
+  pass. The first Connect on his machine is the real test.
 - The 20,000 requests / 1 GB monthly ceiling of the free plan. No usage counter is shown because
   reading it needs an API key with more scope than the agent token; the tab and the docs say so instead
   of showing a number that cannot be verified.

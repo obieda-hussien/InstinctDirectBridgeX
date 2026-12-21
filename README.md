@@ -125,6 +125,13 @@ after repeated failures. The hop from the agent to the bridge is verified: the a
 `docs/SECURITY-ENDPOINTS.md` lists each endpoint, what protects it, the exact limits and the TLS
 arrangement.
 
+**Maintenance note.** That allowlist is a hard-coded list of three paths in `BridgeHost.cs:156-157`.
+Adding a public route anywhere else - a new endpoint, a new well-known document, a provider callback -
+does nothing until the path is added there; until then the route works on the loopback port and answers
+404 on the tunnel, which reads like a broken feature rather than a missing line. If a new route is
+meant to be public, add it to the list in the same commit and cover it in `tests/rate_limit_e2e.py`,
+which already asserts the 404 side of this for the admin and OAuth surfaces.
+
 The provider is one interface (`ITunnelProvider`) with ngrok as the default and Tailscale Funnel behind
 the same interface, selected by `Tunnel:Provider` in `bridge.config.json`. Nothing else in the product
 knows which client is running.
