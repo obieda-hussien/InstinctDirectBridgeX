@@ -8,3 +8,4 @@ artifacts/
 publish/
 artifacts/
 *.exe
+installer/dist/

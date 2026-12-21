@@ -116,12 +116,17 @@ jobs:
       - name: build the installer
         shell: pwsh
         run: |
+          # NSIS resolves a relative path against the .nsi directory and does that the same way on
+          # every host, which absolute paths passed through /D do not. So stage the binaries next to
+          # the script and let it find them there.
           $pub = Join-Path $env:RUNNER_TEMP "pub"
-          # NSIS is happier with one separator style; the publish paths are Windows paths, so hand it
-          # forward slashes rather than a mixture of both.
-          $nsisPub = $pub -replace '\\', '/'
-          Write-Host "makensis PUBDIR=$nsisPub"
-          & "C:\Program Files (x86)\NSIS\makensis.exe" /DPUBDIR="$nsisPub" installer/InstinctDirectBridgeX.nsi
+          $stage = "installer/dist"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item (Join-Path $pub "server/InstinctBridgeX.exe") $stage -Force
+          Copy-Item (Join-Path $pub "dashboard/InstinctBridgeXDashboard.exe") $stage -Force
+          Copy-Item (Join-Path $pub "elevated/Bridge.Elevated.exe") $stage -Force
+          Get-ChildItem $stage | Format-Table Name, Length | Out-String | Write-Host
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /DPUBDIR="dist" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: install, verify, start, uninstall, verify, reinstall
