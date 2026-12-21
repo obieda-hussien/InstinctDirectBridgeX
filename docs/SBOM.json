@@ -1,0 +1,342 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:8e829ec3-5009-42fb-a57c-ceb4160535ab",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-21T15:46:13Z",
+    "component": {
+      "type": "application",
+      "name": "InstinctDirectBridgeX",
+      "version": "0.1.0-pre",
+      "description": "Windows MCP bridge: local desktop, shell, filesystem, process, network and task control over Streamable HTTP with OAuth 2.1 PKCE."
+    },
+    "tools": [
+      {
+        "vendor": "Instinct",
+        "name": "generate-sbom.py",
+        "version": "1"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "Microsoft.CodeCoverage",
+      "version": "18.13.0",
+      "purl": "pkg:nuget/Microsoft.CodeCoverage@18.13.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Data.Sqlite",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Data.Sqlite@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Data.Sqlite.Core",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Data.Sqlite.Core@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.AI.Abstractions",
+      "version": "11.1.0",
+      "purl": "pkg:nuget/Microsoft.Extensions.AI.Abstractions@11.1.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Caching.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Caching.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.Abstractions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.Abstractions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.Binder",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.Binder@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.EnvironmentVariables@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.FileExtensions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.FileExtensions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Configuration.Json",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Configuration.Json@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.DependencyInjection",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.DependencyInjection@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.DependencyInjection.Abstractions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.DependencyInjection.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Diagnostics.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Diagnostics.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.FileProviders.Abstractions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.FileProviders.Abstractions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.FileProviders.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.FileProviders.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.FileProviders.Physical",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.FileProviders.Physical@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.FileSystemGlobbing",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.FileSystemGlobbing@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Hosting.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Hosting.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Logging",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Logging@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Logging.Abstractions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Logging.Abstractions",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Logging.Configuration",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Logging.Configuration@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Logging.Console",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Logging.Console@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Options",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Options@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Options",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Options@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Options.ConfigurationExtensions",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Options.ConfigurationExtensions@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Primitives",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/Microsoft.Extensions.Primitives@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.Primitives",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.Primitives@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.NET.Test.Sdk",
+      "version": "18.13.0",
+      "purl": "pkg:nuget/Microsoft.NET.Test.Sdk@18.13.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.TestPlatform.ObjectModel",
+      "version": "18.13.0",
+      "purl": "pkg:nuget/Microsoft.TestPlatform.ObjectModel@18.13.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.TestPlatform.TestHost",
+      "version": "18.13.0",
+      "purl": "pkg:nuget/Microsoft.TestPlatform.TestHost@18.13.0"
+    },
+    {
+      "type": "library",
+      "name": "ModelContextProtocol",
+      "version": "2.5.0",
+      "purl": "pkg:nuget/ModelContextProtocol@2.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ModelContextProtocol.AspNetCore",
+      "version": "2.5.0",
+      "purl": "pkg:nuget/ModelContextProtocol.AspNetCore@2.5.0"
+    },
+    {
+      "type": "library",
+      "name": "ModelContextProtocol.Core",
+      "version": "2.5.0",
+      "purl": "pkg:nuget/ModelContextProtocol.Core@2.5.0"
+    },
+    {
+      "type": "library",
+      "name": "SQLitePCLRaw.bundle_e_sqlite3",
+      "version": "2.1.14",
+      "purl": "pkg:nuget/SQLitePCLRaw.bundle_e_sqlite3@2.1.14"
+    },
+    {
+      "type": "library",
+      "name": "SQLitePCLRaw.core",
+      "version": "2.1.14",
+      "purl": "pkg:nuget/SQLitePCLRaw.core@2.1.14"
+    },
+    {
+      "type": "library",
+      "name": "SQLitePCLRaw.lib.e_sqlite3",
+      "version": "2.1.14",
+      "purl": "pkg:nuget/SQLitePCLRaw.lib.e_sqlite3@2.1.14"
+    },
+    {
+      "type": "library",
+      "name": "SQLitePCLRaw.provider.e_sqlite3",
+      "version": "2.1.14",
+      "purl": "pkg:nuget/SQLitePCLRaw.provider.e_sqlite3@2.1.14"
+    },
+    {
+      "type": "library",
+      "name": "System.Diagnostics.DiagnosticSource",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/System.Diagnostics.DiagnosticSource@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "System.Diagnostics.EventLog",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/System.Diagnostics.EventLog@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "System.IO.Pipes.AccessControl",
+      "version": "5.0.0",
+      "purl": "pkg:nuget/System.IO.Pipes.AccessControl@5.0.0"
+    },
+    {
+      "type": "library",
+      "name": "System.ServiceProcess.ServiceController",
+      "version": "10.0.16",
+      "purl": "pkg:nuget/System.ServiceProcess.ServiceController@10.0.16"
+    },
+    {
+      "type": "library",
+      "name": "xunit",
+      "version": "2.9.3",
+      "purl": "pkg:nuget/xunit@2.9.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.abstractions",
+      "version": "2.0.3",
+      "purl": "pkg:nuget/xunit.abstractions@2.0.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.analyzers",
+      "version": "1.18.0",
+      "purl": "pkg:nuget/xunit.analyzers@1.18.0"
+    },
+    {
+      "type": "library",
+      "name": "xunit.assert",
+      "version": "2.9.3",
+      "purl": "pkg:nuget/xunit.assert@2.9.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.core",
+      "version": "2.9.3",
+      "purl": "pkg:nuget/xunit.core@2.9.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.extensibility.core",
+      "version": "2.9.3",
+      "purl": "pkg:nuget/xunit.extensibility.core@2.9.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.extensibility.execution",
+      "version": "2.9.3",
+      "purl": "pkg:nuget/xunit.extensibility.execution@2.9.3"
+    },
+    {
+      "type": "library",
+      "name": "xunit.runner.visualstudio",
+      "version": "4.0.2",
+      "purl": "pkg:nuget/xunit.runner.visualstudio@4.0.2"
+    }
+  ]
+}

@@ -6,3 +6,5 @@ artifacts/
 *.db-wal
 *.db-shm
 publish/
+artifacts/
+*.exe

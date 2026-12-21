@@ -57,13 +57,24 @@ def payload(text):
         return {"ok": False, "raw": text[:400]}
 
 
+COVERAGE = {}
+
+
 async def call(session, tool, args=None):
     res = await session.call_tool(tool, args or {})
     text = ""
     for block in res.content:
         if getattr(block, "type", "") == "text":
             text += block.text
-    return payload(text)
+    result = payload(text)
+    # Record what was actually exercised so the tool matrix is generated from evidence, not claims.
+    entry = COVERAGE.setdefault(tool, {"calls": 0, "ok": 0, "errors": []})
+    entry["calls"] += 1
+    if result.get("ok") is True:
+        entry["ok"] += 1
+    else:
+        entry["errors"].append((result.get("error") or {}).get("code", "unknown"))
+    return result
 
 
 async def main():
@@ -225,6 +236,9 @@ async def main():
             deleted = await call(session, "filesystem.delete", {"path": target})
             record("filesystem.delete", deleted.get("ok") is True and deleted["data"]["deleted"] is True,
                    deleted.get("data"))
+
+    with open("/tmp/bridge-integration.json", "w") as handle:
+        json.dump({"tools": COVERAGE, "checks": [{"name": n, "ok": ok} for n, ok, _ in results]}, handle, indent=1)
 
     passed = sum(1 for _, ok, _ in results if ok)
     print("\nSUMMARY %d/%d passed" % (passed, len(results)))
