@@ -1,7 +1,7 @@
 # Release notes - v0.2.1-pre
 
-Pre-release. Not a finished product. Read the three sections: what works, what is only proven on Linux,
-and what has never run on Windows.
+Pre-release. Not a finished product. Read the sections that follow: what works, what is proven on
+Windows, and what has never run at all.
 
 Installer: `InstinctDirectBridgeX-0.2.1-pre-setup.exe`, 191,766,798 bytes, SHA-256
 `0326ab58edb46395455e3a7205b2e0ca5e5734201571d9836c8e5afb30a031b6`. Unsigned.
@@ -74,16 +74,18 @@ is what the 42-tool run is standing on.
 - **The elevated paths have never run.** `shell.run_elevated`, `process.start_elevated` and
   `system.env_set_machine` need a UAC consent dialog, and a CI runner cannot click one. The transport
   underneath them is unit tested; the consent flow is not.
-- **The installer has not yet passed its silent install / uninstall / upgrade test.** The `.exe` is
-  built from this commit and its contents are the same binaries the Windows runner executed, but the
-  automated install-verify-uninstall-reinstall job was still being fixed when this release was cut,
-  so nobody has yet completed a full install-and-remove cycle against this exact file. The uninstaller
-  did have one real defect found before release - it showed a modal message box, which would hang a
-  silent uninstall - and that is fixed here.
-- **The dashboard render evidence is in the CI artifact, not in this body.** The dashboard has now
-  been launched on a Windows runner, screenshotted on every tab and driven through its buttons, and
-  the PNGs are attached to the `windows e2e` workflow run for this commit. Read them there; this
-  release does not claim more than they show.
+- **The installer has now passed its install / uninstall / upgrade test on Windows.** A
+  `windows-latest` runner built the installer from this code, ran it silently, checked the five files,
+  the desktop shortcut, the start-menu folder and the registry entry, started the installed host and
+  dashboard, uninstalled, confirmed the install directory was gone and the data directory survived,
+  then reinstalled over the same version and uninstalled again. That is not a pristine VM image, and
+  the installer it tested was built on the runner, so its bytes differ from this asset - the same
+  sources, a different NSIS. One real defect was found on the way: the uninstaller showed a modal
+  message box, which would hang any silent uninstall, and that is fixed here.
+- **The dashboard renders and works, and the pictures are in the repository.** It has been launched on
+  a Windows runner next to a live bridge, found by its window title, screenshotted on all six tabs and
+  driven through its Refresh button. The captures are committed under `docs/evidence/dashboard/`. Its
+  layout has only ever been seen at 1030x781 on a runner; nobody has looked at it on his screen.
 - **The WPF dashboard's memory and CPU are unmeasured.** Only the bridge host has numbers.
 - **Unsigned.** SmartScreen will warn on the installer and on every executable.
 - **Inbound reachability is untested on his network.** The bridge is loopback-only by design; reaching
