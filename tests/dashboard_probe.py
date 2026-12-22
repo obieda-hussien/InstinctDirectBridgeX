@@ -128,10 +128,24 @@ def capture(token, handle, name, report, extra=None, must_differ_from=None):
     return entry
 
 
-# The part of the Execution Log tab that holds nothing: below the table header the body stays empty
-# until a task runs. A correct frame is one flat colour there. The stale-frame defect painted the
-# previous tab's cards into exactly this space, which is why this rectangle and not another.
-EMPTY_BOX = (30, 200, 1000, 700)
+# The part of the Tasks tab that holds nothing. The probe never runs a task, so this grid stays empty
+# for the whole run: a correct frame is one flat colour there. The stale-frame defect painted the
+# previous tab's rows into exactly this space, which is why this rectangle and not another.
+#
+# The Tasks tab and not the Execution Log, on purpose. The Execution Log looks like the better witness
+# - its body is empty when the probe starts - but the probe's own tool calls fill it before the walk
+# reaches it, so by then it is a full table of real rows and a flat-colour assertion fails a perfectly
+# correct frame. That is exactly what run 50931258001 hit: 743 colours and 0.449 coverage on a frame
+# whose log rows were all real. The Tasks grid cannot fill up during a run, so it still separates
+# "empty tab" from "previous tab's rows showing through" without ever going stale itself.
+#
+# Measured on the 0.4.1-pre frames (window fitted to 1000x708, capture 986x701): correct Tasks frame
+# 101 colours / 0.981 coverage; the same box on the Permissions frame, which is what a stale Tasks
+# frame would carry, 351 colours / 0.475. The thresholds sit between those with margin on both sides.
+EMPTY_BOX = (40, 190, 940, 690)
+EMPTY_BOX_MIN_COVERAGE = 0.95
+EMPTY_BOX_MAX_COLOURS = 200
+LAST_STALE_MEASUREMENT = {}
 
 
 def stale_frame_check(path):
@@ -155,7 +169,10 @@ def stale_frame_check(path):
     except Exception as error:  # noqa: BLE001 - a broken capture is a failure, not a skip
         print("FAIL the stale-frame check could not read the capture: " + repr(error))
         return False
-    ok = len(colours) <= 3 and coverage >= 0.98
+    ok = len(colours) <= EMPTY_BOX_MAX_COLOURS and coverage >= EMPTY_BOX_MIN_COVERAGE
+    LAST_STALE_MEASUREMENT.clear()
+    LAST_STALE_MEASUREMENT.update({"colours": len(colours), "coverage": round(coverage, 4),
+                                   "box": EMPTY_BOX, "frame": os.path.basename(path)})
     print(("PASS " if ok else "FAIL ")
           + "no stale frame under the selected tab :: colours=%d dominant-coverage=%.3f"
           % (len(colours), coverage))
@@ -215,17 +232,19 @@ def main():
         entry = capture(token, handle, "dashboard-%02d-tab" % index, report)
         seen.append(entry.get("sha256"))
 
-        # The Execution Log tab is the one with an empty body big enough to prove nothing is showing
-        # through it. Identify it by its own column headers, not by position in the cycle.
+        # The Tasks tab is the one with a body that stays empty for the whole run, which is what makes
+        # it proof that nothing is showing through. Identify it by its own column headers - ATTEMPTS
+        # and STATE are on no other tab - not by position in the cycle.
         ok_texts, found_texts = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
         if ok_texts:
             names = [str(e.get("name", "")) for e in (found_texts.get("data") or {}).get("elements", [])]
-            if any("ACTOR" in n.upper() for n in names) and any("DECISION" in n.upper() for n in names):
+            if any("ATTEMPTS" in n.upper() for n in names) and any(n.strip().upper() == "STATE" for n in names):
                 copied = entry.get("copied_to")
                 if copied and os.path.exists(copied):
                     stale_ok = stale_frame_check(copied)
                     report.append({"ok": stale_ok, "tool": "stale_frame_check", "path": copied,
-                                   "box": EMPTY_BOX, "tab": "execution-log"})
+                                   "box": EMPTY_BOX, "tab": "tasks",
+                                   "measurement": dict(LAST_STALE_MEASUREMENT)})
                     if not stale_ok:
                         stale_failed.append(index)
         if len(seen) > 1 and seen[0] == seen[-1]:
