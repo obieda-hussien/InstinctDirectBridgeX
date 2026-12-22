@@ -237,6 +237,11 @@ Section "Bridge" SecBridge
 SectionEnd
 
 Section "Uninstall"
+  ; A process cannot remove the directory it is working in, and Start-Process leaves the working directory
+  ; at the executable's own folder. That is what run 51109251831 showed: nothing left behind, nothing still
+  ; running, and the install directory still there - empty and undeletable. Move out of it first.
+  SetOutPath "$PLUGINSDIR"
+
   ; Kill switch on removal: stop the bridge, which takes its tunnel agent and its OmniLink sidecar with
   ; it. /t kills the process tree, and the bridge puts both children in a kill-on-close job object as
   ; well, so the tree is already gone when this runs even if the bridge itself died first. Without that
