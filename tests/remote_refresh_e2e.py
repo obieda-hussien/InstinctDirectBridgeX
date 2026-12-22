@@ -143,8 +143,11 @@ def main():
            status == 400 and "invalid_grant" in body, str(status) + " " + body[:160])
 
     # 7. The rest of the OAuth surface stays off the origin port.
-    status, _, body = request("GET", ORIGIN + "/.well-known/oauth-authorization-server")
-    record("the rest of the OAuth surface is still 404 on the origin port", status == 404, status)
+    status, _, body = request("GET", ORIGIN + "/.well-known/oauth-protected-resource")
+    record("the discovery document the 401 advertises answers on the origin port", status == 200, status)
+
+    status, _, body = request("GET", ORIGIN + "/oauth/authorize")
+    record("the consent page is still 404 on the origin port", status == 404, status)
 
     failed = [name for name, ok, _ in results if not ok]
     print("\n%d checks, %d failed" % (len(results), len(failed)))
