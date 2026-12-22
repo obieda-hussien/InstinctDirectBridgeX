@@ -41,7 +41,10 @@ ${StrStr}
 ; the copy would silently leave the old binary in place, so the install stops before touching
 ; anything. That silent half-update is the defect this exists to prevent.
 !macro StopBridgeProcess IMAGENAME FRIENDLY
-  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /f /im "${IMAGENAME}"'
+  ; /t kills the process tree. The OmniLink sidecar is a java process the bridge starts, so without the
+  ; tree it outlives a bridge killed by image name and keeps the old jar and runtime open while the new
+  ; files are copied.
+  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /f /t /im "${IMAGENAME}"'
   Pop $R9
   Pop $R8
   Sleep 400
@@ -87,6 +90,23 @@ Function VerifyShippedBinary
     Call FailInstall
   ${EndIf}
   Pop $0
+FunctionEnd
+
+; The OmniLink runtime has no release version of its own, so the file that can prove a copy is checked by
+; its file version - the same evidence VerifyShippedBinary uses for the three binaries. java.exe carries
+; one; a copy that did not happen leaves the previous runtime behind.
+; $0 = the shipped copy, $1 = the path under $INSTDIR.
+Function VerifyShippedFileVersion
+  Pop $1
+  Pop $0
+  ${GetFileVersion} "$0" $R8
+  ${GetFileVersion} "$INSTDIR\$1" $R9
+  ${If} $R8 != ""
+  ${AndIf} $R9 != ""
+  ${AndIf} $R8 != $R9
+    Push "Installation incomplete.$\r$\n$\r$\n$1 is version $R9 but this installer ships $R8. The file could not be replaced, most likely because it was still running.$\r$\n$\r$\nClose the bridge, then run this installer again. Your data directory and pairing are untouched."
+    Call FailInstall
+  ${EndIf}
 FunctionEnd
 
 Name "Instinct Direct Bridge X"
@@ -144,8 +164,37 @@ Section "Bridge" SecBridge
   ; OmniLink: the sidecar jar and the runtime it needs. Copied as a directory so the runtime's own layout
   ; is preserved; the bridge looks for it under omni\ before it looks for a Java on the machine.
   !if "${OMNI_DIR}" != ""
+    ; A java sidecar from the previous install does not die with the bridge by name, and NSIS File skips a
+    ; file it cannot replace without saying so. Ask before copying: if the old jar cannot be opened for
+    ; writing, something still holds it and the copy below would be a silent no-op.
+    ${If} ${FileExists} "$INSTDIR\omni\omni-sidecar.jar"
+      ClearErrors
+      FileOpen $9 "$INSTDIR\omni\omni-sidecar.jar" a
+      ${If} ${Errors}
+        Push "The OmniLink sidecar from the previous install is still running and holding omni\omni-sidecar.jar.$\r$\n$\r$\nClose the bridge, then run this installer again. Your data directory and pairing are untouched."
+        Call FailInstall
+      ${EndIf}
+      FileClose $9
+    ${EndIf}
+
+    ; The runtime file this installer carries, kept apart so it can be compared with what lands in $INSTDIR.
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File /oname=shipped-omni-java.exe "${OMNI_DIR}\omni-runtime\bin\java.exe"
+
+    ; The jar arrives under a temporary name and is renamed into place: a rename cannot leave half a file
+    ; behind, and it fails when a running java still holds the old jar - the state a previous sidecar
+    ; leaves. The temporary file surviving the rename is the proof that it did not happen.
     SetOutPath "$INSTDIR\omni"
-    File "${OMNI_DIR}\omni-sidecar.jar"
+    File /oname=omni-sidecar.jar.new "${OMNI_DIR}\omni-sidecar.jar"
+    Delete "$INSTDIR\omni\omni-sidecar.jar"
+    ClearErrors
+    Rename "$INSTDIR\omni\omni-sidecar.jar.new" "$INSTDIR\omni\omni-sidecar.jar"
+    ${If} ${Errors}
+    ${OrIf} ${FileExists} "$INSTDIR\omni\omni-sidecar.jar.new"
+      Push "Installation incomplete.$\r$\n$\r$\nThe OmniLink sidecar could not be replaced: omni\omni-sidecar.jar is still held by a running java process, so the new bridge would start the previous sidecar.$\r$\n$\r$\nClose the bridge, then run this installer again. Your data directory and pairing are untouched."
+      Call FailInstall
+    ${EndIf}
     SetOutPath "$INSTDIR\omni\omni-runtime"
     File /r "${OMNI_DIR}\omni-runtime\*.*"
     SetOutPath "$INSTDIR"
@@ -158,6 +207,14 @@ Section "Bridge" SecBridge
   Call VerifyShippedBinary
   Push "Bridge.Elevated.exe"
   Call VerifyShippedBinary
+
+  ; The runtime's java.exe is the file a running sidecar holds, so its version is read back from the
+  ; install the way the three binaries are. The jar was proved by the rename above.
+  !if "${OMNI_DIR}" != ""
+    Push "$PLUGINSDIR\shipped-omni-java.exe"
+    Push "omni\omni-runtime\bin\java.exe"
+    Call VerifyShippedFileVersion
+  !endif
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.
