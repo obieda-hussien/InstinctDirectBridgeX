@@ -153,6 +153,12 @@ public sealed class AdminApiClient : IDisposable
     public Task<AutoConnectDto?> SetAutoConnectAsync(bool enabled, CancellationToken ct = default)
         => SendAsync<AutoConnectDto>(HttpMethod.Post, "/tunnel/auto-connect", JsonContent.Create(new { enabled }), ct);
 
+    public Task<StartupDto?> GetStartupAsync(CancellationToken ct = default)
+        => SendAsync<StartupDto>(HttpMethod.Get, "/startup", null, ct);
+
+    public Task<StartupDto?> SetStartupAsync(bool enabled, CancellationToken ct = default)
+        => SendAsync<StartupDto>(HttpMethod.Post, "/startup", JsonContent.Create(new { enabled }), ct);
+
     public Task<TunnelStartResultDto?> StartTunnelAsync(CancellationToken ct = default)
         => SendAsync<TunnelStartResultDto>(HttpMethod.Post, "/tunnel/start", null, ct);
 

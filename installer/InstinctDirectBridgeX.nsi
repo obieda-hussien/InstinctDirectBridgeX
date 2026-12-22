@@ -104,6 +104,9 @@ Section "Uninstall"
   Delete "$DESKTOP\Instinct Bridge.lnk"
   Delete "$DESKTOP\Instinct Bridge Dashboard.lnk"
 
+  ; Start with Windows is opt-in and per-user; removing it here means an uninstall cannot leave a
+  ; machine that keeps launching a program that is no longer installed.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "InstinctDirectBridgeX"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX"
   DeleteRegKey HKCU "Software\InstinctDirectBridgeX"
 

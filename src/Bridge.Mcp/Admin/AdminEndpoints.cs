@@ -231,6 +231,33 @@ public static class AdminEndpoints
                 statusCode: ok ? 200 : 502);
         });
 
+        // Start with Windows: a per-user Run value, off until the owner ticks the box. It launches the
+        // host at sign-in and nothing else - the tunnel keeps its own flag, so starting the bridge never
+        // exposes the machine. The uninstaller deletes this value; see StartupRegistration for why it is
+        // sign-in and not a service.
+        group.MapGet("/startup", () => Results.Json(new
+        {
+            Supported = StartupRegistration.IsSupported,
+            Enabled = StartupRegistration.IsSupported && StartupRegistration.IsEnabled()
+        }));
+
+        group.MapPost("/startup", (StartupRequest? request) =>
+        {
+            var wanted = request?.Enabled ?? false;
+            if (!StartupRegistration.IsSupported)
+                return Results.Json(new { enabled = false, supported = false,
+                    detail = "this build only registers a start-up entry on Windows" });
+
+            var host = Path.Combine(AppContext.BaseDirectory, "InstinctBridgeX.exe");
+            var ok = wanted ? StartupRegistration.Enable(host) : StartupRegistration.Disable();
+            audit.Record("dashboard", "startup", ok ? (wanted ? "enabled" : "disabled") : "failed",
+                target: StartupRegistration.ValueName,
+                detail: wanted
+                    ? "the bridge will start when the owner signs in; the tunnel keeps its own flag"
+                    : "the bridge will not start by itself at sign-in");
+            return Results.Json(new { enabled = StartupRegistration.IsEnabled(), supported = true });
+        });
+
         group.MapPost("/tunnel/auto-connect", (AutoConnectRequest? request) =>
         {
             var enabled = request?.Enabled ?? false;
@@ -272,6 +299,8 @@ public static class AdminEndpoints
     public sealed record TunnelTokenRequest(string? Token);
 
 public sealed record AutoConnectRequest(bool Enabled);
+
+record StartupRequest(bool Enabled);
 
     private static (int Running, int Pending) CountTasks(BridgeDatabase db)
     {

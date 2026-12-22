@@ -282,6 +282,23 @@ def main():
             print("back on the first tab after %d tabs" % index)
             break
 
+    # Start with Windows lives on the Status tab, which is where the walk ends. The label is the thing he
+    # reads before deciding, so the assertion is on the words, and the capture is the evidence that it is
+    # a real checkbox on a real frame rather than an element in a tree.
+    startup = {"found": False, "label": None, "screenshot": None}
+    ok_names, found_names = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+    if ok_names:
+        for element in (found_names.get("data") or {}).get("elements", []):
+            name = str(element.get("name", ""))
+            if "sign in to Windows" in name:
+                startup["found"] = True
+                startup["label"] = name
+                break
+    entry = capture(token, handle, "start-with-windows", report, {"startup": startup})
+    startup["screenshot"] = entry.get("copied_to")
+    print(("PASS " if startup["found"] else "FAIL ")
+          + "the start-with-Windows checkbox is on the Status tab and says what it does :: " + str(startup["label"]))
+
     # Pairing: the call that issues a code is a POST, and it is the one that broke on his machine.
     # Walk to the last tab, press its button, and read the result out of the window.
     pairing = {"attempted": False, "ok": False, "texts": []}

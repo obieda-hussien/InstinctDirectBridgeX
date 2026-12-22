@@ -186,6 +186,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Whether the bridge starts itself when the owner signs in. It launches the host and
+    /// nothing else: the tunnel keeps its own flag, so this never exposes the machine by itself.</summary>
+    private bool _startWithWindows;
+    public bool StartWithWindows
+    {
+        get => _startWithWindows;
+        set
+        {
+            if (!Set(ref _startWithWindows, value)) return;
+            Raise(nameof(StartWithWindowsText));
+            _ = SetStartWithWindowsAsync(value);
+        }
+    }
+
+    public string StartWithWindowsText => StartWithWindows
+        ? "Start with Windows: ON. The bridge starts when you sign in, so it is already running when you come back to the machine."
+        : "Start with Windows: OFF. After a restart the bridge does not start until you open it.";
+
+    private async Task SetStartWithWindowsAsync(bool enabled)
+    {
+        var result = await _api.SetStartupAsync(enabled);
+        if (result is null)
+        {
+            ErrorText = "Could not change the start-up setting: " + (_api.LastError ?? "no answer from the bridge");
+            return;
+        }
+        // The bridge is the source of truth: a Run value that could not be written must not show as ticked.
+        if (result.Enabled != enabled)
+        {
+            _startWithWindows = result.Enabled;
+            Raise(nameof(StartWithWindows));
+            Raise(nameof(StartWithWindowsText));
+        }
+    }
+
     private string _tunnelAgentPath = "";
     public string TunnelAgentPath
     {
@@ -352,6 +387,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _tunnelAutoConnect = tunnel.AutoConnect;
         Raise(nameof(TunnelAutoConnect));
         Raise(nameof(TunnelAutoConnectText));
+        var startup = await _api.GetStartupAsync();
+        if (startup is not null)
+        {
+            _startWithWindows = startup.Enabled;
+            Raise(nameof(StartWithWindows));
+            Raise(nameof(StartWithWindowsText));
+        }
         TunnelOrigin = !string.IsNullOrWhiteSpace(tunnel.PublicUrl) ? tunnel.PublicUrl!.TrimEnd('/')
             : !string.IsNullOrWhiteSpace(tunnel.ConfiguredHostname) ? "https://" + tunnel.ConfiguredHostname.TrimEnd('/')
             : !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress) ? tunnel.LastKnownAddress!.TrimEnd('/')

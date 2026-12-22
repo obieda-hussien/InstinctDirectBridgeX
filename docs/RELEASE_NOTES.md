@@ -1,3 +1,41 @@
+# Release notes - v0.7.0-pre
+
+Pre-release. The bridge can now start itself when you sign in to Windows, and only when you tick the box.
+
+## "Start the bridge when I sign in to Windows"
+
+A checkbox on the Status tab, off by default. It writes one per-user value,
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` -> `InstinctDirectBridgeX`, holding the quoted path
+of the host binary and nothing else. No administrator rights, no service, no scheduled task.
+
+**Starting the bridge is not exposing it.** The value launches the host; the tunnel keeps its own flag, so
+a machine that has never been connected does not become reachable because of this. The line under the
+checkbox says so in the same words.
+
+**Sign-in, not boot, and that is deliberate.** A Run entry starts in the owner's interactive session, which
+is the only place this product works: screenshots, clicks and UI automation need a desktop. A service or a
+scheduled task would run in session 0 with no desktop, and would give a bridge that answers shell but
+cannot see the screen - worse than one that is honestly not running. That reasoning is in the code comment
+so it does not get "fixed" into a service later.
+
+**Uninstall removes it**, so a machine cannot keep launching a program that is no longer installed
+(`InstinctDirectBridgeX.nsi`, `DeleteRegValue` in the uninstall section).
+
+## Verified
+
+- 160 unit tests, including that the Run command quotes a path with spaces and adds no arguments, that the
+  value name is the one the uninstaller deletes, and that a platform without a Run key reports unsupported
+  instead of throwing.
+- The dashboard probe asserts the checkbox is on the Status tab with its plain-words label, and captures
+  the frame as `start-with-windows.png` in the dashboard evidence.
+
+## Still not proven
+
+- The sign-in itself. Nothing here can log in to a machine; what is proven is the value written, the value
+  read back, the label, and the uninstaller deleting it.
+- That the host starts cleanly at login on his machine. The upgrade path and a manual launch are proven;
+  a login is not.
+
 # Release notes - v0.6.1-pre
 
 Pre-release. One defect, found from outside the machine: a paired client could not renew itself, so a

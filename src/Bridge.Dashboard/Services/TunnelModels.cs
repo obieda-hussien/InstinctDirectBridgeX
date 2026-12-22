@@ -28,3 +28,5 @@ public sealed record TunnelStartResultDto(bool Ok, string? PublicUrl, string? Er
 public sealed record TunnelStopResultDto(bool Ok, string? Error, bool Running, string? PublicUrl, string? Note);
 
 public sealed record AutoConnectDto(bool AutoConnect);
+
+public sealed record StartupDto(bool Enabled, bool Supported);

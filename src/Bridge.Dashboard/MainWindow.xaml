@@ -173,6 +173,14 @@
                                 </StackPanel>
                             </Border>
                         </WrapPanel>
+                        <!-- Names the behaviour, not the mechanism: he reads this once and decides. -->
+                        <CheckBox Content="Start the bridge when I sign in to Windows"
+                                  IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
+                                  Foreground="{StaticResource TextPrimary}" Margin="0,16,0,0" />
+                        <TextBlock Text="{Binding StartWithWindowsText}" Style="{StaticResource MutedText}"
+                                   TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0"
+                                   Text="This only starts the bridge. It does not open the tunnel: internet access still needs Connect on the Internet Access tab." />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
