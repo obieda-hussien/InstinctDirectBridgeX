@@ -46,13 +46,23 @@ IP address, a port, a path, a bare word) is refused with a reason instead of bei
 The value is validated in `Bridge.Core/Configuration/TunnelHostname.cs` and persisted by
 `BridgeConfigWriter`, which rewrites only that one key and refuses to touch a config file it cannot parse.
 
-## What is not verified in this build
+## The upgrade from 0.7.2, and what is still not verified
 
-The upgrade path from 0.7.2 was **not** verified in this release. The 0.7.2-pre artifact is no longer
-published, so the CI step that installs it and upgrades over it reports SKIP instead of running; the
-owner runs that check on his own laptop with the saved installer. Every other part of the installer gate
-ran on Windows: fresh install, start, uninstall with nothing left behind, reinstall, and the refusal of a
-deliberately wrong installer version.
+The in-place upgrade from 0.7.2 to 1.0.0 was run on the owner's own machine, over his real install and his
+real data, and the data survived: after the upgrade the execution log still held the rows written before
+it, and the install reported 1.0.0. That result is evidence the binaries were replaced in place rather
+than a second copy landing beside the old one - the installer checks the version of all three shipped
+binaries after the copy and refuses to finish if one of them is still the old one.
+
+The automated version of that check is still **not** green. CI cannot fetch the 0.7.2-pre installer any
+more, because it is no longer published, so the windows-e2e step that installs it and upgrades over it
+reports SKIP instead of running. The assertions it would have made - a marker file in the data directory,
+the admin token, the database and an old journal row all surviving - were not made by it. The evidence
+above comes from one real upgrade on one machine, not from that gate, and the gate is not being called
+green.
+
+Everything else in the installer gate did run on Windows: fresh install, start, uninstall with nothing
+left behind, reinstall, and the refusal of a deliberately wrong installer version.
 
 ## Not in this release
 
