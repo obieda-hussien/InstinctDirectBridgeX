@@ -20,6 +20,27 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: the version files are readable, and the numbers agree
+        # Twice tonight a version bump was written to the worktree and did not reach the commit: once
+        # because git's stat cache treated the file as unchanged, once because the committed blob was
+        # 648 bytes of NULs. Both would have shipped an installer stamped with the previous version and
+        # nothing would have complained. This fails fast instead, before the build.
+        run: |
+          python3 -c "
+          import sys, xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse('Directory.Build.props')
+          except Exception as error:
+              sys.exit('Directory.Build.props is not readable XML: %r' % (error,))
+          values = {element.tag: (element.text or '').strip() for element in tree.getroot().iter()}
+          version = values.get('Version', '')
+          installer = values.get('BridgeInstallerVersion', '')
+          print('Version=%r BridgeInstallerVersion=%r' % (version, installer))
+          if not version or not installer:
+              sys.exit('a version is missing from Directory.Build.props')
+          if not installer.startswith(version):
+              sys.exit('BridgeInstallerVersion %r does not start with Version %r' % (installer, version))
+          "
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: unit tests
