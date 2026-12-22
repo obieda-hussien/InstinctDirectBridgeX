@@ -240,6 +240,22 @@ jobs:
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           } else { Say "  installed host missing" }
 
+          Say "== nothing outlives the bridge =="
+          # The OmniLink sidecar is a java process the bridge starts, and it used to outlive a hard kill of
+          # the bridge: it held omni\omni-runtime open, so the uninstall could never remove the directory.
+          # The bridge now puts it in a kill-on-close job object. This asserts that directly, where the
+          # bridge is stopped, instead of only inferring it from what the uninstaller leaves behind - so a
+          # failure says which of the two broke.
+          $left = @()
+          for ($i = 0; $i -lt 20; $i++) {
+            $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$install*" })
+            if ($left.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 500
+          }
+          $leftNames = @($left | ForEach-Object { $_.ProcessName + "(" + $_.Id + ")" }) -join ", "
+          Say ("  still running after the bridge stopped: " + $leftNames)
+          if ($left.Count -gt 0) { throw ("a process from the install directory outlived the bridge: " + $leftNames) }
+
           Say "== user data survives? =="
           $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
           Say ("  data dir: " + $data + " exists: " + (Test-Path $data))
