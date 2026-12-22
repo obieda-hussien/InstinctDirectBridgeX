@@ -44,13 +44,39 @@ def pair():
     return post("/pair", {"code": code, "client_name": "coldstart probe"}, {})["access_token"]
 
 
-def call(token, tool, arguments):
-    body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
-                       "params": {"name": tool, "arguments": arguments}}).encode()
+_SESSION = {"id": None, "token": None}
+
+
+def _ensure_session(token):
+    """Initialize once and keep the Mcp-Session-Id: the endpoint is stateful since 0.6.0, and a tools/call
+    without the id the server hands out at initialize is answered 400 by design."""
+    if _SESSION["id"] and _SESSION["token"] == token:
+        return _SESSION["id"]
+    body = json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize",
+                       "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                                  "clientInfo": {"name": "coldstart-probe", "version": "1"}}}).encode()
     request = urllib.request.Request(URL, data=body, method="POST",
                                      headers={"Content-Type": "application/json",
                                               "Accept": "application/json, text/event-stream",
                                               "Authorization": "Bearer " + token})
+    with open_url(request, 30) as response:
+        session_id = response.headers.get("Mcp-Session-Id")
+        response.read()
+    _SESSION["id"] = session_id
+    _SESSION["token"] = token
+    return session_id
+
+
+def call(token, tool, arguments):
+    body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode()
+    headers = {"Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream",
+               "Authorization": "Bearer " + token}
+    session_id = _ensure_session(token)
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    request = urllib.request.Request(URL, data=body, method="POST", headers=headers)
     with open_url(request, 90) as response:
         raw = response.read().decode("utf-8", "replace")
     payload = None
