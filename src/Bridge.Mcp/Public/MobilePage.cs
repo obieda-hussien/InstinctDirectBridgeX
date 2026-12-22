@@ -35,6 +35,9 @@ public sealed record MobileView(
     string OmniLine,
     string LastAudit,
     int Waiting,
+    /// <summary>True when this page was reached through the tunnel: what it shows is narrowed for a
+    /// provider that terminates TLS and reads the traffic. On loopback nothing is hidden from the owner.</summary>
+    bool ThroughTunnel,
     IReadOnlyList<MobileNote> Notes,
     IReadOnlyList<MobileApprovalRow> Approvals,
     IReadOnlyList<MobileSession> Sessions,
@@ -217,7 +220,8 @@ public static class MobilePage
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(Build(options, db, runtime, audit, omni, tunnel, confirmations));
+            return Results.Json(Build(options, db, runtime, audit, omni, tunnel, confirmations,
+                context.Connection.LocalPort == options.Tunnel.OriginPort));
         });
 
         // The page's one write: a line for a running session. It cannot start work, change a switch or
@@ -258,12 +262,13 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
-            return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations)), "text/html; charset=utf-8");
+            var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
+            return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel)), "text/html; charset=utf-8");
         });
     }
 
     public static MobileView Build(BridgeOptions options, BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit,
-        OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
+        OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations, bool throughTunnel = false)
     {
         var devices = new List<MobileDevice>();
         try
@@ -286,7 +291,8 @@ public static class MobilePage
         try
         {
             actions.AddRange(audit.Tail(30).Select(e => new MobileAction(
-                e.Ts.ToString("HH:mm:ss"), e.Actor, e.Action, e.ToolName ?? "", e.Decision, OneLine(e.Detail))));
+                e.Ts.ToString("HH:mm:ss"), e.Actor, e.Action, e.ToolName ?? "", e.Decision,
+                OneLine(e.Detail))));
         }
         catch (Exception) { }
 
@@ -299,7 +305,9 @@ public static class MobilePage
         try
         {
             approvals.AddRange(confirmations.Waiting().Select(p => new MobileApprovalRow(
-                p.Id, p.Tool, p.Target ?? "", Ago(p.CreatedAt.ToString("O"), DateTimeOffset.UtcNow), p.Nonce)));
+                p.Id, p.Tool,
+                p.Target ?? "",
+                Ago(p.CreatedAt.ToString("O"), DateTimeOffset.UtcNow), p.Nonce)));
         }
         catch (Exception) { }
 
@@ -352,6 +360,7 @@ public static class MobilePage
             OmniLine: omniLine,
             LastAudit: audit.LastTimestamp() ?? "never",
             Waiting: waiting,
+            ThroughTunnel: throughTunnel,
             Notes: notes,
             Approvals: approvals,
             Sessions: sessions,
@@ -381,6 +390,16 @@ public static class MobilePage
         if (agent.Contains("Android", StringComparison.OrdinalIgnoreCase)) return "Android";
         if (agent.Length == 0) return "a phone";
         return agent.Length > 24 ? agent[..24] : agent;
+    }
+
+    /// <summary>The last part of a path, with no directory and no user name in it.</summary>
+    private static string FileName(string? target)
+    {
+        var text = (target ?? "").Trim();
+        if (text.Length == 0) return "";
+        var cut = text.LastIndexOfAny(new[] { '\\', '/' });
+        var name = cut >= 0 ? text[(cut + 1)..] : text;
+        return name.Length == 0 ? "(a folder)" : name;
     }
 
     private static string Short(string id) => id.Length <= 10 ? id : id[..10];
@@ -568,7 +587,8 @@ public static class MobilePage
             foreach (var approval in view.Approvals)
             {
                 html.Append("<tr><td><b>").Append(H(approval.Tool)).Append("</b> <span class=\"k\">").Append(H(Short(approval.Id)))
-                    .Append("</span><br><code>").Append(H(approval.Target)).Append("</code><br><span class=\"k\">asked ")
+                    .Append("</span><br><code>").Append(H(view.ThroughTunnel ? FileName(approval.Target) : approval.Target))
+                    .Append("</code><br><span class=\"k\">asked ")
                     .Append(H(approval.Age)).Append("</span><br>")
                     .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))
                     .Append("\" data-decision=\"approve\" class=\"ap\">Approve</button> ")
@@ -607,7 +627,8 @@ public static class MobilePage
         html.Append("<h2>Devices</h2><table>");
         if (view.Devices.Count == 0) html.Append("<tr><td class=\"k\">none yet</td></tr>");
         foreach (var device in view.Devices)
-            html.Append("<tr><td>").Append(H(device.Kind)).Append("<br><span class=\"k\">").Append(H(device.Remote))
+            html.Append("<tr><td>").Append(H(device.Kind)).Append("<br><span class=\"k\">")
+                .Append(H(view.ThroughTunnel ? "hidden over the tunnel" : device.Remote))
                 .Append("</span></td><td class=\"k\">").Append(H(device.When)).Append("</td></tr>");
         html.Append("</table>");
 
@@ -618,7 +639,10 @@ public static class MobilePage
             html.Append("<tr><td class=\"k\">").Append(H(action.When)).Append("<br>").Append(H(action.Actor)).Append("</td><td>")
                 .Append(H(action.Action));
             if (action.Tool.Length > 0) html.Append(" <code>").Append(H(action.Tool)).Append("</code>");
-            html.Append("<br><span class=\"k\">").Append(H(action.Decision)).Append(" ").Append(H(action.Detail)).Append("</span></td></tr>");
+            // A journal detail names the target of a call - a path or a command line - so it is the one
+            // field that is dropped rather than shortened on the tunnel hop.
+            html.Append("<br><span class=\"k\">").Append(H(action.Decision))
+                .Append(view.ThroughTunnel || action.Detail.Length == 0 ? "" : " " + H(action.Detail)).Append("</span></td></tr>");
         }
         html.Append("</table>");
         html.Append("</body></html>");

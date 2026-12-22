@@ -133,7 +133,7 @@ public sealed class MobilePageTests : IDisposable
     public void The_page_carries_no_inline_script_and_no_handler_attributes()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
-            "running", "just now", 0, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
+            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
             new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
             Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
 
@@ -165,10 +165,36 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void Over_the_tunnel_the_page_shows_less_than_it_does_at_home()
+    {
+        MobileView View(bool throughTunnel) => new MobileView(
+            "this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "", "running", "just now", 1,
+            throughTunnel,
+            new[] { new MobileNote("note-1", "task-1", "note text", DateTimeOffset.UtcNow, null) },
+            new[] { new MobileApprovalRow("req1234", "filesystem.delete", "C:\\Users\\abdul\\secret\\budget.xlsx", "1m ago", "nonce-abc") },
+            new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
+            new[] { new MobileDevice("laptop", "pair ok", "203.0.113.9", "now") },
+            new[] { new MobileAction("10:00:00", "dashboard", "tool", "shell.run", "allowed", "ran in C:\\Users\\abdul") });
+
+        var atHome = MobilePage.Render(View(false));
+        Assert.Contains("budget.xlsx", atHome);
+        Assert.Contains("C:\\Users\\abdul", atHome);                 // the owner on loopback sees the real path
+        Assert.Contains("203.0.113.9", atHome);
+
+        var overTunnel = MobilePage.Render(View(true));
+        Assert.Contains("budget.xlsx", overTunnel);                   // the file name is enough to decide
+        Assert.DoesNotContain("abdul", overTunnel);                   // no user name, no directory
+        Assert.DoesNotContain("C:\\Users", overTunnel);
+        Assert.DoesNotContain("203.0.113.9", overTunnel);             // no addresses on this hop
+        Assert.Contains("hidden over the tunnel", overTunnel);
+        Assert.DoesNotContain("ran in C:\\Users\\abdul", overTunnel);   // journal details carry paths too
+    }
+
+    [Fact]
     public void A_waiting_request_reaches_the_phone_with_what_it_has_to_sign()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
-            "running", "just now", 1, Array.Empty<MobileNote>(),
+            "running", "just now", 1, false, Array.Empty<MobileNote>(),
             new[] { new MobileApprovalRow("req1234", "filesystem.delete", "C:\\temp\\a.txt", "1m ago", "nonce-abc") },
             new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
             Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
@@ -332,7 +358,7 @@ public sealed class MobilePageTests : IDisposable
     public void The_state_a_machine_reads_carries_no_secret()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, true,
-            "https://example.invalid", "running", "just now", 1,
+            "https://example.invalid", "running", "just now", 1, false,
             Array.Empty<MobileNote>(),
             Array.Empty<MobileApprovalRow>(),
             new[] { new MobileSession("task-1", "running", "filesystem.read_text", "3m ago", "") },
@@ -355,6 +381,7 @@ public sealed class MobilePageTests : IDisposable
             DeviceName: "this machine", Version: "1.0.0", UptimeSeconds: 90, ListeningOn: "127.0.0.1:8787",
             Profile: "Standard", ToolsTotal: 12, TunnelUp: false, TunnelUrl: "", OmniLine: "running", LastAudit: "just now",
             Waiting: 0,
+            ThroughTunnel: false,
             Notes: new[] { new MobileNote("note-1", "task-0123456789", "look at the log first", DateTimeOffset.UtcNow, null) },
             Approvals: Array.Empty<MobileApprovalRow>(),
             Sessions: new[]
@@ -428,6 +455,7 @@ public sealed class MobilePageTests : IDisposable
             Version: "0.7.2", UptimeSeconds: 3600, ListeningOn: "https://127.0.0.1:8787",
             Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
             OmniLine: "unavailable: the OmniLink sidecar is not installed", LastAudit: "never", Waiting: 2,
+            ThroughTunnel: false,
             Notes: new[] { new MobileNote("note-1", "task-1", "<b>note</b>", DateTimeOffset.UtcNow, null) },
             Approvals: new[] { new MobileApprovalRow("req1234", "filesystem.delete", "<i>target</i>", "1m ago", "nonce-abc") },
             Sessions: new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "<i>x</i>") },
