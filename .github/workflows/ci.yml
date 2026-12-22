@@ -107,6 +107,20 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: cold client and session lifetime on a stateful endpoint (linux)
+        # The case a transport change breaks first and tests last: an agent that has never seen this
+        # bridge, connecting with no session of its own. Also pins the two costs of being stateful - a
+        # request without the session id is refused, and an abandoned session blocks nobody.
+        run: |
+          python3 -m pip install --quiet "mcp==2.3.0" "httpx2==2.14.0"
+          DATA="$(mktemp -d /tmp/bridge-session-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8864 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8864/health > /dev/null && break; done
+          python3 tests/mcp_session_e2e.py http://127.0.0.1:8864/mcp "$DATA"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:

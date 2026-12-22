@@ -49,6 +49,37 @@ def pair():
     return post("/pair", {"code": code, "client_name": "dashboard probe"}, {})["access_token"]
 
 
+_SESSION = {"id": None, "token": None}
+
+
+def _ensure_session(token):
+    """Initialize once and keep the Mcp-Session-Id.
+
+    Since 0.6.0 the endpoint runs stateful - a task that finishes after its own request ended can only be
+    pushed to the client that started it when the session survives that request - and the MCP spec
+    requires the client to send the id back on every later request. A request without it is answered 400,
+    so a probe that calls tools without initializing is testing the wrong thing.
+    """
+    if _SESSION["id"] and _SESSION["token"] == token:
+        return _SESSION["id"]
+    body = json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize",
+                       "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                                  "clientInfo": {"name": "bridge-probe", "version": "1"}}}).encode()
+    headers = {"Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream",
+               "Authorization": "Bearer " + token}
+    session_id = _ensure_session(token)
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    request = urllib.request.Request(URL, data=body, method="POST", headers=headers)
+    with open_url(request, 30) as response:
+        session_id = response.headers.get("Mcp-Session-Id")
+        response.read()
+    _SESSION["id"] = session_id
+    _SESSION["token"] = token
+    return session_id
+
+
 def call(token, tool, arguments):
     body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
                        "params": {"name": tool, "arguments": arguments}}).encode()

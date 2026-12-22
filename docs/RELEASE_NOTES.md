@@ -30,6 +30,23 @@ When a notification cannot be delivered, the bridge journals `task_notify` with 
 task carries on - a courtesy must never decide whether the work happened. The journal is how you tell
 "pushed and lost" from "never pushed".
 
+## What being stateful costs, and what bounds it
+
+**Sessions are bounded, and the bounds are set here rather than inherited.** An idle session is dropped
+after 30 minutes without a request (the SDK default is 2 hours) and at most 64 are tracked at once (the
+default is 10,000, which on a machine that stays up for days is a bound in name only). A dropped session
+costs a client one re-initialize; an unbounded dictionary costs the owner memory for as long as the
+machine is on.
+
+**A client must echo the session id.** `initialize` with no header is answered and the server returns an
+`Mcp-Session-Id`; every later request has to send it back, which the MCP specification requires of
+clients. A request without it is refused with 400 and a message that says why. That is asserted in the
+tests rather than discovered in the field.
+
+**The cold path still works, and it is tested.** An agent that has never seen this bridge, following
+`/install.md`, initializes with no session of its own, receives an id, and completes a tool call with it.
+An abandoned session - initialized and then dropped - does not block the next client.
+
 ## Verified
 
 - `tests/task_notifications_e2e.py`, 9 checks against a started host with the real Python MCP client, in
@@ -37,8 +54,14 @@ task carries on - a courtesy must never decide whether the work happened. The jo
   arrives after that request has ended, naming the task, the tool and `Completed`, at `info` level;
   `tasks.status` agrees with it; a task that fails arrives at `error` with state `Failed`; both are
   journalled as `task_notified`.
+- `tests/mcp_session_e2e.py`, 6 checks: a cold initialize is answered and issues a session id; the cold
+  client calls a tool with it; a call without it is refused with 400; an abandoned session does not block
+  a fresh one, which then works.
 - 157 unit tests, including the level for every task state and the assertion that `Unknown` is never
   reported as success.
+- The three probes that talk JSON-RPC by hand (`dashboard_probe`, `windows_smoke`, `shell_encoding_e2e`)
+  now initialize and carry the session id, because they are clients too and the endpoint no longer
+  pretends otherwise.
 
 ## Still not proven
 

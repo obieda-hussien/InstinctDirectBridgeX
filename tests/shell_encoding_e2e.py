@@ -27,13 +27,39 @@ def record(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + " :: " + str(detail)[:300])
 
 
-def call(tool, arguments, token):
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                       "params": {"name": tool, "arguments": arguments}}).encode()
+_SESSION = {"id": None, "token": None}
+
+
+def _ensure_session(token):
+    """Initialize once and keep the Mcp-Session-Id: the endpoint is stateful since 0.6.0, and a tools/call
+    without the id the server handed out at initialize is answered 400 by design."""
+    if _SESSION["id"] and _SESSION["token"] == token:
+        return _SESSION["id"]
+    body = json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize",
+                       "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                                  "clientInfo": {"name": "bridge-encoding-e2e", "version": "1"}}}).encode()
     request = urllib.request.Request(MAIN + "/mcp", data=body, method="POST",
                                      headers={"Authorization": "Bearer " + token,
                                               "Content-Type": "application/json",
                                               "Accept": "application/json, text/event-stream"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        session_id = response.headers.get("Mcp-Session-Id")
+        response.read()
+    _SESSION["id"] = session_id
+    _SESSION["token"] = token
+    return session_id
+
+
+def call(tool, arguments, token):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode()
+    headers = {"Authorization": "Bearer " + token,
+               "Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream"}
+    session_id = _ensure_session(token)
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    request = urllib.request.Request(MAIN + "/mcp", data=body, method="POST", headers=headers)
     with urllib.request.urlopen(request, timeout=60) as response:
         raw = response.read().decode()
     # Streamable HTTP answers as SSE; the last data line is the JSON-RPC result.

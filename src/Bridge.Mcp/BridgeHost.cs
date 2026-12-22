@@ -139,7 +139,17 @@ public static class BridgeHost
             // never notify anyone. This bridge is one process on one machine, so session affinity costs
             // nothing here, and a client that keeps its Mcp-Session-Id gets the GET stream that makes a
             // notification deliverable.
-            .WithHttpTransport(transport => transport.Stateless = false)
+            .WithHttpTransport(transport =>
+            {
+                transport.Stateless = false;
+                // The bound on session state, stated rather than inherited. Idle sessions are dropped
+                // after 30 minutes without a request (the SDK default is 2 hours) and at most 64 are
+                // tracked at once (the default is 10,000, which on a machine that stays up for days is
+                // a bound in name only). A session that is dropped costs a client one re-initialize;
+                // an unbounded dictionary costs the owner memory for as long as the machine is on.
+                transport.IdleTimeout = TimeSpan.FromMinutes(30);
+                transport.MaxIdleSessionCount = 64;
+            })
             .WithToolsFromAssembly()
             .WithResourcesFromAssembly()
             .WithPromptsFromAssembly();
