@@ -9,3 +9,7 @@ publish/
 artifacts/
 *.exe
 installer/dist/
+
+# Python bytecode: a committed .pyc is a binary blob nobody can review.
+__pycache__/
+*.pyc

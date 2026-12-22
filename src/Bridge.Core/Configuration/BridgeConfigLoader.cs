@@ -72,7 +72,7 @@ public static class BridgeConfigLoader
           "Tunnel": {
             "Enabled": false,
             "Provider": "ngrok",
-            "PublicHostname": "<your-static-domain>.ngrok-free.dev"
+            "PublicHostname": ""
           }
         }
         """;

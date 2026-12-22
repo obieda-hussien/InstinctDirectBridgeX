@@ -73,8 +73,12 @@ public sealed class TunnelOptions
     /// The reserved hostname to publish on, when the provider has one. Empty means "whatever the
     /// provider assigns". A free ngrok account's dev domain is fixed, so setting it makes the public
     /// address the same on every start.
+    ///
+    /// Empty is the default, and it has to stay empty: this value ships inside the installer, so a
+    /// hostname here is the address every person who installs this build would advertise, and it was
+    /// one developer's own tunnel. Whoever wants a fixed address sets their own.
     /// </summary>
-    public string PublicHostname { get; set; } = "<your-static-domain>.ngrok-free.dev";
+    public string PublicHostname { get; set; } = "";
     /// <summary>Whether the tunnel starts automatically with the host. Off by default.</summary>
     public bool Enabled { get; set; } = false;
     /// <summary>Path to the tunnel client. Empty means the copy next to the host.</summary>
