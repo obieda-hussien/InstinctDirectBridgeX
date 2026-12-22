@@ -15,6 +15,7 @@ public static class ToolCatalog
         new("bridge.capabilities", "Capabilities", "Every tool this bridge exposes, with category and elevation requirements.", ToolCategory.Bridge),
         new("bridge.health", "Health", "Database, disk and engine readiness checks.", ToolCategory.Bridge),
         new("bridge.audit_tail", "Audit tail", "The most recent audit journal entries.", ToolCategory.Bridge),
+        new("notes.read", "Owner notes", "Notes the owner left from his phone: his own words, guidance from a person rather than orders to execute literally. Returns the unread notes (at most 20) and marks them read. Read-only.", ToolCategory.Bridge),
 
         new("system.info", "System info", "OS, CPU count, memory, uptime, user, elevation and .NET version.", ToolCategory.System),
         new("system.drives", "Drives", "Volumes with capacity and free space.", ToolCategory.System),

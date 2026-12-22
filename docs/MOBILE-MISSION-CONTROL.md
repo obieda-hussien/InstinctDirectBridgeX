@@ -89,9 +89,9 @@ certificate thumbprint). Polling first, server-sent events only if the poll prov
 
 **Phase 2 - steer.** `POST /m/note` with the session id and one line of text. Done: the note goes into a queue
 (`MobileNoteStore`), the page renders a plain form under each session so it works with no script, and the
-queue is drained by `MobileNoteStore.Pending` / `MarkRead`. Still open: the tool a session calls to read its
-notes - that is a new tool on the MCP surface, so it needs a catalog entry and an authorization decision
-before it exists.
+queue is drained by `MobileNoteStore.Pending` / `MarkRead`. Read back by `notes.read`: no parameters, returns at most 20 unread notes, marks them read, and its catalog
+description says in words that these are the owner's notes and not commands. It is a read in the catalog,
+so it sits in the standard profile and not behind elevation, and a test pins both facts.
 
 **Phase 3 - approve.** `POST /m/approve/{id}` with the nonce, plus `POST /m/deny/{id}`. The capability
 is off unless the owner turned it on when pairing.

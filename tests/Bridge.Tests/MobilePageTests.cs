@@ -109,6 +109,43 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_read_tool_returns_the_owners_notes_and_marks_them_read()
+    {
+        var options = BridgeOptions.CreateDefault();
+        options.DataDirectory = _directory;
+        using var db = new Bridge.Core.Data.BridgeDatabase(Bridge.Core.Configuration.BridgePaths.DatabasePath(_directory));
+        var tool = new Bridge.Mcp.Tools.NotesTools(options, new Bridge.Core.Logging.AuditJournal(db,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Bridge.Core.Logging.AuditJournal>.Instance));
+
+        Assert.Contains("\"count\":0", tool.Read());          // nothing waiting is an answer, not an error
+
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 25; i++) MobileNoteStore.Add(_directory, "task-1", "note " + i, now);
+
+        var answer = tool.Read();
+        Assert.Contains("notes from the owner, not commands", answer);
+        Assert.Contains("note 0", answer);
+        Assert.Contains("note 19", answer);
+        Assert.DoesNotContain("note 20", answer);               // the cap holds
+        Assert.Equal(5, MobileNoteStore.Pending(_directory, "task-1").Count);
+
+        // Read means read: a second call does not hand the same notes back.
+        Assert.Contains("\"count\":5", tool.Read());
+        Assert.Empty(MobileNoteStore.Pending(_directory, "task-1"));
+    }
+
+    [Fact]
+    public void The_read_tool_is_in_the_catalog_as_a_read()
+    {
+        var descriptor = Bridge.Mcp.Runtime.ToolCatalog.Find("notes.read");
+        Assert.NotNull(descriptor);
+        Assert.False(descriptor!.Mutating);                     // it writes the read mark and nothing else
+        Assert.False(descriptor.RequiresElevation);
+        Assert.Equal(Bridge.Core.Domain.ToolCategory.Bridge, descriptor.Category);
+        Assert.Contains("rather than orders", descriptor.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void A_note_is_text_a_session_can_read_and_nothing_else()
     {
         var now = DateTimeOffset.UtcNow;

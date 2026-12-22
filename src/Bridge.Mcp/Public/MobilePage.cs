@@ -59,6 +59,26 @@ public static class MobilePage
     public const string PairPath = Path + "/pair";
     public const string CookieName = "bridge_mobile";
 
+    /// <summary>
+    /// The policy every mobile response carries. It is a constant so a test can read it and pin it: no
+    /// script at all today (script-src 'none'), no framing, no referrer, nothing loaded from anywhere but
+    /// this origin. When phase 3 adds WebCrypto this line changes to script-src 'self' in the same commit
+    /// that adds the script file and its allow-list entry - never before it.
+    /// </summary>
+    public const string ContentSecurityPolicy =
+        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; " +
+        "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+    /// <summary>Headers that make a page on a phone a page and not a document: no framing, no sniffing, no leak.</summary>
+    public static void Harden(HttpResponse response)
+    {
+        response.Headers["Content-Security-Policy"] = ContentSecurityPolicy;
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers["X-Frame-Options"] = "DENY";
+        response.Headers.CacheControl = "no-store";
+    }
+
     public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
         BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
     {
@@ -67,6 +87,7 @@ public static class MobilePage
         // would be good for its whole lifetime. A code that dies on first use costs nothing when it leaks.
         app.MapGet(PairPath + "/{code}", (HttpContext context, string code) =>
         {
+            Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             if (!MobilePairingCodeStore.Redeem(options.DataDirectory, code, now))
                 return Results.Text("That code has expired or was already used. Ask the dashboard for a new one.",
@@ -90,6 +111,7 @@ public static class MobilePage
         // watch. Read-only, same cookie, same rule - no token in the URL, and nothing here can act.
         app.MapGet(Path + "/state.json", (HttpContext context) =>
         {
+            Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
             if (MobileSessionStore.Find(options.DataDirectory, token, now) is null)
@@ -107,6 +129,7 @@ public static class MobilePage
         // cannot leave a note here even if a browser decides to send the cookie.
         app.MapPost(Path + "/note", async (HttpContext context) =>
         {
+            Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
             if (session is null)
@@ -129,13 +152,13 @@ public static class MobilePage
 
         app.MapGet(Path, (HttpContext context) =>
         {
+            Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
             var session = MobileSessionStore.Find(options.DataDirectory, token, now);
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
-            context.Response.Headers.CacheControl = "no-store";
             return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations)), "text/html; charset=utf-8");
         });
     }
