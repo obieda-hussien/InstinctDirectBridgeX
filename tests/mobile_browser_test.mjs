@@ -115,8 +115,22 @@ try {
 
   // And the same call now runs, which is the only proof that the approval was real.
   const second = await askWrite();
-  check(second.status === 200 && !/owner confirmation required/.test(second.text),
-    'the same call runs after the phone approved it', second.text.slice(0, 200));
+  const ran = second.status === 200 && !/owner confirmation required/.test(second.text) && !/authorization\.denied/.test(second.text);
+  check(ran, 'the same call runs after the phone approved it', second.text.slice(0, 300));
+
+  if (!ran) {
+    // When this check fails, the answer is in the journal: who the guard thought was calling, what it
+    // decided and why. Printing the two bodies side by side is what turns "denied" into a reason.
+    console.log('  first call body:  ' + first.text.slice(0, 300));
+    console.log('  second call body: ' + second.text.slice(0, 300));
+    const log = await fetch(baseUrl + '/admin/log?limit=40', { headers: admin });
+    const rows = await log.json();
+    for (const row of rows) {
+      if (/authorization|confirmation/.test(row.action || '')) {
+        console.log('  journal: ' + JSON.stringify(row));
+      }
+    }
+  }
 } finally {
   await browser.close();
 }
