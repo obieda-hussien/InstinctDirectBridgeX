@@ -263,11 +263,21 @@ jobs:
       - name: upgrade over an existing install
         shell: pwsh
         run: |
-          # Install the previous published build, run it once so there is real state, then run the
-          # new installer over it and check that it upgraded in place rather than starting fresh.
+          # Install the previous published build, run it once so there is real state, then run the new
+          # installer over it and check that it upgraded in place rather than starting fresh.
+          #
+          # Every check here throws. The first version of this step printed "marker survived: False" and
+          # carried on, which reads in a log like a test and behaves like a comment.
+          $ErrorActionPreference = "Stop"
+          function Check($condition, $what) {
+            if (-not $condition) { throw ("FAILED: " + $what) }
+            Write-Host ("  ok: " + $what)
+          }
+
           $previous = Join-Path $env:RUNNER_TEMP "previous-setup.exe"
           $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
-          $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.2.2-pre"
+          # The version the owner is actually running, so the upgrade path is his and not a museum piece.
+          $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.7.2-pre"
           $asset = $release.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
           if (-not $asset) { throw "the previous release has no installer asset" }
           Write-Host ("previous: " + $asset.name + " " + $asset.size)
@@ -277,26 +287,39 @@ jobs:
 
           $install = Join-Path $env:LOCALAPPDATA "InstinctDirectBridgeX"
           $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
-          $report = Join-Path $env:RUNNER_TEMP "upgrade-report.txt"
-          function Say($text) { $text | Tee-Object -FilePath $report -Append | Write-Host }
+          $base = "https://127.0.0.1:8787/admin"
+          function Say($text) { $text | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP "upgrade-report.txt") -Append | Write-Host }
+
           Say "== install the previous build =="
           Start-Process -FilePath $previous -ArgumentList "/S" -Wait
-          Say ("  installed: " + (Test-Path $install))
+          Check (Test-Path $install) "the previous build installed"
           $oldHost = Join-Path $install "InstinctBridgeX.exe"
           $oldHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
           Say ("  previous host sha256: " + $oldHash)
 
           Say "== run it once so there is state to preserve =="
           $oldProcess = Start-Process -FilePath $oldHost -PassThru
-          for ($i = 0; $i -lt 40; $i++) {
+          for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Milliseconds 500
             $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
             if ($code -and $code -ne "000") { break }
           }
+          Check ($code -eq "200") "the previous build answers /health (got '$code')"
+
           $marker = Join-Path $data "upgrade-marker.txt"
           Set-Content -Path $marker -Value "written before the upgrade"
-          Say ("  marker written: " + (Test-Path $marker))
-          # Leave the host running on purpose: the upgrade has to stop it itself.
+          $tokenBefore = (Get-Content (Join-Path $data "dashboard.token") -Raw).Trim()
+          Check ($tokenBefore.Length -eq 64) "the admin token is 64 hex characters"
+
+          # The two switches live in bridge.db's settings table, so surviving them is evidence the database
+          # survived - a stronger claim than "the folder still exists".
+          $adminHeaders = @{ "X-Bridge-Admin-Token" = $tokenBefore }
+          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/elevation" -ContentType "application/json" -Body '{"enabled":false}' | Out-Null
+          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/confirmation-switch" -ContentType "application/json" -Body '{"decision":"off"}' | Out-Null
+          $elevationBefore = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/elevation").enabled
+          $confirmationBefore = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/confirmations").enabled
+          Check ($elevationBefore -eq $false) "the administrator switch is off before the upgrade"
+          Check ($confirmationBefore -eq $false) "the confirmation gate is off before the upgrade"
           Say ("  host left running with pid " + $oldProcess.Id)
 
           Say "== upgrade over it with the new installer =="
@@ -305,21 +328,45 @@ jobs:
           Start-Sleep -Seconds 2
           $newHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
           Say ("  installed host sha256 after upgrade: " + $newHash)
-          Say ("  files replaced: " + ($newHash -ne $oldHash))
-          Say ("  old host process gone: " + (-not (Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue)))
-          Say ("  install dir still one place: " + (Test-Path $install))
-          Say ("  data directory kept: " + (Test-Path $data))
-          Say ("  marker survived: " + (Test-Path $marker))
+          Check ($newHash -ne $oldHash) "the installed host was replaced by the new build"
+          Check (-not (Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue)) "the installer stopped the old host"
+          Check (Test-Path $install) "the install directory is still one place"
+          Check (Test-Path $marker) "a file in the data directory survived the upgrade"
+          Check ((Get-Content (Join-Path $data "dashboard.token") -Raw).Trim() -eq $tokenBefore) "the admin token survived the upgrade"
+          Check (Test-Path (Join-Path $data "bridge.db")) "the database survived the upgrade"
+
+          # Start the upgraded host and read the two settings back through its own API.
+          $newProcess = Start-Process -FilePath $oldHost -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+            if ($code -and $code -ne "000") { break }
+          }
+          Check ($code -eq "200") "the upgraded build answers /health"
+          $elevationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/elevation").enabled
+          $confirmationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/confirmations").enabled
+          Say ("  administrator switch after upgrade: " + $elevationAfter)
+          Say ("  confirmation gate after upgrade: " + $confirmationAfter)
+          Check ($elevationAfter -eq $false) "the administrator switch kept its value across the upgrade"
+          Check ($confirmationAfter -eq $false) "the confirmation gate kept its value across the upgrade"
+          Stop-Process -Id $newProcess.Id -Force -ErrorAction SilentlyContinue
+
           $dirs = Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object { $_.Name -like "*Instinct*" } | ForEach-Object { $_.Name }
           Say ("  instinct directories under LOCALAPPDATA: " + ($dirs -join ", "))
           $key = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" -ErrorAction SilentlyContinue
           Say ("  uninstall entry: " + $key.DisplayName + " " + $key.DisplayVersion)
+          $props = [xml](Get-Content Directory.Build.props)
+          $version = $props.Project.PropertyGroup.Version
+          Say ("  version in Directory.Build.props: " + $version)
+          Check ($key.DisplayVersion -like "$version*") "the uninstall entry names this build's version (got '$($key.DisplayVersion)')"
           $installDirKey = (Get-ItemProperty "HKCU:\Software\InstinctDirectBridgeX" -ErrorAction SilentlyContinue).InstallDir
           Say ("  install dir registry: " + $installDirKey)
 
           $uninstaller = Join-Path $install "Uninstall.exe"
           if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
-          Say ("  cleaned up: " + (-not (Test-Path $install)))
+          Check (-not (Test-Path $install)) "the uninstaller removed the install directory"
+          $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+          Check (($code -eq "000") -or (-not $code)) "nothing answers on the loopback port after uninstall (got '$code')"
       - name: the version check refuses a deliberately wrong version
         shell: pwsh
         run: |
