@@ -299,6 +299,67 @@ def main():
             print("back on the first tab after %d tabs" % index)
             break
 
+    # The confirmation gate, seen from the dashboard instead of the API: ask for a write, watch the row
+    # appear with its target, press Approve, and check that the same call then runs and the row leaves.
+    # A row that only appears in a unit test is a row nobody has clicked.
+    confirmation = {"reached": False, "refused": False, "row_seen": False, "ran": False, "row_left": False}
+
+    def texts_now():
+        ok_find, found_now = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+        if not ok_find:
+            return []
+        return [str(e.get("name", "")) for e in (found_now.get("data") or {}).get("elements", [])]
+
+    def go_to_tab(marker, tries=9):
+        for _ in range(tries):
+            if any(marker in text for text in texts_now()):
+                return True
+            call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
+            time.sleep(1.2)
+        return any(marker in text for text in texts_now())
+
+    confirmation["reached"] = go_to_tab("WAITING FOR YOU")
+    target = os.path.join(DATA_DIR, "smoke", "confirmation-probe.txt")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if confirmation["reached"]:
+        ok_ask, asked = call(token, "filesystem.write_text", {"path": target, "content": "confirmation probe\n"})
+        detail = "" if ok_ask else str(((asked or {}).get("error") or {}).get("detail") or "")
+        confirmation["refused"] = "owner confirmation required" in detail
+        print(("PASS " if confirmation["refused"] else "FAIL ")
+              + "a file write is refused until the owner answers :: " + detail[:160])
+
+        time.sleep(2)
+        capture(token, handle, "confirmation-01-waiting", report)
+        seen = texts_now()
+        confirmation["row_seen"] = any("confirmation-probe.txt" in text for text in seen)
+        print(("PASS " if confirmation["row_seen"] else "FAIL ")
+              + "the waiting request is on screen with its target")
+
+        approve_at = None
+        ok_find, found_buttons = call(token, "desktop.uia_find",
+                                      {"window_handle": handle, "control_type": "Button", "max": 300})
+        if ok_find:
+            for index_now, button_now in enumerate((found_buttons.get("data") or {}).get("elements", [])):
+                if str(button_now.get("name", "")).strip().lower() == "approve":
+                    approve_at = index_now
+                    break
+        if approve_at is not None:
+            call(token, "desktop.uia_action", {"window_handle": handle, "index": approve_at, "action": "invoke"})
+            time.sleep(2.5)
+            ok_ran, ran = call(token, "filesystem.write_text", {"path": target, "content": "confirmation probe\n"})
+            confirmation["ran"] = bool(ok_ran)
+            print(("PASS " if ok_ran else "FAIL ")
+                  + "after the owner approves, the same call runs :: " + json.dumps(ran)[:160])
+            time.sleep(1.5)
+            capture(token, handle, "confirmation-02-approved", report)
+            confirmation["row_left"] = not any("confirmation-probe.txt" in text for text in texts_now())
+            print(("PASS " if confirmation["row_left"] else "FAIL ")
+                  + "the answered request leaves the list")
+        else:
+            print("FAIL there was no Approve button to press on the Permissions tab")
+    else:
+        print("FAIL the Permissions tab was never reached")
+
     # Pairing: the call that issues a code is a POST, and it is the one that broke on his machine.
     # Walk to the last tab, press its button, and read the result out of the window.
     pairing = {"attempted": False, "ok": False, "texts": []}
@@ -501,9 +562,20 @@ def main():
     else:
         print("FAIL the Internet Access tab was never reached")
 
-    json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet},
+    json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet,
+               "confirmation": confirmation},
               open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
     print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
+    # Every check above prints its own PASS or FAIL; this is what makes a FAIL cost the job its green.
+    failed_checks = [c for c in report if not c.get("ok")]
+    if failed_checks:
+        print("%d checks failed: %s" % (len(failed_checks),
+              [c.get("copied_to") or c.get("tool") for c in failed_checks][:10]))
+        sys.exit(7)
+    if not (confirmation["reached"] and confirmation["refused"] and confirmation["row_seen"]
+            and confirmation["ran"] and confirmation["row_left"]):
+        print("the confirmation gate was not answered on screen: " + json.dumps(confirmation))
+        sys.exit(8)
     if not pairing["ok"]:
         print("the pairing code was not issued from the dashboard")
         sys.exit(4)

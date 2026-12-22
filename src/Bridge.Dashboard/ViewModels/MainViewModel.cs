@@ -663,9 +663,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try { ConfirmationsEnabled = confirmations.Enabled; }
         finally { _confirmationsLoading = false; }
 
-        Replace(Waiting, (confirmations.Waiting ?? Array.Empty<ConfirmationWaitingDto>())
+        var rows = (confirmations.Waiting ?? Array.Empty<ConfirmationWaitingDto>())
             .Select(row => new WaitingConfirmation(row, AnswerConfirmationAsync))
-            .ToList());
+            .ToList();
+        // Rebuilding the rows on every tick would swap the button under his finger while he is reaching
+        // for it. The list is only replaced when what is waiting actually changed.
+        var unchanged = rows.Count == Waiting.Count
+            && rows.Select(r => r.Id).SequenceEqual(Waiting.Select(w => w.Id));
+        if (!unchanged) Replace(Waiting, rows);
 
         WaitingHint = Waiting.Count switch
         {
