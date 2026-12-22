@@ -12,10 +12,54 @@ it usually repaints and looks correct, which is why this survived until now: it 
 is a missing opaque background.
 
 Fixed by giving the tab content the window's own background colour. The dashboard probe also moves the
-window to 0,0 before capturing and prints that it did, so a stale-pixel artifact cannot be mistaken for
-a rendering bug again - but the opaque background is the fix, not the move.
+window to 0,0, fits it inside the primary screen and prints the size it used, so a stale-pixel artifact
+cannot be mistaken for a rendering bug again - but the opaque background is the fix, not the move.
+
+## The probe reads pixels now, and its first two runs failed on itself
+
+Every text assertion in the probe passed while the frames were wrong, because UI Automation reports only
+the selected tab's elements even when the window still shows the previous tab underneath. So the probe
+now decodes the capture and asserts on a rectangle that a correct frame leaves uniformly empty: the body
+of the **Tasks** tab, which the probe never fills because it never runs a task. A stale frame paints the
+previous tab's rows into exactly that space.
+
+That check failed its first two Windows runs, and both failures were the check rather than the dashboard.
+The first measured a band of desktop, because the window (1030x781) is larger than the runner's screen
+(1024x768) and moving it to 0,0 still left part of it outside the display. The second measured the
+Execution Log body, which looks like the ideal empty witness and is not: the probe's own tool calls fill
+it before the walk arrives, so it read 743 colours and 0.449 coverage on a frame whose log rows were all
+real. Asserting on the Tasks body instead reads 101 colours and 0.981 coverage on a correct frame, against
+351 colours and 0.475 for the same rectangle over the Permissions tab, which is what a stale Tasks frame
+would be carrying.
+
+The check is a gate, not advice: the probe exits 6 when the empty body is not empty.
+
+## Verified
+
+Installer: `InstinctDirectBridgeX-0.4.1-pre-setup.exe`, 191,771,510 bytes, SHA-256
+`8d9566b04626b64c303343d980f0b1b8832e1b9bc712629d0eb096f30f2990cd`. Unsigned, built by the windows e2e
+job from `4f14743`, uninstall entry reads 0.4.1-pre. I hashed the downloaded asset again after publishing
+and compared it with the file the job produced.
+
+- Windows e2e run 50937257304, both jobs green on `4f14743`. The installer job: silent install, the
+  installed host answers health, the dashboard stays up, uninstall removes the install and keeps user
+  data, reinstall over the same version keeps it, and the upgrade over 0.4.0-pre replaces the binaries,
+  stops the old host, keeps the data marker and leaves one install directory and one uninstall entry.
+- The dashboard probe on the same run: twelve tab captures plus the Internet Access states, the empty
+  Tasks body uniform at 101 colours / 0.981 coverage, and the reconnect checkbox photographed on its tab.
+- The unit suite was last run at 149 tests on `f067662`. Nothing since then touches product code: the
+  changes are the probe, `scripts/secrets_sweep.py` and this documentation.
 
 **If you installed v0.4.0-pre, upgrade to this one.** v0.4.0-pre is left in place and unchanged.
+
+## Still not proven
+
+- The paint fix on his machine. What is proven is the frame on a runner whose window was partly off
+  screen, which is the condition that reproduced the defect. A correct frame there is strong evidence;
+  it is not his display.
+- The stale-frame assertion covers the Tasks tab only. It would not catch a stale frame on a tab whose
+  body is supposed to be full of content, which is why the Execution Log is captured and not asserted.
+- Nothing here was run against a real ngrok agent or a real token; that gap is unchanged from 0.4.0-pre.
 
 # Release notes - v0.4.0-pre
 
