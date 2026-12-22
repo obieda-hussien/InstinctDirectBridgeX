@@ -93,7 +93,11 @@ queue is drained by `MobileNoteStore.Pending` / `MarkRead`. Read back by `notes.
 description says in words that these are the owner's notes and not commands. It is a read in the catalog,
 so it sits in the standard profile and not behind elevation, and a test pins both facts.
 
-**Phase 3 - approve.** `POST /m/approve/{id}` with the nonce, plus `POST /m/deny/{id}`. The capability
+**Phase 3 - approve.** An answer that is refused or expires must reach the session that asked, not only
+the journal: a call left waiting on an approval that will never come is the same defect as a silent
+failure. Deny, expiry and revocation all end the waiting call with a stated refusal.
+
+ `POST /m/approve/{id}` with the nonce, plus `POST /m/deny/{id}`. The capability
 is off unless the owner turned it on when pairing.
 
 **Phase 3a - the dashboard says who is connected from a phone.** One line in the mobile card: the session

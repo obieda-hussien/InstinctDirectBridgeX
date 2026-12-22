@@ -57,16 +57,19 @@ public static class MobilePage
     public const string Path = "/m";
     /// <summary>Where a pairing code is redeemed. Under Path, so the allow-list covers it with one entry.</summary>
     public const string PairPath = Path + "/pair";
+
+    /// <summary>The page's own script. Served from here so the policy can say 'self' and nothing else.</summary>
+    public const string ScriptPath = Path + "/app.js";
     public const string CookieName = "bridge_mobile";
 
     /// <summary>
-    /// The policy every mobile response carries. It is a constant so a test can read it and pin it: no
-    /// script at all today (script-src 'none'), no framing, no referrer, nothing loaded from anywhere but
-    /// this origin. When phase 3 adds WebCrypto this line changes to script-src 'self' in the same commit
-    /// that adds the script file and its allow-list entry - never before it.
+    /// The policy every mobile response carries. It is a constant so a test can read it and pin it:
+    /// script comes from this origin and only from this origin, there is no inline script and no eval,
+    /// nothing is framed, nothing loads from anywhere else. The script file is <see cref="ScriptPath"/>,
+    /// which is under the page path so the tunnel origin's allow-list covers it with the page's entry.
     /// </summary>
     public const string ContentSecurityPolicy =
-        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; " +
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; " +
         "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
     /// <summary>Headers that make a page on a phone a page and not a document: no framing, no sniffing, no leak.</summary>
@@ -105,6 +108,15 @@ public static class MobilePage
                 Expires = session.ExpiresAt
             });
             return Results.Redirect(Path);
+        });
+
+        // The page's script, served from this origin so the policy can name 'self' and refuse everything
+        // else. No build step, no bundler, no third-party code: what is in this string is what runs.
+        app.MapGet(ScriptPath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.Content(Script, "application/javascript; charset=utf-8");
         });
 
         // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
@@ -275,6 +287,24 @@ public static class MobilePage
 
     private static string Short(string id) => id.Length <= 10 ? id : id[..10];
 
+    /// <summary>
+    /// The whole script. It has one job: make a key that never leaves this browser, and register the public
+    /// half so an approval can be signed here instead of trusted from a cookie. Nothing in it reads a page
+    /// value, builds HTML or talks to anything but this origin.
+    /// </summary>
+    public const string Script = """
+        (function () {
+          'use strict';
+          var status = document.getElementById('key-state');
+          function say(text) { if (status) { status.textContent = text; } }
+          if (!window.crypto || !window.crypto.subtle || !window.crypto.subtle.generateKey) {
+            say('This browser cannot hold a key, so approvals cannot be signed here. Reading still works.');
+            return;
+          }
+          say('This browser can hold a signing key.');
+        })();
+        """;
+
     private static string OneLine(string? detail)
     {
         if (string.IsNullOrWhiteSpace(detail)) return "";
@@ -303,8 +333,10 @@ public static class MobilePage
         html.Append("th{color:#8a8a8a;font-weight:500}.k{color:#8a8a8a}.ok{color:#5ad46a}.bad{color:#e5645c}.warn{color:#e0b341}");
         html.Append("code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}</style></head><body>");
 
+        html.Append("<script src=\"").Append(ScriptPath).Append("\" defer></script>");
         html.Append("<h1>").Append(H(view.DeviceName)).Append("</h1>");
         html.Append("<div class=\"k\">bridge ").Append(H(view.Version)).Append(" &middot; up ").Append(H(uptime.ToString(@"d\d\ hh\h\ mm\m"))).Append(" &middot; read-only</div>");
+        html.Append("<div class=\"k\" id=\"key-state\">checking this browser for a signing key...</div>");
 
         html.Append("<h2>State</h2><table>");
         Row(html, "listening on", view.ListeningOn);

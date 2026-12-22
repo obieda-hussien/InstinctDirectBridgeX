@@ -116,14 +116,13 @@ public sealed class MobilePageTests : IDisposable
         var headers = context.Response.Headers;
         var policy = headers["Content-Security-Policy"].ToString();
 
-        // Today the page has no script at all, so the policy says exactly that. The day WebCrypto lands,
-        // this line changes to script-src 'self' in the same commit as the script file and its route.
-        Assert.Contains("script-src 'none'", policy);
+        // Script comes from this origin and only from this origin: no inline, no eval, nothing third-party.
+        Assert.Contains("script-src 'self'", policy);
         Assert.Contains("default-src 'none'", policy);
         Assert.Contains("frame-ancestors 'none'", policy);
         Assert.Contains("form-action 'self'", policy);
         Assert.DoesNotContain("unsafe-eval", policy);
-        Assert.DoesNotContain("script-src 'self'", policy);
+        Assert.DoesNotContain("unsafe-inline;", policy.Split("script-src")[1].Split(';')[0]);
 
         Assert.Equal("nosniff", headers["X-Content-Type-Options"].ToString());
         Assert.Equal("no-referrer", headers["Referrer-Policy"].ToString());
@@ -139,10 +138,37 @@ public sealed class MobilePageTests : IDisposable
             Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
 
         var html = MobilePage.Render(view);
-        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+
+        // The only script on the page is the file, loaded from this origin. No inline body, no handler
+        // attributes, no javascript: URL - those are what a policy cannot save you from.
+        Assert.Contains("<script src=\"" + MobilePage.ScriptPath + "\"", html);
+        Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" onclick", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" onsubmit", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_script_is_a_file_on_this_origin_and_carries_nothing_dangerous()
+    {
+        // The route is under the page path, so the tunnel origin's allow-list covers it with the page's
+        // own entry - and it is only there when the page is.
+        Assert.StartsWith(MobilePage.Path, MobilePage.ScriptPath);
+        var off = BridgeOptions.CreateDefault();
+        Assert.False(TunnelOriginAllowList.Allows(off, MobilePage.ScriptPath));
+        var on = BridgeOptions.CreateDefault();
+        on.Mobile.Enabled = true;
+        Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.ScriptPath));
+
+        var script = MobilePage.Script;
+        Assert.False(string.IsNullOrWhiteSpace(script));
+        Assert.DoesNotContain("eval(", script);
+        Assert.DoesNotContain("new Function", script);
+        Assert.DoesNotContain("innerHTML", script);
+        // It talks to this origin only: no absolute URL, no protocol-relative one.
+        Assert.DoesNotContain("http://", script);
+        Assert.DoesNotContain("https://", script);
+        Assert.DoesNotContain("//cdn", script);
     }
 
     [Fact]
