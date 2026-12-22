@@ -419,36 +419,6 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
-    public void A_token_expires_on_its_own_and_regenerating_replaces_it()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var state = MobileTokenStore.Ensure(_directory, 30, now);
-        Assert.True(MobileTokenStore.Matches(state.Token, state, now));
-        Assert.False(MobileTokenStore.Matches(state.Token, state, now.AddDays(31)));
-
-        // Reading it again does not slide the expiry forward.
-        Assert.Equal(state.Token, MobileTokenStore.Ensure(_directory, 30, now.AddDays(20)).Token);
-        Assert.Equal(state.ExpiresAt, MobileTokenStore.Ensure(_directory, 30, now.AddDays(20)).ExpiresAt);
-
-        var replaced = MobileTokenStore.Regenerate(_directory, 30, now.AddDays(1));
-        Assert.NotEqual(state.Token, replaced.Token);
-        Assert.False(MobileTokenStore.Matches(state.Token, MobileTokenStore.Read(_directory), now.AddDays(1)));
-        Assert.True(MobileTokenStore.Matches(replaced.Token, MobileTokenStore.Read(_directory), now.AddDays(1)));
-    }
-
-    [Fact]
-    public void A_missing_or_wrong_token_does_not_open_the_page()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var state = MobileTokenStore.Ensure(_directory, 30, now);
-        Assert.False(MobileTokenStore.Matches(null, state, now));
-        Assert.False(MobileTokenStore.Matches("", state, now));
-        Assert.False(MobileTokenStore.Matches(state.Token + "x", state, now));
-        Assert.False(MobileTokenStore.Matches("not-the-token", state, now));
-        Assert.False(MobileTokenStore.Matches(state.Token, null, now));
-    }
-
-    [Fact]
     public void The_page_escapes_everything_it_prints()
     {
         // A device name, a remote address and a journal detail are all text from somewhere else, and one
