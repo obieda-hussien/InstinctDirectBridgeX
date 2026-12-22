@@ -63,7 +63,7 @@ async function askWrite() {
   const response = await fetch(baseUrl + '/tools/call', {
     method: 'POST',
     headers: bearer,
-    body: JSON.stringify({ name: 'filesystem.write_text', arguments: { path: target, content: 'signed from a browser\n' } })
+    body: JSON.stringify({ tool: 'filesystem.write_text', arguments: { path: target, content: 'signed from a browser\n' } })
   });
   const text = await response.text();
   return { status: response.status, text };
