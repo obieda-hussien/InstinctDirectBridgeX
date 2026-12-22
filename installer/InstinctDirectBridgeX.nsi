@@ -284,6 +284,16 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX"
   DeleteRegKey HKCU "Software\InstinctDirectBridgeX"
 
+  ; The uninstaller cannot remove the directory it is running from: Windows keeps its own executable open
+  ; until the process exits, so the directory outlives every retry inside this section. Run 51112253834
+  ; proved the rest is done - the listing was empty, nothing was running, and an rmdir issued one second
+  ; after the uninstaller exited succeeded. So the last step goes to a detached command that waits for us
+  ; to exit and then removes the directory. Without /s it can only remove an empty directory: if anything
+  ; really was left behind, this does nothing and the directory stays for the report to name.
+  ${If} ${FileExists} "$INSTDIR"
+    ExecShell "open" "$SYSDIR\cmd.exe" '/c ping -n 2 127.0.0.1 >nul & rmdir /q "$INSTDIR"' SW_HIDE
+  ${EndIf}
+
   ; The data directory is deliberately left in place: it holds the audit journal and task history.
   ; The install guide tells the user where it is and that deleting it is manual.
   ; Skipped in silent mode, where a modal box would hang an unattended uninstall.
