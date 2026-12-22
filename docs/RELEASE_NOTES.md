@@ -41,6 +41,14 @@ leaving a trace, in the one record the owner has. `tools/call` rows are unchange
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.5.0-pre-setup.exe`, 191,787,692 bytes, SHA-256
+`8f0861a751b7687f837c5c9bcd7895ff6af282e51dc5017bf2ce9abed9d65e47`. Unsigned, built by the windows e2e
+job from `02bfff6`, uninstall entry reads 0.5.0-pre. Windows e2e run 50939041632, both jobs green on that
+commit: the installer job (silent install, health from the installed host, uninstall keeping user data,
+reinstall over the same version, upgrade over 0.4.1-pre with the data marker intact) and the dashboard
+probe, which is also the check that registering resources and prompts did not disturb the tool surface or
+the frame. The linux job on the same commit ran the 149 unit tests and every e2e, green.
+
 `tests/resources_prompts_e2e.py`, 20 checks against a started host with the real Python MCP client, in
 the linux CI job:
 
