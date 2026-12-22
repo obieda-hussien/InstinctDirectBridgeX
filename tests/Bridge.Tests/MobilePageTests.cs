@@ -109,6 +109,43 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void Every_mobile_response_carries_a_policy_that_allows_no_script()
+    {
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        MobilePage.Harden(context.Response);
+        var headers = context.Response.Headers;
+        var policy = headers["Content-Security-Policy"].ToString();
+
+        // Today the page has no script at all, so the policy says exactly that. The day WebCrypto lands,
+        // this line changes to script-src 'self' in the same commit as the script file and its route.
+        Assert.Contains("script-src 'none'", policy);
+        Assert.Contains("default-src 'none'", policy);
+        Assert.Contains("frame-ancestors 'none'", policy);
+        Assert.Contains("form-action 'self'", policy);
+        Assert.DoesNotContain("unsafe-eval", policy);
+        Assert.DoesNotContain("script-src 'self'", policy);
+
+        Assert.Equal("nosniff", headers["X-Content-Type-Options"].ToString());
+        Assert.Equal("no-referrer", headers["Referrer-Policy"].ToString());
+        Assert.Equal("DENY", headers["X-Frame-Options"].ToString());
+    }
+
+    [Fact]
+    public void The_page_carries_no_inline_script_and_no_handler_attributes()
+    {
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 0, Array.Empty<MobileNote>(),
+            new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
+            Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
+
+        var html = MobilePage.Render(view);
+        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" onclick", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" onsubmit", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void The_read_tool_returns_the_owners_notes_and_marks_them_read()
     {
         var options = BridgeOptions.CreateDefault();
