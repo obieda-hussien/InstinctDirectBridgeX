@@ -201,4 +201,47 @@ public sealed class ConfirmationGateTests : IDisposable
         Assert.Equal("filesystem.delete", waiting.Tool);
         Assert.True(waiting.ExpiresAt > waiting.CreatedAt);
     }
+
+    [Fact]
+    public void A_declined_call_is_told_once_and_then_asked_again()
+    {
+        using var db = new BridgeDatabase(BridgePaths.DatabasePath(_directory));
+        var gate = new ConfirmationGate(db);
+
+        var pending = gate.Create("filesystem.delete", "C:\\temp\\a.txt", "hash-1", "client");
+        Assert.False(string.IsNullOrWhiteSpace(pending.Nonce));       // the phone signs over this
+        Assert.NotNull(gate.Decline(pending.Id));
+
+        // The next attempt at the same call learns what happened instead of asking again...
+        var told = gate.TakeDecision("filesystem.delete", "C:\\temp\\a.txt", "hash-1");
+        Assert.NotNull(told);
+        Assert.Equal("denied", told!.State);
+
+        // ...and only once: after that it is a fresh question.
+        Assert.Null(gate.TakeDecision("filesystem.delete", "C:\\temp\\a.txt", "hash-1"));
+    }
+
+    [Fact]
+    public void An_unanswered_call_expires_into_an_answer()
+    {
+        using var db = new BridgeDatabase(BridgePaths.DatabasePath(_directory));
+        var gate = new ConfirmationGate(db);
+        var pending = gate.Create("shell.run", "rm -rf /tmp/x", "hash-2", "client");
+
+        // Not yet: inside its five minutes it is still a question waiting for the owner.
+        Assert.Null(gate.TakeDecision("shell.run", "rm -rf /tmp/x", "hash-2"));
+
+        // A different call never inherits this answer.
+        Assert.Null(gate.TakeDecision("shell.run", "rm -rf /tmp/y", "hash-3"));
+
+        // After the lifetime it reports as expired rather than disappearing.
+        var field = typeof(ConfirmationGate).GetField("_pending",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var entries = (System.Collections.Concurrent.ConcurrentDictionary<string, ConfirmationGate.Pending>)field!.GetValue(gate)!;
+        entries[pending.Id] = pending with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1) };
+
+        var told = gate.TakeDecision("shell.run", "rm -rf /tmp/x", "hash-2");
+        Assert.NotNull(told);
+        Assert.Equal("expired", told!.State);
+    }
 }

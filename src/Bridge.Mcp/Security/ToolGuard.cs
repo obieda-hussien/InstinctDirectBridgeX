@@ -112,6 +112,23 @@ public static class ToolGuard
                 var confirmTarget = ConfirmationGate.ConfirmationTarget(call.Name, call.Target, call.Arguments);
                 if (!confirm.Consume(call.Name, confirmTarget, call.ArgsHash, out var approved))
                 {
+                    // A refusal or an expiry is an answer the caller has to see. Asking again and again
+                    // without ever saying "he said no" leaves a session waiting on something that is not
+                    // coming, which is the same defect as a silent failure.
+                    var decided = confirm.TakeDecision(call.Name, confirmTarget, call.ArgsHash);
+                    if (decided is not null)
+                    {
+                        var why = decided.State == "denied"
+                            ? "the owner declined this call: " + decided.Id
+                            : "the owner did not answer this call in time: " + decided.Id;
+                        journal.Record(actor, "authorization", decided.State, call.Name, target: confirmTarget,
+                            detail: why + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+                        context.Response.StatusCode = StatusCodes.Status200OK;
+                        context.Response.ContentType = "application/json";
+                        await context.Response.WriteAsync(BuildDenial(call, why));
+                        return;
+                    }
+
                     var waiting = confirm.Create(call.Name, confirmTarget, call.ArgsHash, client);
                     var askReason = "owner confirmation required: " + waiting.Id;
                     journal.Record(actor, "authorization", "pending", call.Name, target: confirmTarget,

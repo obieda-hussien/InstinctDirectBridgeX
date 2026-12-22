@@ -253,6 +253,9 @@ public sealed class ConfirmationGate
         return previous;
     }
 
+    /// <summary>How long a refused or expired request stays answerable, so the caller can be told why.</summary>
+    public static readonly TimeSpan DecisionMemory = TimeSpan.FromMinutes(15);
+
     /// <summary>Records a call that is waiting for the owner and returns it.</summary>
     public Pending Create(string tool, string? target, string? argsHash, string? client)
     {
@@ -265,7 +268,11 @@ public sealed class ConfirmationGate
             Client: client,
             CreatedAt: DateTimeOffset.UtcNow,
             ExpiresAt: DateTimeOffset.UtcNow + Lifetime,
-            State: "pending");
+            State: "pending",
+            // A secret the caller never sees and the phone must sign over: it binds the answer to this one
+            // request, so a signature captured from another approval cannot be replayed onto this one.
+            Nonce: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
+                .Replace('+', '-').Replace('/', '_').TrimEnd('='));
         _pending[entry.Id] = entry;
         return entry;
     }
@@ -317,13 +324,45 @@ public sealed class ConfirmationGate
         return true;
     }
 
+    /// <summary>
+    /// Expiry is an answer, not a deletion. A request that ran out of time is kept for
+    /// <see cref="DecisionMemory"/> so the caller that asked can be told what happened instead of asking
+    /// again forever, and then it is dropped like any other finished request.
+    /// </summary>
     private void Prune()
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var (id, entry) in _pending)
-            if (entry.ExpiresAt <= now) _pending.TryRemove(id, out _);
+        foreach (var (id, entry) in _pending.ToArray())
+        {
+            if (entry.State == "pending" && entry.ExpiresAt <= now)
+            {
+                _pending[id] = entry with { State = "expired" };
+                continue;
+            }
+            if (entry.State != "pending" && entry.ExpiresAt + DecisionMemory <= now)
+                _pending.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>
+    /// The answer already given for this exact call - declined or expired - told once. Null means there is
+    /// nothing to report and the call should be asked about again.
+    /// </summary>
+    public Pending? TakeDecision(string tool, string? target, string? argsHash)
+    {
+        Prune();
+        var match = _pending.Values
+            .Where(p => p.State is "denied" or "expired"
+                        && string.Equals(p.Tool, tool, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(p.Target ?? "", target ?? "", StringComparison.Ordinal)
+                        && string.Equals(p.ArgsHash ?? "", argsHash ?? "", StringComparison.Ordinal))
+            .OrderByDescending(p => p.CreatedAt)
+            .FirstOrDefault();
+        if (match is null) return null;
+        _pending.TryRemove(match.Id, out _);
+        return match;
     }
 
     public sealed record Pending(string Id, string Tool, string? Target, string? ArgsHash, string? Client,
-        DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string State);
+        DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string State, string Nonce = "");
 }
