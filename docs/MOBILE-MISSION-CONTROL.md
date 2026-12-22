@@ -178,6 +178,17 @@ only acceptable with the policy written down and enforced:
   `unsafe-inline` or `unsafe-eval`, and that the page's own markup contains no inline `<script>` and no
   `on*=` attribute. A policy nobody tests is a comment.
 
+## 5d. Where it stands (2026-12-23)
+
+Phases 0, 0a, 1, 2, 3 and 3a are built, and the browser job in `windows-e2e` proves the parts that only a
+browser can: pairing with a one-time code, a non-extractable key generated in Chromium and kept across a
+reload, a signed approval the bridge verifies, the request leaving the queue, the same call running
+afterwards, and a denied request answered with "the owner declined this call" instead of being asked again.
+The eleven checks print `ok:` in that job's log, and the job fails on any of them.
+
+Still open, on purpose: a native Android app (phase 4) and the TURN question (5b). Nothing else in this
+document is waiting on a decision.
+
 ## 6. Not in this plan
 
 No remote start or stop of the bridge, no tunnel switch from the phone, no shell, no new task creation, no
