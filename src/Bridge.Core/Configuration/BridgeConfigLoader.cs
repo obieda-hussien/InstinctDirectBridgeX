@@ -49,6 +49,10 @@ public static class BridgeConfigLoader
             "AdminPath": "/admin",
             "RequestTimeoutSeconds": 300
           },
+          "Mobile": {
+            "Enabled": false,
+            "TokenLifetimeDays": 30
+          },
           "Security": {
             "DefaultProfile": "Standard",
             "RequireOAuth": true,

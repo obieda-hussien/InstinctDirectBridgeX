@@ -21,6 +21,28 @@ namespace Bridge.Mcp.Admin;
 /// </summary>
 public static class AdminEndpoints
 {
+    private static object MobileStatus(BridgeOptions options, TunnelState tunnel)
+    {
+        var state = options.Mobile.Enabled
+            ? MobileTokenStore.Read(options.DataDirectory)
+            : null;
+        string? url = null;
+        if (state is not null)
+        {
+            var origin = tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl)
+                ? tunnel.PublicUrl.TrimEnd('/')
+                : "http://127.0.0.1:" + options.Server.Port;
+            url = origin + Bridge.Mcp.Public.MobilePage.Path + "/" + state.Token;
+        }
+        return new
+        {
+            enabled = options.Mobile.Enabled,
+            lifetimeDays = options.Mobile.TokenLifetimeDays,
+            expiresAt = state?.ExpiresAt.ToString("O"),
+            url
+        };
+    }
+
     public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, string adminToken,
         BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit)
     {
@@ -114,6 +136,18 @@ public static class AdminEndpoints
         });
 
         group.MapGet("/network", () => Results.Json(LastNetwork(db)));
+
+        // The read-only page a phone can open. The link carries its own token, and this is the one place
+        // it is allowed to appear: the admin API is loopback-only and gated by the dashboard token, while
+        // the page itself is mounted on the tunnel origin. Regenerating kills the old link at once.
+        group.MapGet("/mobile", (TunnelState tunnel) => Results.Json(MobileStatus(options, tunnel)));
+
+        group.MapPost("/mobile/token", (TunnelState tunnel) =>
+        {
+            MobileTokenStore.Regenerate(options.DataDirectory, options.Mobile.TokenLifetimeDays, DateTimeOffset.UtcNow);
+            audit.Record("dashboard", "mobile.token", "regenerated", detail: "the mobile page link was replaced; the previous one no longer opens it");
+            return Results.Json(MobileStatus(options, tunnel));
+        });
 
         group.MapPost("/pairing", () =>
         {

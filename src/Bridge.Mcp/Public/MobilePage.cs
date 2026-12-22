@@ -1,0 +1,206 @@
+using System.Net;
+using System.Text;
+using Bridge.Core.Configuration;
+using Bridge.Core.Data;
+using Bridge.Core.Logging;
+using Bridge.Core.Security;
+using Bridge.Mcp.Omni;
+using Bridge.Mcp.Runtime;
+using Bridge.Mcp.Security;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Bridge.Mcp.Public;
+
+public sealed record MobileDevice(string Name, string Kind, string Remote, string When);
+
+public sealed record MobileAction(string When, string Actor, string Action, string Tool, string Decision, string Detail);
+
+/// <summary>Everything the page shows. Built from the live services, never from the admin API over HTTP.</summary>
+public sealed record MobileView(
+    string DeviceName,
+    string Version,
+    long UptimeSeconds,
+    string ListeningOn,
+    string Profile,
+    int ToolsTotal,
+    bool TunnelUp,
+    string TunnelUrl,
+    string OmniLine,
+    string LastAudit,
+    int Waiting,
+    IReadOnlyList<MobileDevice> Devices,
+    IReadOnlyList<MobileAction> Actions);
+
+/// <summary>
+/// The read-only page a phone can open: bridge state, paired devices, the last actions, and how many
+/// requests are waiting for the owner. It reads, and only reads - there is no POST route here at all, so
+/// there is nothing on this page that can approve, stop or change anything.
+///
+/// It is off unless the owner turns it on (<c>Mobile.Enabled</c>), and while it is off no route is
+/// mapped: the path answers 404 like any other unknown path, which is what the test asserts. When it is
+/// on it is mounted on the tunnel origin, the only address a phone can reach, and it follows the rule the
+/// rest of that surface follows: nothing here is reconnaissance beyond what the owner needs, and the only
+/// secret is the token in the link.
+///
+/// The token is its own: read-only, expiring, revocable from the dashboard. The dashboard token can
+/// approve and change things, and a link on a phone is the easiest thing in this product to leave lying
+/// around in a browser history.
+/// </summary>
+public static class MobilePage
+{
+    public const string Path = "/m";
+    public const string CookieName = "bridge_mobile";
+
+    public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
+        BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
+    {
+        // The link the dashboard hands over: the token arrives once in the path, becomes a cookie, and
+        // leaves the address bar, so it does not end up in a screenshot or a shared tab.
+        app.MapGet(Path + "/{token}", (HttpContext context, string token) =>
+        {
+            var state = MobileTokenStore.Read(options.DataDirectory);
+            if (!MobileTokenStore.Matches(token, state, DateTimeOffset.UtcNow)) return Results.NotFound();
+            context.Response.Cookies.Append(CookieName, state!.Token, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Secure = context.Request.IsHttps,
+                Path = Path,
+                Expires = state.ExpiresAt
+            });
+            return Results.Redirect(Path);
+        });
+
+        app.MapGet(Path, (HttpContext context) =>
+        {
+            var state = MobileTokenStore.Read(options.DataDirectory);
+            if (!MobileTokenStore.Matches(context.Request.Cookies[CookieName], state, DateTimeOffset.UtcNow))
+                return Results.Text("Open the link the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations)), "text/html; charset=utf-8");
+        });
+    }
+
+    public static MobileView Build(BridgeOptions options, BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit,
+        OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
+    {
+        var devices = new List<MobileDevice>();
+        try
+        {
+            devices.AddRange(Sql.Query(db.Open(), """
+                SELECT ts, kind, remote_address, outcome FROM connection_event ORDER BY id DESC LIMIT 20
+                """, r => new MobileDevice(
+                    r.GetStringOrNull("remote_address") ?? "unknown",
+                    r.GetString(1) + " " + r.GetString(3),
+                    r.GetStringOrNull("remote_address") ?? "",
+                    r.GetString(0))));
+        }
+        catch (Exception)
+        {
+            // A page that fails to render because one table is unreadable is worse than a page that says
+            // less: the owner opens this to find out whether the bridge is alive.
+        }
+
+        var actions = new List<MobileAction>();
+        try
+        {
+            actions.AddRange(audit.Tail(30).Select(e => new MobileAction(
+                e.Ts.ToString("HH:mm:ss"), e.Actor, e.Action, e.ToolName ?? "", e.Decision, OneLine(e.Detail))));
+        }
+        catch (Exception) { }
+
+        int waiting = 0;
+        try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
+
+        var state = omni.State;
+        var omniLine = state.Status == "running"
+            ? "listening on port " + state.Port + " as " + state.PeerId
+            : state.Status + (string.IsNullOrWhiteSpace(state.Reason) ? "" : ": " + state.Reason);
+
+        return new MobileView(
+            DeviceName: runtime.Device?.Name ?? "",
+            Version: runtime.BridgeVersion ?? "",
+            UptimeSeconds: runtime.UptimeSeconds,
+            ListeningOn: runtime.ListeningOn ?? "",
+            Profile: runtime.ActiveProfile ?? "",
+            ToolsTotal: runtime.ToolsTotal,
+            TunnelUp: tunnel.IsRunning,
+            TunnelUrl: tunnel.PublicUrl ?? "",
+            OmniLine: omniLine,
+            LastAudit: audit.LastTimestamp() ?? "never",
+            Waiting: waiting,
+            Devices: devices,
+            Actions: actions);
+    }
+
+    private static string OneLine(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail)) return "";
+        var text = detail.Replace("\r", " ").Replace("\n", " ").Trim();
+        return text.Length > 120 ? text[..120] + "..." : text;
+    }
+
+    private static string H(string? value) => WebUtility.HtmlEncode(value ?? "");
+
+    /// <summary>
+    /// Server-rendered, no script, no build step, refreshed by the browser itself. Every value is encoded:
+    /// a device name, a journal detail or a remote address is text from somewhere else, and one of them
+    /// will eventually contain an angle bracket.
+    /// </summary>
+    public static string Render(MobileView view)
+    {
+        var uptime = TimeSpan.FromSeconds(Math.Max(0, view.UptimeSeconds));
+        var html = new StringBuilder();
+        html.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
+        html.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
+        html.Append("<meta http-equiv=\"refresh\" content=\"5\">");
+        html.Append("<title>Instinct Bridge</title><style>");
+        html.Append("body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:14px;background:#111;color:#e8e8e8}");
+        html.Append("h1{font-size:17px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a8a8a;margin:22px 0 6px}");
+        html.Append("table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid #262626;font-size:13px;vertical-align:top}");
+        html.Append("th{color:#8a8a8a;font-weight:500}.k{color:#8a8a8a}.ok{color:#5ad46a}.bad{color:#e5645c}.warn{color:#e0b341}");
+        html.Append("code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}</style></head><body>");
+
+        html.Append("<h1>").Append(H(view.DeviceName)).Append("</h1>");
+        html.Append("<div class=\"k\">bridge ").Append(H(view.Version)).Append(" &middot; up ").Append(H(uptime.ToString(@"d\d\ hh\h\ mm\m"))).Append(" &middot; read-only</div>");
+
+        html.Append("<h2>State</h2><table>");
+        Row(html, "listening on", view.ListeningOn);
+        Row(html, "profile", view.Profile);
+        Row(html, "tools", view.ToolsTotal.ToString());
+        Row(html, "tunnel", view.TunnelUp ? "up" : "down", view.TunnelUp ? "ok" : "bad");
+        if (view.TunnelUp && view.TunnelUrl.Length > 0)
+            html.Append("<tr><td class=\"k\">public url</td><td><code>").Append(H(view.TunnelUrl)).Append("</code></td></tr>");
+        Row(html, "omnilink", view.OmniLine, view.OmniLine.StartsWith("running", StringComparison.Ordinal) ? "ok" : "warn");
+        Row(html, "last action", view.LastAudit);
+        Row(html, "waiting for you", view.Waiting == 0 ? "nothing" : view.Waiting + " request(s)", view.Waiting == 0 ? "" : "warn");
+        html.Append("</table>");
+
+        html.Append("<h2>Devices</h2><table>");
+        if (view.Devices.Count == 0) html.Append("<tr><td class=\"k\">none yet</td></tr>");
+        foreach (var device in view.Devices)
+            html.Append("<tr><td>").Append(H(device.Kind)).Append("<br><span class=\"k\">").Append(H(device.Remote))
+                .Append("</span></td><td class=\"k\">").Append(H(device.When)).Append("</td></tr>");
+        html.Append("</table>");
+
+        html.Append("<h2>Last actions</h2><table>");
+        if (view.Actions.Count == 0) html.Append("<tr><td class=\"k\">nothing yet</td></tr>");
+        foreach (var action in view.Actions)
+        {
+            html.Append("<tr><td class=\"k\">").Append(H(action.When)).Append("<br>").Append(H(action.Actor)).Append("</td><td>")
+                .Append(H(action.Action));
+            if (action.Tool.Length > 0) html.Append(" <code>").Append(H(action.Tool)).Append("</code>");
+            html.Append("<br><span class=\"k\">").Append(H(action.Decision)).Append(" ").Append(H(action.Detail)).Append("</span></td></tr>");
+        }
+        html.Append("</table>");
+        html.Append("</body></html>");
+        return html.ToString();
+    }
+
+    private static void Row(StringBuilder html, string key, string value, string css = "")
+    {
+        html.Append("<tr><td class=\"k\">").Append(H(key)).Append("</td><td class=\"").Append(css).Append("\">")
+            .Append(H(value)).Append("</td></tr>");
+    }
+}

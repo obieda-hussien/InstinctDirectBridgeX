@@ -129,3 +129,40 @@ Stated plainly, because it is the honest half of the table:
 - Usage is metered by ngrok, not by us: 20,000 HTTP requests and 1 GB out per month on the free plan.
   Reading usage needs an API key with more scope than the agent token, so the tab shows no counter it
   cannot verify, and says so.
+
+## The read-only mobile page (off by default)
+
+`/m` is a page a phone can open to see what the bridge is doing: version, uptime, listening address,
+profile, tool count, tunnel state and public URL, OmniLink sidecar state, the last audit time, the recent
+connection events, the last journal rows, and how many requests are waiting for the owner. It has no
+approve button, no switch and no form: there is no POST route in it at all, so nothing on the page can
+change anything.
+
+It is the only route on the tunnel origin meant for a browser, so it is **off unless the owner turns it
+on** (`Mobile.Enabled`, default `false`, `mobile.enabled` in the config file or `BRIDGE_Mobile__Enabled`
+in the environment). While it is off the path is not mounted: `/m` answers 404 on the loopback listener
+and on the origin, the same as any other unknown path. `tests/Bridge.Tests/MobilePageTests.cs` asserts
+that, and asserts that turning it on adds exactly one route - the list itself lives in
+`src/Bridge.Mcp/Security/TunnelOriginAllowList.cs` and a test pins it, so a route cannot appear on the
+public origin without someone updating that list on purpose.
+
+What protects it:
+
+| | |
+| --- | --- |
+| The link | `/m/<token>`, 32 random bytes, base64url |
+| The token | its own, not the dashboard's; kept in `mobile.token` in the data directory |
+| Lifetime | `Mobile.TokenLifetimeDays` (30 by default); an expired token opens nothing |
+| Revoking | regenerating it from the dashboard invalidates the old link at once |
+| The cookie | `HttpOnly`, `SameSite=Strict`, `Path=/m`, `Secure` when the request arrived over TLS |
+| Comparison | constant time, so a wrong token cannot be found one character at a time |
+| Rate limiting | the same `RateLimitMiddleware` every other route passes through |
+| Cache | `no-store` on the page |
+
+The token arrives once in the path, becomes a cookie, and the page redirects to `/m` so it does not stay
+in the address bar, a screenshot or a shared tab. The dashboard is the only place the link is printed,
+and it is loopback-only and gated by the dashboard token.
+
+What it deliberately does not show: any token, any tool argument, any file path outside the install
+directory, the capability list, or the fingerprint of the OmniLink peer. Every field is HTML-encoded
+before it is printed, because a device name and a journal detail are text that came from somewhere else.

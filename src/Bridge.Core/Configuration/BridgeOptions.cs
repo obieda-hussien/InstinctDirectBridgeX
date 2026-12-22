@@ -12,8 +12,22 @@ public sealed class BridgeOptions
     public NetworkOptions Network { get; set; } = new();
     public TunnelOptions Tunnel { get; set; } = new();
     public RateLimitOptions RateLimits { get; set; } = new();
+    public MobileOptions Mobile { get; set; } = new();
 
     public static BridgeOptions CreateDefault() => new();
+}
+
+/// <summary>
+/// The read-only page a phone can open. Off by default, and while it is off its path is not mounted at
+/// all: it is the only route on the tunnel origin meant for a browser, so publishing it is the owner's
+/// decision and not something an update does quietly.
+/// </summary>
+public sealed class MobileOptions
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>How long the link the dashboard shows stays valid. It expires on its own; regenerating
+    /// it from the dashboard invalidates the old one immediately.</summary>
+    public int TokenLifetimeDays { get; set; } = 30;
 }
 
 public sealed class ServerOptions

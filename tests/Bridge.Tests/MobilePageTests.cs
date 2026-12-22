@@ -1,0 +1,111 @@
+using Bridge.Core.Configuration;
+using Bridge.Core.Security;
+using Bridge.Mcp.Public;
+using Bridge.Mcp.Security;
+using Xunit;
+
+namespace Bridge.Tests;
+
+/// <summary>
+/// The mobile page is the only route on the tunnel origin meant for a browser, so its rules are tested
+/// where they are decided rather than on a live host: it does not exist unless the owner turned it on,
+/// the public surface cannot grow without someone updating the list here, and the token it hands out
+/// expires on its own and dies when the owner replaces it.
+/// </summary>
+public sealed class MobilePageTests : IDisposable
+{
+    private readonly string _directory =
+        Path.Combine(Path.GetTempPath(), "bridge-mobile-" + Guid.NewGuid().ToString("n"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_directory, true); } catch (Exception) { }
+    }
+
+    [Fact]
+    public void The_page_does_not_exist_while_the_setting_is_off()
+    {
+        var options = BridgeOptions.CreateDefault();
+        Assert.False(options.Mobile.Enabled);                     // the safe default is the shipped one
+        Assert.DoesNotContain(MobilePage.Path, TunnelOriginAllowList.Routes(options));
+        Assert.False(TunnelOriginAllowList.Allows(options, MobilePage.Path));
+        Assert.False(TunnelOriginAllowList.Allows(options, MobilePage.Path + "/anything"));
+    }
+
+    [Fact]
+    public void Turning_it_on_adds_exactly_one_route()
+    {
+        var off = BridgeOptions.CreateDefault();
+        var on = BridgeOptions.CreateDefault();
+        on.Mobile.Enabled = true;
+        var added = TunnelOriginAllowList.Routes(on).Except(TunnelOriginAllowList.Routes(off)).ToArray();
+        Assert.Equal(new[] { MobilePage.Path }, added);
+        Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.Path));
+        Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.Path + "/token"));
+    }
+
+    [Fact]
+    public void The_public_surface_is_exactly_the_list_someone_agreed_to()
+    {
+        // If this fails because a route was added, that is the point: the tunnel origin is reachable from
+        // the internet, and a route that appears there without this list changing is one nobody decided.
+        var options = BridgeOptions.CreateDefault();
+        options.Mobile.Enabled = true;
+        Assert.Equal(new[]
+        {
+            "/mcp", "/tools/call", "/pair", "/health", "/oauth/token",
+            "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
+            "/install.md", "/m"
+        }, TunnelOriginAllowList.Routes(options));
+    }
+
+    [Fact]
+    public void A_token_expires_on_its_own_and_regenerating_replaces_it()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = MobileTokenStore.Ensure(_directory, 30, now);
+        Assert.True(MobileTokenStore.Matches(state.Token, state, now));
+        Assert.False(MobileTokenStore.Matches(state.Token, state, now.AddDays(31)));
+
+        // Reading it again does not slide the expiry forward.
+        Assert.Equal(state.Token, MobileTokenStore.Ensure(_directory, 30, now.AddDays(20)).Token);
+        Assert.Equal(state.ExpiresAt, MobileTokenStore.Ensure(_directory, 30, now.AddDays(20)).ExpiresAt);
+
+        var replaced = MobileTokenStore.Regenerate(_directory, 30, now.AddDays(1));
+        Assert.NotEqual(state.Token, replaced.Token);
+        Assert.False(MobileTokenStore.Matches(state.Token, MobileTokenStore.Read(_directory), now.AddDays(1)));
+        Assert.True(MobileTokenStore.Matches(replaced.Token, MobileTokenStore.Read(_directory), now.AddDays(1)));
+    }
+
+    [Fact]
+    public void A_missing_or_wrong_token_does_not_open_the_page()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = MobileTokenStore.Ensure(_directory, 30, now);
+        Assert.False(MobileTokenStore.Matches(null, state, now));
+        Assert.False(MobileTokenStore.Matches("", state, now));
+        Assert.False(MobileTokenStore.Matches(state.Token + "x", state, now));
+        Assert.False(MobileTokenStore.Matches("not-the-token", state, now));
+        Assert.False(MobileTokenStore.Matches(state.Token, null, now));
+    }
+
+    [Fact]
+    public void The_page_escapes_everything_it_prints()
+    {
+        // A device name, a remote address and a journal detail are all text from somewhere else, and one
+        // of them will eventually contain an angle bracket.
+        var view = new MobileView(
+            DeviceName: "<script>alert(1)</script>",
+            Version: "0.7.2", UptimeSeconds: 3600, ListeningOn: "https://127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
+            OmniLine: "unavailable: the OmniLink sidecar is not installed", LastAudit: "never", Waiting: 2,
+            Devices: new[] { new MobileDevice("<img src=x onerror=alert(1)>", "pair ok", "1.2.3.4", "now") },
+            Actions: new[] { new MobileAction("10:00:00", "dashboard", "<b>pressed</b>", "shell.run", "allowed", "<script>") });
+
+        var html = MobilePage.Render(view);
+        Assert.DoesNotContain("<script>alert(1)", html);
+        Assert.DoesNotContain("<img src=x", html);
+        Assert.Contains("&lt;script&gt;", html);
+        Assert.Contains("2 request(s)", html);
+    }
+}

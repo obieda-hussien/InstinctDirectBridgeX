@@ -194,16 +194,9 @@ public static class BridgeHost
             if (IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.Loopback) &&
                 context.Connection.LocalPort == options.Tunnel.OriginPort)
             {
-                var path = context.Request.Path;
-                var allowed = path.StartsWithSegments(options.Server.McpPath)
-                              || path.StartsWithSegments(Bridge.Mcp.Public.ToolCallEndpoint.Path)
-                              || path.StartsWithSegments("/pair")
-                              || path.StartsWithSegments("/health")
-                              || path.StartsWithSegments("/oauth/token")
-                              || path.StartsWithSegments("/.well-known/oauth-protected-resource")
-                              || path.StartsWithSegments("/.well-known/oauth-authorization-server")
-                              || path.StartsWithSegments(InstallDocument.Path);
-                if (!allowed)
+                // The list lives in TunnelOriginAllowList, where a test can see it: a route added there
+                // without a test update is a route nobody decided to publish.
+                if (!Bridge.Mcp.Security.TunnelOriginAllowList.Allows(options, context.Request.Path))
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
                     return;
@@ -252,6 +245,18 @@ public static class BridgeHost
         // configuration for each client, so an agent that can fetch a URL can set itself up. Same
         // disclosure rule as /health - it says nothing about the machine beyond how to reach it.
         app.MapInstallDocument(options, app.Services.GetRequiredService<TunnelState>());
+
+        // The read-only page a phone can open. Mounted only when the owner turned it on: while it is off
+        // the path is not registered, so it answers 404 like any other unknown path.
+        if (options.Mobile.Enabled)
+        {
+            var mobileToken = MobileTokenStore.Ensure(options.DataDirectory, options.Mobile.TokenLifetimeDays, DateTimeOffset.UtcNow);
+            logger.LogInformation("Mobile page {Path} is on (read-only, its link expires {Expires:u})", Bridge.Mcp.Public.MobilePage.Path, mobileToken.ExpiresAt);
+            app.MapMobilePage(options, db, runtime, audit,
+                app.Services.GetRequiredService<OmniSidecarHost>(),
+                app.Services.GetRequiredService<TunnelState>(),
+                app.Services.GetRequiredService<ConfirmationGate>());
+        }
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();
