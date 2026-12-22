@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Bridge.Core.Configuration;
 using Bridge.Core.Domain;
+using Bridge.Mcp.Runtime;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -103,6 +104,7 @@ public sealed class OmniSidecarHost : BackgroundService
     private readonly BridgeOptions _options;
     private readonly ILogger<OmniSidecarHost> _log;
     private Process? _process;
+    private ChildProcessGuard? _guard;
     private volatile OmniSidecarState _state = OmniSidecarState.Starting();
 
     public OmniSidecarHost(BridgeOptions options, ILogger<OmniSidecarHost> log)
@@ -209,6 +211,16 @@ public sealed class OmniSidecarHost : BackgroundService
         }
 
         _log.LogInformation("OmniLink: sidecar started (pid {Pid})", _process.Id);
+
+        // Windows: the kernel kills the sidecar if this process dies, the same guarantee the tunnel client
+        // already has. Without it a crash, a Task Manager kill or a taskkill leaves a java process running
+        // out of omni\omni-runtime, which holds the install directory open: the uninstaller then cannot
+        // remove it, and the machine keeps a listener with nothing on screen to turn it off. StopAsync
+        // only covers a polite exit.
+        _guard?.Dispose();
+        _guard = ChildProcessGuard.Create();
+        var guarded = _guard.Active && _process is not null && _guard.Attach(_process);
+        _log.LogInformation("OmniLink: sidecar crash guard {Guard}", guarded ? "active" : "inactive");
         _ = Task.Run(() => DrainStandardError(_process), CancellationToken.None);
 
         var helloLine = await ReadHelloLineAsync(_process, stoppingToken).ConfigureAwait(false);
@@ -257,6 +269,9 @@ public sealed class OmniSidecarHost : BackgroundService
         {
             _process?.Dispose();
             _process = null;
+            // Closing the job is the second kill: a sidecar still in it goes now, whatever killed us.
+            _guard?.Dispose();
+            _guard = null;
         }
     }
 

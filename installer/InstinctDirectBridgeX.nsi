@@ -180,20 +180,22 @@ Section "Bridge" SecBridge
 SectionEnd
 
 Section "Uninstall"
-  ; Kill switch on removal: stop the bridge, which takes its tunnel agent with it (the agent runs in a
-  ; job object with kill-on-close). Without this an uninstall could leave the machine reachable with no
-  ; dashboard left to turn it off.
-  ; /t kills the process tree. The OmniLink sidecar is a java process the bridge started, and without
-  ; the tree it outlived the uninstaller and held omni\omni-runtime open: RMDir /r failed on the open
-  ; files and the install directory survived every uninstall. A PowerShell one-liner to find and stop it
-  ; was tried twice and never worked - nsExec, the shell and NSIS quoting each get a turn at mangling it -
-  ; while the parent-child relationship was already there to use.
+  ; Kill switch on removal: stop the bridge, which takes its tunnel agent and its OmniLink sidecar with
+  ; it. /t kills the process tree, and the bridge puts both children in a kill-on-close job object as
+  ; well, so the tree is already gone when this runs even if the bridge itself died first. Without that
+  ; the sidecar's java.exe kept omni\omni-runtime open, RMDir /r failed on the open files, and the
+  ; install directory survived every uninstall.
   nsExec::ExecToLog 'taskkill /f /t /im InstinctBridgeX.exe'
+  ; The dashboard is a separate process and nothing used to stop it, so an uninstall with it open left
+  ; InstinctBridgeXDashboard.exe behind for the same reason. The elevated helper holds its own binary
+  ; while it works, so it goes too.
+  nsExec::ExecToLog 'taskkill /f /t /im InstinctBridgeXDashboard.exe'
+  nsExec::ExecToLog 'taskkill /f /t /im Bridge.Elevated.exe'
   Sleep 900
 
   ; Deletion is retried: a file that is still closing fails the first Delete silently, and an NSIS Delete
-  ; that fails leaves the directory in place with no error. Five passes, then the directory is checked.
-  ${For} $0 1 5
+  ; that fails leaves the directory in place with no error. Eight passes, then the directory is checked.
+  ${For} $0 1 8
     Delete "$INSTDIR\InstinctBridgeX.exe"
     Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
     Delete "$INSTDIR\Bridge.Elevated.exe"
@@ -204,7 +206,7 @@ Section "Uninstall"
       RMDir "$INSTDIR"
       ${ExitFor}
     ${EndIf}
-    Sleep 600
+    Sleep 800
   ${Next}
 
   Delete "$SMPROGRAMS\Instinct Direct Bridge X\Start bridge.lnk"
