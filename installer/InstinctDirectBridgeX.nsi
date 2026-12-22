@@ -5,6 +5,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "StrFunc.nsh"
+; Declare the string helper once at global scope, as StrFunc requires.
+${StrStr}
 
 ; Where the three published binaries live. Overridable so CI can build the same installer from
 ; a publish directory of its own: makensis /DPUBDIR="C:\...\pub" installer/InstinctDirectBridgeX.nsi
@@ -64,14 +67,15 @@ FunctionEnd
 ; replaced leaves the old version behind, and that is what made a 0.7.0 host run a 0.2.4 dashboard.
 Function VerifyShippedBinary
   Exch $0
-  FileGetVersion $1 "$INSTDIR\$0"
-  ${If} $1 == ""
-    Push "Installation incomplete.$\r$\n$\r$\n$0 is missing from $INSTDIR.$\r$\n$\r$\nYour data directory and pairing are untouched."
+  StrCpy $R2 $0
+  ${GetFileVersion} "$INSTDIR\$R2" $R3
+  ${If} $R3 == ""
+    Push "Installation incomplete.$\r$\n$\r$\n$R2 is missing from $INSTDIR.$\r$\n$\r$\nYour data directory and pairing are untouched."
     Call FailInstall
   ${EndIf}
-  ${If} $1 != "${ASSEMBLYVERSION}.0"
-  ${AndIf} $1 != "${ASSEMBLYVERSION}"
-    Push "Installation incomplete.$\r$\n$\r$\n$0 is version $1 but this installer ships ${ASSEMBLYVERSION}. The file could not be replaced, most likely because it was still running.$\r$\n$\r$\nClose the dashboard and the bridge, then run this installer again. Your data directory and pairing are untouched."
+  ${If} $R3 != "${ASSEMBLYVERSION}.0"
+  ${AndIf} $R3 != "${ASSEMBLYVERSION}"
+    Push "Installation incomplete.$\r$\n$\r$\n$R2 is version $R3 but this installer ships ${ASSEMBLYVERSION}. The file could not be replaced, most likely because it was still running.$\r$\n$\r$\nClose the dashboard and the bridge, then run this installer again. Your data directory and pairing are untouched."
     Call FailInstall
   ${EndIf}
   Pop $0
