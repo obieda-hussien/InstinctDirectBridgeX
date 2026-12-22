@@ -220,8 +220,9 @@ public static class MobilePage
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(Build(options, db, runtime, audit, omni, tunnel, confirmations,
-                context.Connection.LocalPort == options.Tunnel.OriginPort));
+            var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
+            var state = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel);
+            return Results.Json(throughTunnel ? Redact(state) : state);
         });
 
         // The page's one write: a line for a running session. It cannot start work, change a switch or
@@ -392,6 +393,18 @@ public static class MobilePage
         return agent.Length > 24 ? agent[..24] : agent;
     }
 
+    /// <summary>
+    /// The same view with the things a tunnel provider must not read taken out. One function, so the page
+    /// and the JSON cannot drift: a field hidden in the HTML and printed in the JSON is the same leak with
+    /// a different content type.
+    /// </summary>
+    public static MobileView Redact(MobileView view) => view with
+    {
+        Approvals = view.Approvals.Select(a => a with { Target = FileName(a.Target) }).ToList(),
+        Devices = view.Devices.Select(d => d with { Remote = "hidden over the tunnel" }).ToList(),
+        Actions = view.Actions.Select(a => a with { Detail = "" }).ToList()
+    };
+
     /// <summary>The last part of a path, with no directory and no user name in it.</summary>
     private static string FileName(string? target)
     {
@@ -542,6 +555,7 @@ public static class MobilePage
     /// </summary>
     public static string Render(MobileView view)
     {
+        if (view.ThroughTunnel) view = Redact(view);
         var uptime = TimeSpan.FromSeconds(Math.Max(0, view.UptimeSeconds));
         var html = new StringBuilder();
         html.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
@@ -587,7 +601,7 @@ public static class MobilePage
             foreach (var approval in view.Approvals)
             {
                 html.Append("<tr><td><b>").Append(H(approval.Tool)).Append("</b> <span class=\"k\">").Append(H(Short(approval.Id)))
-                    .Append("</span><br><code>").Append(H(view.ThroughTunnel ? FileName(approval.Target) : approval.Target))
+                    .Append("</span><br><code>").Append(H(approval.Target))
                     .Append("</code><br><span class=\"k\">asked ")
                     .Append(H(approval.Age)).Append("</span><br>")
                     .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))
@@ -628,7 +642,7 @@ public static class MobilePage
         if (view.Devices.Count == 0) html.Append("<tr><td class=\"k\">none yet</td></tr>");
         foreach (var device in view.Devices)
             html.Append("<tr><td>").Append(H(device.Kind)).Append("<br><span class=\"k\">")
-                .Append(H(view.ThroughTunnel ? "hidden over the tunnel" : device.Remote))
+                .Append(H(device.Remote))
                 .Append("</span></td><td class=\"k\">").Append(H(device.When)).Append("</td></tr>");
         html.Append("</table>");
 
@@ -642,7 +656,7 @@ public static class MobilePage
             // A journal detail names the target of a call - a path or a command line - so it is the one
             // field that is dropped rather than shortened on the tunnel hop.
             html.Append("<br><span class=\"k\">").Append(H(action.Decision))
-                .Append(view.ThroughTunnel || action.Detail.Length == 0 ? "" : " " + H(action.Detail)).Append("</span></td></tr>");
+                .Append(action.Detail.Length == 0 ? "" : " " + H(action.Detail)).Append("</span></td></tr>");
         }
         html.Append("</table>");
         html.Append("</body></html>");

@@ -165,6 +165,27 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_json_a_machine_reads_is_redacted_the_same_way_as_the_page()
+    {
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 1, true,
+            Array.Empty<MobileNote>(),
+            new[] { new MobileApprovalRow("req1234", "filesystem.delete", "C:\\Users\\abdul\\secret\\budget.xlsx", "1m ago", "nonce-abc") },
+            new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
+            new[] { new MobileDevice("laptop", "pair ok", "203.0.113.9", "now") },
+            new[] { new MobileAction("10:00:00", "dashboard", "tool", "shell.run", "allowed", "ran in C:\\Users\\abdul") });
+
+        var json = System.Text.Json.JsonSerializer.Serialize(MobilePage.Redact(view));
+
+        // The same rule on the machine-readable side: a field hidden in the HTML and printed in the JSON
+        // is the same leak with a different content type.
+        Assert.Contains("budget.xlsx", json);
+        Assert.DoesNotContain("abdul", json);
+        Assert.DoesNotContain("203.0.113.9", json);
+        Assert.DoesNotContain("ran in", json);
+    }
+
+    [Fact]
     public void Over_the_tunnel_the_page_shows_less_than_it_does_at_home()
     {
         MobileView View(bool throughTunnel) => new MobileView(
