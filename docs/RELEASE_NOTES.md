@@ -47,6 +47,14 @@ IP address, a port, a path, a bare word) is refused with a reason instead of bei
 The value is validated in `Bridge.Core/Configuration/TunnelHostname.cs` and persisted by
 `BridgeConfigWriter`, which rewrites only that one key and refuses to touch a config file it cannot parse.
 
+## What is not verified in this build
+
+The upgrade path from 0.7.2 was **not** verified in this release. The 0.7.2-pre artifact is no longer
+published, so the CI step that installs it and upgrades over it reports SKIP instead of running; the
+owner runs that check on his own laptop with the saved installer. Every other part of the installer gate
+ran on Windows: fresh install, start, uninstall with nothing left behind, reinstall, and the refusal of a
+deliberately wrong installer version.
+
 ## Not in this release
 
 No approve-from-phone, no remote start or stop, no Omni Mobile app. Those need their own decision about

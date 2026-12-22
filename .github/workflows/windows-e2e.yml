@@ -305,8 +305,20 @@ jobs:
 
           $previous = Join-Path $env:RUNNER_TEMP "previous-setup.exe"
           $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
-          # The version the owner is actually running, so the upgrade path is his and not a museum piece.
-          $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.7.2-pre"
+          # The fixture is the published 0.7.2-pre installer, the build the owner actually runs. When it is
+          # not published - releases deleted, or a day when that artifact is gone - this step says SKIP and
+          # stops. It does not pass quietly and it does not fail the run: an upgrade path nobody can test is
+          # a gap to write down, not a defect in the build under test.
+          try {
+            $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.7.2-pre"
+          } catch {
+            $why = "SKIP: the 0.7.2-pre installer is not published, so the upgrade path was not tested in this run (" + $_.Exception.Message + ")"
+            Write-Host $why
+            "### Upgrade path: SKIPPED" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            ("- " + $why) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            $why | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "upgrade-report.txt") -Append
+            exit 0
+          }
           $asset = $release.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
           if (-not $asset) { throw "the previous release has no installer asset" }
           Write-Host ("previous: " + $asset.name + " " + $asset.size)
