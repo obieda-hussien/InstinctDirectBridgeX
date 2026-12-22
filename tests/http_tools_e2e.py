@@ -123,14 +123,15 @@ def main():
     for tool in ("shell.execute_elevated", "no.such_tool"):
         over_mcp, mcp_text = mcp_reason(token, session_id, tool)
         status, body = http_call(token, tool)
-        over_http = body.get("ok") is False
-        reason = str(body.get("result", "")) + str(body.get("reason", ""))
-        same = over_mcp and over_http and (
-            mcp_text.strip()[:60] in json.dumps(body) or "denied" in json.dumps(body).lower()
-            or "not allowed" in json.dumps(body).lower() or "unknown" in json.dumps(body).lower())
+        reason = str(body.get("reason", ""))
+        # The HTTP answer is the MCP answer lifted one level: ok false, the same code, the same words. The
+        # check is that the reason survives, not that the envelope is byte-identical - a proxy that rewrote
+        # the reason would be worse than one that passed it through.
+        same = over_mcp and status == 200 and body.get("ok") is False and reason != "" and (
+            reason in mcp_text or reason[:40] in mcp_text)
         record("refusal parity for " + tool, same,
-               {"mcp_is_error": over_mcp, "http_ok": over_http,
-                "mcp_text": mcp_text[:120], "http": json.dumps(body)[:200]})
+               {"mcp_is_error": over_mcp, "http_ok": body.get("ok"), "reason": reason[:80],
+                "mcp_text": mcp_text[:140]})
 
     failed = [name for name, ok, _ in results if not ok]
     print("\n%d checks, %d failed" % (len(results), len(failed)))
