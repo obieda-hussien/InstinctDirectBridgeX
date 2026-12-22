@@ -1,8 +1,7 @@
-# Release notes - v1.0.0 (draft, not yet released)
+# Release notes - v1.0.0
 
-This entry is written before the version bump on purpose, so the release day is one commit and not an
-essay. `Directory.Build.props` still says 0.7.2 / 0.7.2-pre; it moves to 1.0.0 / 1.0.0-pre only when the
-gates below are green on the final head.
+Released 2026-12-22 as tag v1.0.0 on commit 2f56cc1. `Directory.Build.props` says 1.0.0 / 1.0.0, and the
+installer published with the tag was built and tested by the windows-e2e run on that same commit.
 
 ## What 1.0.0 is
 
