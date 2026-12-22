@@ -367,8 +367,12 @@
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="ACTIVE PROFILE" Style="{StaticResource CardLabel}" />
+                                <!-- Foreground is set here, not in a style: the zoomed capture shows "Standard" IS
+                                     selected and drawn in the theme's near-white on the template's white box, and a
+                                     style setter did not reach the selection text. A local value does. -->
                                 <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
-                                          Width="240" HorizontalAlignment="Left" Margin="0,6,0,6" Padding="8,4" />
+                                          Width="240" HorizontalAlignment="Left" Margin="0,6,0,6" Padding="8,4"
+                                          Foreground="#0B1220" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520"
                                            Text="Standard runs as your Windows user. Elevated adds audited UAC elevation for the three elevated tools. OwnerFullTrust removes per-tool restrictions. Changing this is written to the audit log." />
                             </StackPanel>
