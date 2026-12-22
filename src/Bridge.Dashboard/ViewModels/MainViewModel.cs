@@ -867,7 +867,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             MobileState = "off";
             MobileLink = "-";
-            MobileHint = "The page is off. Set mobile.enabled to true in bridge.config.json (or BRIDGE_Mobile__Enabled=1) "
+            MobileHint = "The page is off. Set mobile.enabled to true in bridge.config.json (or BRIDGE_Mobile__Enabled=true) "
                 + "and restart the bridge to publish it. While it is off, nothing answers at its address.";
             return;
         }

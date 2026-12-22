@@ -148,7 +148,7 @@ approve button, no switch and no form: there is no POST route in it at all, so n
 change anything.
 
 It is the only route on the tunnel origin meant for a browser, so it is **off unless the owner turns it
-on** (`Mobile.Enabled`, default `false`, `mobile.enabled` in the config file or `BRIDGE_Mobile__Enabled`
+on** (`Mobile.Enabled`, default `false`, `mobile.enabled` in the config file or `BRIDGE_Mobile__Enabled=true` (the binder takes `true`, not `1`)
 in the environment). While it is off the path is not mounted: `/m` answers 404 on the loopback listener
 and on the origin, the same as any other unknown path. `tests/Bridge.Tests/MobilePageTests.cs` asserts
 that, and asserts that turning it on adds exactly one route - the list itself lives in

@@ -495,7 +495,7 @@ jobs:
           $data = Join-Path $env:RUNNER_TEMP "mobile-data"
           New-Item -ItemType Directory -Force -Path $data | Out-Null
           $env:BRIDGE_DataDirectory = $data
-          $env:BRIDGE_Mobile__Enabled = "1"
+          $env:BRIDGE_Mobile__Enabled = "true"
           $env:BRIDGE_Server__Port = "8799"
           $env:BRIDGE_Server__RequireHttps = "false"
           $server = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll"
