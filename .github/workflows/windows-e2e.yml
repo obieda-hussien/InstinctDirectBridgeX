@@ -273,6 +273,10 @@ jobs:
               Say ("  left behind: " + ($left -join ", "))
               $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$install*" } | ForEach-Object { $_.ProcessName + "(" + $_.Id + ")" }
               Say ("  still running from the install directory: " + ($running -join ", "))
+              # Windows knows why it refused to remove the directory; ask it instead of guessing from an
+              # empty listing. "not empty" and "in use" are different defects with different fixes.
+              $rmdir = & cmd.exe /c "rmdir `"$install`"" 2>&1
+              Say ("  rmdir says: " + ($rmdir -join " "))
               throw "the uninstaller left the install directory behind"
             }
             Say ("  user data kept: " + (Test-Path $data))
