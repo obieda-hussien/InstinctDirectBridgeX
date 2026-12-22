@@ -76,11 +76,16 @@ def main():
         batch.stdin.write((sha + "\n").encode())
         batch.stdin.flush()
         header = batch.stdout.readline().decode(errors="replace").split()
-        if len(header) < 3 or header[1] != "blob":
+        if len(header) < 3:
             continue
+        # The body has to be consumed for every object type. `cat-file --batch` prints a tree's content
+        # after its header too, so skipping the body of a tree leaves the stream one object behind and
+        # every later blob is read as garbage - which looks exactly like a clean scan.
         size = int(header[2])
         data = batch.stdout.read(size)
-        batch.stdout.read(1)  # trailing newline
+        batch.stdout.read(1)
+        if header[1] != "blob":
+            continue  # trailing newline
         if size > 2_000_000:
             skipped_large += 1
             continue
