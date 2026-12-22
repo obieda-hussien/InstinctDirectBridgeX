@@ -186,13 +186,28 @@ Section "Uninstall"
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
   Sleep 800
 
-  Delete "$INSTDIR\InstinctBridgeX.exe"
-  Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
-  Delete "$INSTDIR\Bridge.Elevated.exe"
-  Delete "$INSTDIR\INSTALL.md"
-  Delete "$INSTDIR\Uninstall.exe"
-  RMDir /r "$INSTDIR\omni"
-  RMDir "$INSTDIR"
+  ; The OmniLink sidecar is a separate java process holding files under omni\, so killing only the
+  ; bridge left the install directory behind - the uninstaller deleted what it could, RMDir /r omni
+  ; failed on the open files, and the directory survived. Matched by command line, not by name: another
+  ; java on the machine is not ours to kill.
+  nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*omni-sidecar.jar*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"'
+  Sleep 500
+
+  ; Deletion is retried: a file that is still closing fails the first Delete silently, and an NSIS Delete
+  ; that fails leaves the directory in place with no error. Five passes, then the directory is checked.
+  ${For} $0 1 5
+    Delete "$INSTDIR\InstinctBridgeX.exe"
+    Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
+    Delete "$INSTDIR\Bridge.Elevated.exe"
+    Delete "$INSTDIR\INSTALL.md"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir /r "$INSTDIR\omni"
+    ${IfNot} ${FileExists} "$INSTDIR\*.*"
+      RMDir "$INSTDIR"
+      ${ExitFor}
+    ${EndIf}
+    Sleep 600
+  ${Next}
 
   Delete "$SMPROGRAMS\Instinct Direct Bridge X\Start bridge.lnk"
   Delete "$SMPROGRAMS\Instinct Direct Bridge X\Dashboard.lnk"

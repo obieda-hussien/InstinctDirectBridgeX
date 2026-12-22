@@ -251,6 +251,7 @@ jobs:
             Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait
             Start-Sleep -Seconds 3
             Say ("  install dir removed: " + (-not (Test-Path $install)))
+            if (Test-Path $install) { throw "the uninstaller left the install directory behind" }
             Say ("  user data kept: " + (Test-Path $data))
           } else { Say "  no uninstaller found" }
 
@@ -260,6 +261,7 @@ jobs:
           Say ("  user data still there: " + (Test-Path $data))
           if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
           Say ("  cleaned up: " + (-not (Test-Path $install)))
+          if (Test-Path $install) { throw "the second uninstall left the install directory behind" }
       - name: upgrade over an existing install
         shell: pwsh
         run: |
