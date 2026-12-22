@@ -466,3 +466,61 @@ jobs:
             ${{ runner.temp }}/upgrade-report.txt
             installer/*.exe
           if-no-files-found: warn
+
+  mobile:
+    name: the mobile page pairs, signs and approves in a real browser
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: Chromium, for the browser half
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install chromium
+      - name: pair a phone in a browser and approve a waiting write
+        shell: pwsh
+        run: |
+          # The unit tests prove the page's shape and the signature's maths. Only a browser proves the
+          # parts that live in the browser: a non-extractable key kept in IndexedDB across a reload, and a
+          # click that really answers a waiting call.
+          $ErrorActionPreference = "Stop"
+          $data = Join-Path $env:RUNNER_TEMP "mobile-data"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $env:BRIDGE_DataDirectory = $data
+          $env:BRIDGE_Mobile__Enabled = "1"
+          $env:BRIDGE_Server__Port = "8799"
+          $env:BRIDGE_Server__RequireHttps = "false"
+          $server = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll"
+          $out = Join-Path $env:RUNNER_TEMP "mobile-bridge.out"
+          $err = Join-Path $env:RUNNER_TEMP "mobile-bridge.err"
+          $process = Start-Process -FilePath "dotnet" -ArgumentList @($server) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:8799/health" -TimeoutSec 2
+                if ($health.status -eq "ok") { $ready = $true; break }
+              } catch { }
+            }
+            if (-not $ready) { throw "the bridge never answered /health on 8799" }
+
+            $admin = (Get-Content (Join-Path $data "dashboard.token") -Raw).Trim()
+            $pairing = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8799/admin/mobile/pairing" -Headers @{ "X-Bridge-Admin-Token" = $admin } -ContentType "application/json" -Body "{}"
+            if (-not $pairing.pairingCode) { throw "no pairing code was issued" }
+            Write-Host ("pairing code issued: " + $pairing.pairingCode)
+
+            node tests/mobile_browser_test.mjs "http://127.0.0.1:8799" $pairing.pairingCode $admin
+            if ($LASTEXITCODE -ne 0) { throw "the mobile browser test exited $LASTEXITCODE" }
+          } finally {
+            Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }

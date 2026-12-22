@@ -149,6 +149,22 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void A_signature_made_by_the_browsers_own_crypto_verifies_here()
+    {
+        // Made by node's WebCrypto (the same implementation family a phone browser uses) over
+        // "req1234.nonce-1.approve", with an ECDSA P-256 key. If this ever fails, the browser and the
+        // bridge have stopped agreeing on the signature envelope, and every phone approval would be
+        // refused while every unit test above still passed.
+        const string x = "j9dpm6bOne6hUZeAXMPmvgJVbqWLu1AZrKyOrM5YX5k";
+        const string y = "s-UPUKx8_v_XTGwnLjcQ_uLVr4J14DHn_dgBORl5Pc0";
+        const string signature = "VkB5RpnzSG2ZnUcmw5TAUXCE0169UoB9aEvvXQSms-DpnBJcgnbrlEbyez80-jiorWvCmnI2iGScEp23mCH5IA";
+        var jwk = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}";
+
+        Assert.True(Bridge.Core.Security.MobileApproval.Verify(jwk, "req1234", "nonce-1", "approve", signature));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(jwk, "req1234", "nonce-1", "deny", signature));
+    }
+
+    [Fact]
     public void A_waiting_request_reaches_the_phone_with_what_it_has_to_sign()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",

@@ -1,0 +1,125 @@
+// The mobile page in a real browser, on the machine that runs the bridge.
+//
+// The unit tests prove the shape of the page and the maths of the signature. They cannot prove the things
+// that only exist in a browser: that IndexedDB keeps a non-extractable key across a reload, that WebCrypto
+// signs the message the bridge expects, and that a click actually gets an approval through to a waiting
+// call. This script does exactly that, with Chromium, against a live bridge on loopback.
+//
+// Usage: node tests/mobile_browser_test.mjs <baseUrl> <mobilePairingCode> <adminToken>
+//   baseUrl           e.g. http://127.0.0.1:8787
+//   mobilePairingCode the code from POST /admin/mobile/pairing
+//   adminToken        the dashboard token, read from the data directory
+//
+// Exit code 0 only when every check printed ok.
+
+import { chromium } from 'playwright';
+
+const [baseUrl, mobileCode, adminToken] = process.argv.slice(2);
+if (!baseUrl || !mobileCode || !adminToken) {
+  console.error('usage: node tests/mobile_browser_test.mjs <baseUrl> <mobilePairingCode> <adminToken>');
+  process.exit(2);
+}
+
+const admin = { 'X-Bridge-Admin-Token': adminToken, 'Content-Type': 'application/json' };
+let failures = 0;
+
+function check(ok, what, detail) {
+  if (ok) { console.log('  ok: ' + what); }
+  else { console.log('  FAILED: ' + what + (detail ? ' :: ' + detail : '')); failures++; }
+}
+
+async function adminPost(path, body) {
+  const response = await fetch(baseUrl + path, { method: 'POST', headers: admin, body: JSON.stringify(body ?? {}) });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { /* not json */ }
+  return { status: response.status, body: parsed, text };
+}
+
+// A paired client token, so this script can ask the bridge to do something the gate will hold.
+const pairing = await adminPost('/admin/pairing', {});
+if (pairing.status !== 200 || !pairing.body?.code) {
+  console.error('could not mint a pairing code: ' + pairing.status + ' ' + pairing.text);
+  process.exit(2);
+}
+const pairResponse = await fetch(baseUrl + '/pair', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: pairing.body.code, client_name: 'browser test' })
+});
+const tokens = await pairResponse.json();
+if (!tokens?.access_token) {
+  console.error('could not pair the test client: ' + JSON.stringify(tokens));
+  process.exit(2);
+}
+const bearer = { Authorization: 'Bearer ' + tokens.access_token, 'Content-Type': 'application/json' };
+
+// A file the gate will want the owner to approve writing.
+const target = process.env.RUNNER_TEMP
+  ? process.env.RUNNER_TEMP + '\\mobile-approval-probe.txt'
+  : '/tmp/mobile-approval-probe.txt';
+
+async function askWrite() {
+  const response = await fetch(baseUrl + '/tools/call', {
+    method: 'POST',
+    headers: bearer,
+    body: JSON.stringify({ name: 'filesystem.write_text', arguments: { path: target, content: 'signed from a browser\n' } })
+  });
+  const text = await response.text();
+  return { status: response.status, text };
+}
+
+const first = await askWrite();
+const asked = /owner confirmation required: ([0-9a-f]{8})/.exec(first.text);
+check(!!asked, 'the gate holds the write and names a request', first.text.slice(0, 200));
+if (!asked) { process.exit(1); }
+
+const browser = await chromium.launch();
+const context = await browser.newContext();
+const page = await context.newPage();
+
+try {
+  // The pairing link the dashboard shows: one code, one use, exchanged for a cookie.
+  await page.goto(baseUrl + '/m/pair/' + encodeURIComponent(mobileCode), { waitUntil: 'domcontentloaded' });
+  check(page.url().endsWith('/m'), 'the code is exchanged and the address bar leaves the token behind', page.url());
+
+  // The key is generated in the browser and registered with the bridge.
+  await page.waitForFunction(() => {
+    const element = document.getElementById('key-state');
+    return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
+  }, { timeout: 15000 });
+  const keyState = await page.textContent('#key-state');
+  check(/holds a signing key/.test(keyState || ''), 'the browser generated a key and the bridge accepted it', keyState);
+
+  // Reload: the key has to survive, which means it really lives in IndexedDB and not in a variable.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => {
+    const element = document.getElementById('key-state');
+    return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
+  }, { timeout: 15000 });
+  const afterReload = await page.textContent('#key-state');
+  check(/holds a signing key/.test(afterReload || ''), 'the key survives a reload', afterReload);
+
+  // The waiting request is on the page with the id and nonce the script signs over.
+  const approve = page.locator(`button[data-decision="approve"][data-id="${asked[1]}"]`);
+  check(await approve.count() === 1, 'the waiting request is on the page with an Approve button');
+
+  await approve.first().click();
+  await page.waitForLoadState('domcontentloaded');
+  await page.waitForFunction(() => {
+    const element = document.getElementById('key-state');
+    return element !== null;
+  }, { timeout: 15000 });
+  const stateText = await page.textContent('body');
+  check(!stateText.includes('refused that answer'), 'the bridge accepted the signed answer', stateText.slice(0, 300));
+
+  // And the same call now runs, which is the only proof that the approval was real.
+  const second = await askWrite();
+  check(second.status === 200 && !/owner confirmation required/.test(second.text),
+    'the same call runs after the phone approved it', second.text.slice(0, 200));
+} finally {
+  await browser.close();
+}
+
+console.log(failures === 0 ? 'mobile browser test: all checks passed' : 'mobile browser test: ' + failures + ' check(s) failed');
+process.exit(failures === 0 ? 0 : 1);
