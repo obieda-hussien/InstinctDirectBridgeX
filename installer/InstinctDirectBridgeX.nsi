@@ -186,12 +186,19 @@ Section "Uninstall"
   nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
   Sleep 800
 
-  ; The OmniLink sidecar is a separate java process holding files under omni\, so killing only the
-  ; bridge left the install directory behind - the uninstaller deleted what it could, RMDir /r omni
-  ; failed on the open files, and the directory survived. Matched by command line, not by name: another
-  ; java on the machine is not ours to kill.
-  nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*omni-sidecar.jar*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"'
-  Sleep 500
+  ; The OmniLink sidecar is a separate java process holding files under omni\omni-runtime, so killing
+  ; only the bridge left the whole runtime behind: RMDir /r failed on the open files and the install
+  ; directory survived. The process is matched by where it runs from - its executable path - not by its
+  ; command line, which need not name the jar, and not by image name, because another java on the machine
+  ; is not ours to kill. The script goes through a temp file because a PowerShell one-liner has to survive
+  ; nsExec, the shell and NSIS quoting at once, and it did not.
+  StrCpy $9 "$TEMP\instinct-stop-sidecar.ps1"
+  FileOpen $8 "$9" w
+  FileWrite $8 "Get-Process java -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '*omni-runtime*' } | Stop-Process -Force -ErrorAction SilentlyContinue$\r$\n"
+  FileClose $8
+  nsExec::ExecToLog '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$TEMP\instinct-stop-sidecar.ps1"'
+  Delete "$9"
+  Sleep 700
 
   ; Deletion is retried: a file that is still closing fails the first Delete silently, and an NSIS Delete
   ; that fails leaves the directory in place with no error. Five passes, then the directory is checked.
