@@ -123,6 +123,40 @@ try {
   const stillWaiting = JSON.stringify(waiting).includes(asked[1]);
   check(!stillWaiting, 'the request is no longer waiting after the answer', JSON.stringify(waiting).slice(0, 300));
 
+  // Deny, and the caller has to be told: a session left waiting on an answer that is never coming is
+  // the same defect as a silent failure.
+  const secondTarget = target + '.denied.txt';
+  const denyAsk = await fetch(baseUrl + '/tools/call', {
+    method: 'POST',
+    headers: bearer,
+    body: JSON.stringify({ tool: 'filesystem.write_text', arguments: { path: secondTarget, content: 'should never be written\n' } })
+  });
+  const denyText = await denyAsk.text();
+  const denyId = /owner confirmation required: ([0-9a-f]{8})/.exec(denyText);
+  check(!!denyId, 'a second write is held as its own request', denyText.slice(0, 200));
+
+  if (denyId) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const denyButton = page.locator(`button[data-decision="deny"][data-id="${denyId[1]}"]`);
+    check(await denyButton.count() === 1, 'the second request offers a Deny button');
+    await denyButton.first().click();
+    try {
+      await page.waitForFunction(
+        (id) => document.querySelectorAll(`button[data-decision][data-id="${id}"]`).length === 0,
+        denyId[1], { timeout: 15000 });
+    } catch { /* the check below is the authority */ }
+
+    const afterDeny = await fetch(baseUrl + '/tools/call', {
+      method: 'POST',
+      headers: bearer,
+      body: JSON.stringify({ tool: 'filesystem.write_text', arguments: { path: secondTarget, content: 'should never be written\n' } })
+    });
+    const afterDenyText = await afterDeny.text();
+    check(/the owner declined this call/.test(afterDenyText),
+      'the session is told the owner declined, instead of being asked again', afterDenyText.slice(0, 300));
+  }
+
+  // And the same call now runs, which is the only proof that the approval was real.
   // And the same call now runs, which is the only proof that the approval was real.
   const second = await askWrite();
   const ran = second.status === 200 && !/owner confirmation required/.test(second.text) && !/authorization\.denied/.test(second.text);
