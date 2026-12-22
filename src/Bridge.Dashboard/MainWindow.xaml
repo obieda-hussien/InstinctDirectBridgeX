@@ -182,7 +182,31 @@
                                 </StackPanel>
                             </Border>
                         </WrapPanel>
-                    </StackPanel>
+                                            <TextBlock Text="OMNILINK" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
+                        <WrapPanel>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="STATE" Style="{StaticResource CardLabel}" />
+                                    <TextBlock Text="{Binding OmniState}" Style="{StaticResource CardValue}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="MACHINE FINGERPRINT" Style="{StaticResource CardLabel}" />
+                                    <TextBlock Text="{Binding OmniFingerprint}" Style="{StaticResource CardValue}"
+                                               TextWrapping="Wrap" MaxWidth="420" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="LISTENING" Style="{StaticResource CardLabel}" />
+                                    <TextBlock Text="{Binding OmniAddress}" Style="{StaticResource CardValue}" />
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}"
+                                   TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
+</StackPanel>
                 </ScrollViewer>
             </TabItem>
 

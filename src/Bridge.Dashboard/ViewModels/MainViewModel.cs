@@ -56,6 +56,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string StatusText => IsOnline ? "BRIDGE ONLINE" : "BRIDGE OFFLINE";
     public string StatusBrush => IsOnline ? "#34D399" : "#F87171";
 
+    private string _omniState = "not checked";
+    public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
+
+    private string _omniFingerprint = "-";
+    public string OmniFingerprint { get => _omniFingerprint; private set => Set(ref _omniFingerprint, value); }
+
+    private string _omniAddress = "-";
+    public string OmniAddress { get => _omniAddress; private set => Set(ref _omniAddress, value); }
+
+    private string _omniHint = "The phone pairs to this machine by the fingerprint above.";
+    public string OmniHint { get => _omniHint; private set => Set(ref _omniHint, value); }
+
     private string _endpoint = "-";
     public string Endpoint { get => _endpoint; private set => Set(ref _endpoint, value); }
 
@@ -452,6 +464,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _refreshing = true;
         try
         {
+            var omni = await _api.GetOmniAsync();
+            if (omni is null)
+            {
+                OmniState = "not available";
+                OmniFingerprint = "-";
+                OmniAddress = "-";
+                OmniHint = "This bridge build has no OmniLink endpoint.";
+            }
+            else if (string.Equals(omni.Status, "running", StringComparison.OrdinalIgnoreCase))
+            {
+                OmniState = "running";
+                OmniFingerprint = string.IsNullOrWhiteSpace(omni.Fingerprint) ? "-" : omni.Fingerprint!;
+                OmniAddress = "port " + (omni.Port?.ToString() ?? "?") + " (loopback until opened)";
+                OmniHint = "Type this fingerprint into the phone to pair it. Nothing is reachable off this "
+                    + "machine until the listener is opened deliberately.";
+            }
+            else
+            {
+                OmniState = omni.Status;
+                OmniFingerprint = "-";
+                OmniAddress = "-";
+                OmniHint = string.IsNullOrWhiteSpace(omni.Reason) ? "OmniLink is not running." : omni.Reason!;
+            }
+
             var status = await _api.GetStatusAsync();
             if (status is null)
             {

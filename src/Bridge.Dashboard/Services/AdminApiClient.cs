@@ -101,6 +101,10 @@ public sealed class AdminApiClient : IDisposable
     public Task<BridgeStatusDto?> GetStatusAsync(CancellationToken ct = default)
         => GetAsync<BridgeStatusDto>("/status", ct);
 
+    /// <summary>The OmniLink peer. Null on an older host that has no /omni/status route.</summary>
+    public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
+        => GetAsync<OmniStatusDto>("/omni/status", ct);
+
     public Task<List<ConnectionRowDto>?> GetConnectionsAsync(int limit = 100, CancellationToken ct = default)
         => GetAsync<List<ConnectionRowDto>>("/connections?limit=" + limit, ct);
 
@@ -258,3 +262,16 @@ public sealed class AdminApiClient : IDisposable
         _longHttp.Dispose();
     }
 }
+
+/// <summary>
+/// The OmniLink peer as the host reports it. "unavailable" carries a reason, so the dashboard can say why
+/// instead of showing an empty panel; the fingerprint is the value the owner types into the phone.
+/// </summary>
+public sealed record OmniStatusDto(
+    string Status,
+    string? PeerId,
+    string? Fingerprint,
+    int? Port,
+    int? ProtocolVersion,
+    IReadOnlyList<string>? Capabilities,
+    string? Reason);
