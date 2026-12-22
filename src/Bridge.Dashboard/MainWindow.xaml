@@ -66,7 +66,16 @@
             <TabItem Header="Status">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
-                        <TextBlock Text="BRIDGE" Style="{StaticResource SectionTitle}" />
+                        <!-- At the top of the first tab on purpose: a setting nobody scrolls to is a setting
+                             nobody finds. Names the behaviour, not the mechanism. -->
+                        <CheckBox Content="Start the bridge when I sign in to Windows"
+                                  IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
+                                  Foreground="{StaticResource TextPrimary}" Margin="0,0,0,0" />
+                        <TextBlock Text="{Binding StartWithWindowsText}" Style="{StaticResource MutedText}"
+                                   TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,2,0,0"
+                                   Text="This only starts the bridge. It does not open the tunnel: internet access still needs Connect on the Internet Access tab." />
+                        <TextBlock Text="BRIDGE" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
                         <WrapPanel>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -173,14 +182,6 @@
                                 </StackPanel>
                             </Border>
                         </WrapPanel>
-                        <!-- Names the behaviour, not the mechanism: he reads this once and decides. -->
-                        <CheckBox Content="Start the bridge when I sign in to Windows"
-                                  IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
-                                  Foreground="{StaticResource TextPrimary}" Margin="0,16,0,0" />
-                        <TextBlock Text="{Binding StartWithWindowsText}" Style="{StaticResource MutedText}"
-                                   TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
-                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0"
-                                   Text="This only starts the bridge. It does not open the tunnel: internet access still needs Connect on the Internet Access tab." />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
