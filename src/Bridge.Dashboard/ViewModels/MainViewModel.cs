@@ -493,7 +493,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else if (!string.IsNullOrWhiteSpace(tunnel.LastKnownAddress))
             TunnelUrl = tunnel.LastKnownAddress! + "  (last known - press Connect to publish it again)";
         else
-            TunnelUrl = "-";
+            // Nothing reserved and nothing remembered: say what the address will be, because a dash
+            // tells the reader nothing and this tab exists to say what is about to be published.
+            TunnelUrl = "ngrok-free.dev, assigned on each start";
         TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
             ? "not available (HTTPS is off)"
             : tunnel.CertificateThumbprint!;
