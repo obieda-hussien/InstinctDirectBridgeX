@@ -133,7 +133,7 @@ public sealed class MobilePageTests : IDisposable
     public void The_page_carries_no_inline_script_and_no_handler_attributes()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
-            "running", "just now", 0, Array.Empty<MobileNote>(),
+            "running", "just now", 0, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
             new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
             Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
 
@@ -146,6 +146,62 @@ public sealed class MobilePageTests : IDisposable
         Assert.DoesNotContain(" onclick", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(" onsubmit", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_waiting_request_reaches_the_phone_with_what_it_has_to_sign()
+    {
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 1, Array.Empty<MobileNote>(),
+            new[] { new MobileApprovalRow("req1234", "filesystem.delete", "C:\\temp\\a.txt", "1m ago", "nonce-abc") },
+            new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
+            Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
+
+        var html = MobilePage.Render(view);
+
+        // The script reads these three attributes to build the message it signs: id.nonce.decision.
+        Assert.Contains("Waiting for you", html);
+        Assert.Contains("data-id=\"req1234\"", html);
+        Assert.Contains("data-nonce=\"nonce-abc\"", html);
+        Assert.Contains("data-decision=\"approve\"", html);
+        Assert.Contains("data-decision=\"deny\"", html);
+        Assert.Contains("filesystem.delete", html);
+        Assert.DoesNotContain("<i>target</i>", html);              // the target is escaped like everything else
+    }
+
+    [Fact]
+    public void An_approval_needs_a_signature_from_the_key_that_session_registered()
+    {
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var parameters = key.ExportParameters(false);
+        string B64(byte[] bytes) => Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        var publicJwk = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + B64(parameters.Q.X!) + "\",\"y\":\"" + B64(parameters.Q.Y!) + "\"}";
+
+        string Sign(string message) => B64(key.SignData(System.Text.Encoding.UTF8.GetBytes(message),
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        var message = Bridge.Core.Security.MobileApproval.Message("req1234", "nonce-1", "approve");
+
+        Assert.True(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "approve", Sign(message)));
+
+        // The same signature is worthless for another request, another nonce or another decision.
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req9999", "nonce-1", "approve", Sign(message)));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-2", "approve", Sign(message)));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "deny", Sign(message)));
+
+        // A decision that is neither word, a missing key and a malformed signature are all refusals.
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "maybe", Sign(message)));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(null, "req1234", "nonce-1", "approve", Sign(message)));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "approve", "not-base64!"));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "approve", null));
+
+        // And a different key's signature is not this session's approval.
+        using var other = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var foreign = B64(other.SignData(System.Text.Encoding.UTF8.GetBytes(message),
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        Assert.False(Bridge.Core.Security.MobileApproval.Verify(publicJwk, "req1234", "nonce-1", "approve", foreign));
     }
 
     [Fact]
@@ -262,6 +318,7 @@ public sealed class MobilePageTests : IDisposable
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, true,
             "https://example.invalid", "running", "just now", 1,
             Array.Empty<MobileNote>(),
+            Array.Empty<MobileApprovalRow>(),
             new[] { new MobileSession("task-1", "running", "filesystem.read_text", "3m ago", "") },
             new[] { new MobileDevice("1.2.3.4", "pair ok", "1.2.3.4", "now") },
             new[] { new MobileAction("10:00:00", "dashboard", "tool", "shell.run", "allowed", "") });
@@ -283,6 +340,7 @@ public sealed class MobilePageTests : IDisposable
             Profile: "Standard", ToolsTotal: 12, TunnelUp: false, TunnelUrl: "", OmniLine: "running", LastAudit: "just now",
             Waiting: 0,
             Notes: new[] { new MobileNote("note-1", "task-0123456789", "look at the log first", DateTimeOffset.UtcNow, null) },
+            Approvals: Array.Empty<MobileApprovalRow>(),
             Sessions: new[]
             {
                 new MobileSession("task-0123456789", "running", "filesystem.read_text", "3m ago", "<script>alert(1)</script>")
@@ -385,6 +443,7 @@ public sealed class MobilePageTests : IDisposable
             Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
             OmniLine: "unavailable: the OmniLink sidecar is not installed", LastAudit: "never", Waiting: 2,
             Notes: new[] { new MobileNote("note-1", "task-1", "<b>note</b>", DateTimeOffset.UtcNow, null) },
+            Approvals: new[] { new MobileApprovalRow("req1234", "filesystem.delete", "<i>target</i>", "1m ago", "nonce-abc") },
             Sessions: new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "<i>x</i>") },
             Devices: new[] { new MobileDevice("<img src=x onerror=alert(1)>", "pair ok", "1.2.3.4", "now") },
             Actions: new[] { new MobileAction("10:00:00", "dashboard", "<b>pressed</b>", "shell.run", "allowed", "<script>") });

@@ -19,6 +19,9 @@ public sealed record MobileAction(string When, string Actor, string Action, stri
 /// <summary>One session, as a phone needs it: what it is, where it got to, and how long ago that was.</summary>
 public sealed record MobileSession(string Id, string State, string Tool, string Age, string Note);
 
+/// <summary>A call waiting for the owner, as the phone shows it: what it is, and what he has to sign.</summary>
+public sealed record MobileApprovalRow(string Id, string Tool, string Target, string Age, string Nonce);
+
 /// <summary>Everything the page shows. Built from the live services, never from the admin API over HTTP.</summary>
 public sealed record MobileView(
     string DeviceName,
@@ -33,6 +36,7 @@ public sealed record MobileView(
     string LastAudit,
     int Waiting,
     IReadOnlyList<MobileNote> Notes,
+    IReadOnlyList<MobileApprovalRow> Approvals,
     IReadOnlyList<MobileSession> Sessions,
     IReadOnlyList<MobileDevice> Devices,
     IReadOnlyList<MobileAction> Actions);
@@ -149,6 +153,59 @@ public static class MobilePage
             return Results.Json(new { ok = true });
         });
 
+        // An answer to a request that is already waiting. It cannot create work: the id has to name a
+        // pending request, the decision has to be one of two words, and the signature has to verify against
+        // the key this session registered. Nothing here trusts the cookie for the answer itself.
+        app.MapPost(Path + "/approve/{id}", async (HttpContext context, string id) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            if (session is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+
+            if (string.IsNullOrWhiteSpace(session.PublicKey))
+                return Results.Json(new { error = "this phone has no signing key registered" }, statusCode: 400);
+
+            var pending = confirmations.Find(id);
+            if (pending is null || pending.State != "pending")
+                return Results.Json(new { error = "that request is not waiting any more" }, statusCode: 404);
+
+            string? decision = null, signature = null;
+            try
+            {
+                using var document = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+                if (document.RootElement.TryGetProperty("decision", out var d)) decision = d.GetString();
+                if (document.RootElement.TryGetProperty("signature", out var s)) signature = s.GetString();
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.Json(new { error = "the answer was not JSON" }, statusCode: 400);
+            }
+
+            if (!MobileApproval.Verify(session.PublicKey, pending.Id, pending.Nonce, decision, signature))
+            {
+                audit.Record("mobile", "mobile.approval", "refused",
+                    detail: "a signature from " + session.Label + " did not verify for " + pending.Id);
+                return Results.Json(new { error = "the signature did not verify" }, statusCode: 403);
+            }
+
+            var answered = decision == MobileApproval.Approve
+                ? confirmations.Approve(pending.Id)
+                : confirmations.Decline(pending.Id);
+            if (answered is null)
+                return Results.Json(new { error = "that request is not waiting any more" }, statusCode: 404);
+
+            audit.Record("mobile", "mobile.approval", answered.State,
+                toolName: answered.Tool, target: answered.Target,
+                detail: session.Label + " answered " + answered.Id + " with " + decision);
+            return Results.Json(new { ok = true, state = answered.State });
+        });
+
         // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
         // watch. Read-only, same cookie, same rule - no token in the URL, and nothing here can act.
         app.MapGet(Path + "/state.json", (HttpContext context) =>
@@ -236,6 +293,16 @@ public static class MobilePage
         int waiting = 0;
         try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
 
+        // The calls waiting for an answer. The nonce travels with them because the phone has to sign over
+        // it: it is not a secret from this page, it is what makes the signature belong to this one request.
+        var approvals = new List<MobileApprovalRow>();
+        try
+        {
+            approvals.AddRange(confirmations.Waiting().Select(p => new MobileApprovalRow(
+                p.Id, p.Tool, p.Target ?? "", Ago(p.CreatedAt.ToString("O"), DateTimeOffset.UtcNow), p.Nonce)));
+        }
+        catch (Exception) { }
+
         // Notes the owner left from this page, newest first: what he said to a session, and whether it
         // has been picked up yet.
         var notes = new List<MobileNote>();
@@ -286,6 +353,7 @@ public static class MobilePage
             LastAudit: audit.LastTimestamp() ?? "never",
             Waiting: waiting,
             Notes: notes,
+            Approvals: approvals,
             Sessions: sessions,
             Devices: devices,
             Actions: actions);
@@ -327,32 +395,114 @@ public static class MobilePage
           'use strict';
           var status = document.getElementById('key-state');
           function say(text) { if (status) { status.textContent = text; } }
-          if (!window.crypto || !window.crypto.subtle || !window.crypto.subtle.generateKey) {
-            say('This browser cannot hold a key, so approvals cannot be signed here. Reading still works.');
+
+          if (!window.crypto || !window.crypto.subtle || !window.indexedDB) {
+            say('This browser cannot hold a signing key, so approvals cannot be signed here. Reading still works.');
             return;
           }
 
-          // The private half is generated here and never leaves: generateKey with extractable=false means
-          // the browser will not hand it back, to this script or to anything else on the page.
-          window.crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
-            .then(function (pair) { return window.crypto.subtle.exportKey('jwk', pair.publicKey); })
-            .then(function (jwk) {
-              var body = JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y });
-              return fetch('/m/key', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: body,
-                credentials: 'same-origin'
-              });
-            })
-            .then(function (response) {
-              say(response.ok
-                ? 'This browser holds a signing key. Approvals you give here are signed with it.'
-                : 'The bridge did not accept the key, so approvals cannot be signed here.');
-            })
-            .catch(function () {
-              say('This browser could not make a key, so approvals cannot be signed here.');
+          function openDb() {
+            return new Promise(function (resolve, reject) {
+              var request = window.indexedDB.open('bridge-mobile', 1);
+              request.onupgradeneeded = function () { request.result.createObjectStore('keys'); };
+              request.onsuccess = function () { resolve(request.result); };
+              request.onerror = function () { reject(request.error); };
             });
+          }
+
+          function readKey(db) {
+            return new Promise(function (resolve, reject) {
+              var request = db.transaction('keys', 'readonly').objectStore('keys').get('signing');
+              request.onsuccess = function () { resolve(request.result || null); };
+              request.onerror = function () { reject(request.error); };
+            });
+          }
+
+          function writeKey(db, value) {
+            return new Promise(function (resolve, reject) {
+              var request = db.transaction('keys', 'readwrite').objectStore('keys').put(value, 'signing');
+              request.onsuccess = function () { resolve(value); };
+              request.onerror = function () { reject(request.error); };
+            });
+          }
+
+          function toBase64Url(bytes) {
+            var binary = '';
+            for (var i = 0; i < bytes.length; i++) { binary += String.fromCharCode(bytes[i]); }
+            return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          }
+
+          // The key is made once and kept here. extractable:false means the browser will not hand the
+          // private half back to this script or to anything else on the page.
+          function ensureKey(db) {
+            return readKey(db).then(function (stored) {
+              if (stored && stored.pair && stored.pair.privateKey) { return stored; }
+              return window.crypto.subtle
+                .generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
+                .then(function (pair) {
+                  return window.crypto.subtle.exportKey('jwk', pair.publicKey).then(function (jwk) {
+                    var record = { pair: pair, jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } };
+                    return writeKey(db, record);
+                  });
+                });
+            });
+          }
+
+          function register(record) {
+            return window.fetch('/m/key', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify(record.jwk)
+            });
+          }
+
+          function answer(record, id, nonce, decision) {
+            var message = id + '.' + nonce + '.' + decision;
+            var data = new window.TextEncoder().encode(message);
+            return window.crypto.subtle
+              .sign({ name: 'ECDSA', hash: 'SHA-256' }, record.pair.privateKey, data)
+              .then(function (signature) {
+                return window.fetch('/m/approve/' + window.encodeURIComponent(id), {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({ decision: decision, signature: toBase64Url(new Uint8Array(signature)) })
+                });
+              });
+          }
+
+          var ready = openDb().then(ensureKey).then(function (record) {
+            return register(record).then(function () { return record; });
+          });
+
+          ready.then(function () {
+            say('This browser holds a signing key. Approvals you give here are signed with it.');
+          }).catch(function () {
+            say('This browser could not make or register a key, so approvals cannot be signed here.');
+          });
+
+          document.addEventListener('click', function (event) {
+            var button = event.target && event.target.closest ? event.target.closest('button[data-decision]') : null;
+            if (!button) { return; }
+            event.preventDefault();
+            var id = button.getAttribute('data-id');
+            var nonce = button.getAttribute('data-nonce');
+            var decision = button.getAttribute('data-decision');
+            button.disabled = true;
+            ready.then(function (record) { return answer(record, id, nonce, decision); })
+              .then(function (response) {
+                return response.json().then(function (body) {
+                  if (response.ok) { window.location.reload(); return; }
+                  say('The bridge refused that answer: ' + (body && body.error ? body.error : response.status));
+                  button.disabled = false;
+                });
+              })
+              .catch(function () {
+                say('That answer could not be signed or sent. Nothing was approved.');
+                button.disabled = false;
+              });
+          });
         })();
         """;
 
@@ -409,6 +559,23 @@ public static class MobilePage
                 html.Append("<tr><td>").Append(H(note.Text)).Append("<br><span class=\"k\">")
                     .Append(note.TaskId.Length == 0 ? "for any session" : "for " + H(Short(note.TaskId)))
                     .Append(" &middot; ").Append(H(note.CreatedAt.ToLocalTime().ToString("HH:mm"))).Append("</span></td></tr>");
+            html.Append("</table>");
+        }
+
+        if (view.Approvals.Count > 0)
+        {
+            html.Append("<h2>Waiting for you</h2><table>");
+            foreach (var approval in view.Approvals)
+            {
+                html.Append("<tr><td><b>").Append(H(approval.Tool)).Append("</b> <span class=\"k\">").Append(H(Short(approval.Id)))
+                    .Append("</span><br><code>").Append(H(approval.Target)).Append("</code><br><span class=\"k\">asked ")
+                    .Append(H(approval.Age)).Append("</span><br>")
+                    .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))
+                    .Append("\" data-decision=\"approve\" class=\"ap\">Approve</button> ")
+                    .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))
+                    .Append("\" data-decision=\"deny\" class=\"ap\">Deny</button>")
+                    .Append("</td></tr>");
+            }
             html.Append("</table>");
         }
 
