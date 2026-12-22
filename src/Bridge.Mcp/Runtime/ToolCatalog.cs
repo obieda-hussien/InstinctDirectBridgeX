@@ -78,6 +78,7 @@ public static class ToolCatalog
         new("network.port_map_remove", "Remove port mapping", "Removes a UPnP port mapping.", ToolCategory.Network, Mutating: true),
         new("network.firewall", "Firewall state", "Windows Defender Firewall state per profile.", ToolCategory.Network),
         new("tasks.start", "Start durable task", "Runs any tool as a durable, checkpointed task.", ToolCategory.Tasks, Mutating: true, LongRunning: true),
+        new("tasks.start_async", "Start durable task in the background", "Starts any tool as a durable task and returns the task id at once; a best-effort notification follows when it finishes, and tasks.status is authoritative.", ToolCategory.Tasks, Mutating: true, LongRunning: true),
         new("tasks.batch", "Run a batch", "Runs several tool calls in order as one durable task.", ToolCategory.Tasks, Mutating: true, LongRunning: true),
         new("tasks.status", "Task status", "State, attempts, checkpoint and steps for one task.", ToolCategory.Tasks),
         new("tasks.result", "Task result", "The recorded result of a finished task.", ToolCategory.Tasks),

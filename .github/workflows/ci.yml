@@ -93,6 +93,20 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: long tasks notify the client that started them (linux)
+        # The one property a unit test cannot reach: the client learns a task finished after the request
+        # that started it has ended. That only works on a stateful session with a GET stream open, so
+        # this fails loudly if the transport is ever switched back to stateless.
+        run: |
+          python3 -m pip install --quiet "mcp==2.3.0" "httpx2==2.14.0"
+          DATA="$(mktemp -d /tmp/bridge-notify-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8862 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8862/health > /dev/null && break; done
+          python3 tests/task_notifications_e2e.py http://127.0.0.1:8862/mcp "$DATA"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:

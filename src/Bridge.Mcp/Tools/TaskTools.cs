@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Bridge.Core.Domain;
+using Bridge.Core.Logging;
 using Bridge.Engines;
 using Bridge.Mcp.Runtime;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp.Tools;
@@ -15,8 +17,56 @@ namespace Bridge.Mcp.Tools;
 public sealed class TaskTools
 {
     private readonly TaskRunner _runner;
+    private readonly AuditJournal _audit;
+    private readonly ILogger<TaskTools> _logger;
 
-    public TaskTools(TaskRunner runner) => _runner = runner;
+    public TaskTools(TaskRunner runner, AuditJournal audit, ILogger<TaskTools> logger)
+    {
+        _runner = runner;
+        _audit = audit;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The same durable task as tasks.start, but it returns as soon as the row exists instead of
+    /// holding the request open for the whole run.
+    ///
+    /// The notification that follows is best effort - see TaskNotification for why - so the response
+    /// names the task id and the tool that answers authoritatively. A client that gets no notification
+    /// is not broken; it is polling, which is what it would have done anyway.
+    /// </summary>
+    [McpServerTool(Name = "tasks.start_async"), Description("Starts a bridge tool as a durable task and returns immediately with the task id. The task row is written before the work starts, exactly as tasks.start. A notification is sent to this client when the task finishes, when the transport can deliver one; tasks.status is the authoritative answer either way.")]
+    public string StartAsync(
+        McpServer server,
+        [Description("Tool name, for example shell.run")] string tool,
+        [Description("Tool arguments as a JSON object")] string? arguments_json = null,
+        [Description("Idempotency key; a repeat with the same key returns the existing task")] string? idempotency_key = null,
+        [Description("Timeout in seconds")] int? timeout_seconds = null) => ToolResult.Guard(() =>
+    {
+        var json = string.IsNullOrWhiteSpace(arguments_json) ? "{}" : arguments_json!;
+        try { using var parsed = JsonDocument.Parse(json); }
+        catch (JsonException ex) { throw new BridgeToolException("tasks.bad_arguments_json", ex.Message); }
+
+        var task = _runner.Create(tool, json, idempotency_key, timeout_seconds);
+
+        // The request that created the task ends here, so its cancellation token must not reach the
+        // work: a client hanging up is not a reason to abandon a command that may already have run.
+        _ = Task.Run(async () =>
+        {
+            var finished = await _runner.RunAsync(task, CancellationToken.None).ConfigureAwait(false);
+            await TaskNotifier.SendAsync(server, finished, _audit, _logger).ConfigureAwait(false);
+        }, CancellationToken.None);
+
+        return new
+        {
+            task_id = task.Id,
+            tool = task.ToolName,
+            state = task.State.ToString(),
+            created_at = task.CreatedAt.ToString("O"),
+            notification = TaskNotification.Method + " (best effort: delivered only while this client holds an open stream)",
+            authoritative = "tasks.status with this task_id"
+        };
+    });
 
     [McpServerTool(Name = "tasks.start"), Description("Runs any bridge tool as a durable task: the task row is written before the work starts, side effects are checkpointed first, and an interrupted run is marked Unknown instead of being replayed. Pass an idempotency_key to make a repeat call return the original task.")]
     public async Task<string> Start(

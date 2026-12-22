@@ -132,7 +132,14 @@ public static class BridgeHost
         builder.Services.AddTransient<BridgeTools>();
 
         builder.Services.AddMcpServer()
-            .WithHttpTransport()
+            // Stateful sessions, deliberately. The SDK's default is stateless since the 2026-07-28
+            // protocol revision, and in stateless mode the transport refuses to push anything the client
+            // did not ask for - an InvalidOperationException rather than a dropped notification. A task
+            // that finishes after its request ended is exactly that case, so tasks.start_async could
+            // never notify anyone. This bridge is one process on one machine, so session affinity costs
+            // nothing here, and a client that keeps its Mcp-Session-Id gets the GET stream that makes a
+            // notification deliverable.
+            .WithHttpTransport(transport => transport.Stateless = false)
             .WithToolsFromAssembly()
             .WithResourcesFromAssembly()
             .WithPromptsFromAssembly();

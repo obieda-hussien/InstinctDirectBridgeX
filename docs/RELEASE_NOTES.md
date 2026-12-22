@@ -1,3 +1,52 @@
+# Release notes - v0.6.0-pre
+
+Pre-release. A long task can now tell the client that started it that it finished, instead of leaving
+the client to poll for it.
+
+## `tasks.start_async`
+
+Starts any tool as a durable task and returns the task id at once. The task row is still written before
+the work starts, exactly as `tasks.start` does. When the task reaches a state, the bridge sends a logging
+notification (`notifications/message`) to the session that started it, carrying the task id, the tool, the
+state, and the error if there was one.
+
+The level is not decoration: a failed task arrives at `error`, and a task whose outcome is `Unknown` - the
+machine may or may not have done the thing - arrives at `warning`. Neither is allowed to look like
+success.
+
+The notification is a courtesy, not the record. `tasks.status` is still authoritative, and a client that
+never receives a notification is still correct as long as it asks.
+
+## The transport is stateful now, and that is the reason
+
+The SDK's default since the 2026-07-28 protocol revision is stateless, and in stateless mode the transport
+refuses to send anything the client did not ask for: an `InvalidOperationException`, not a silent drop. A
+task finishing after its own request ended is exactly that case, so the endpoint now runs with
+`Stateless = false`. This bridge is one process on one machine, so session affinity costs nothing here. A
+client that keeps its `Mcp-Session-Id` gets the GET stream that makes a notification deliverable; a client
+that does not is unaffected apart from polling.
+
+When a notification cannot be delivered, the bridge journals `task_notify` with decision `dropped` and the
+task carries on - a courtesy must never decide whether the work happened. The journal is how you tell
+"pushed and lost" from "never pushed".
+
+## Verified
+
+- `tests/task_notifications_e2e.py`, 9 checks against a started host with the real Python MCP client, in
+  the linux CI job: `tasks.start_async` returns in 0.06s for a command that runs for 4s; the notification
+  arrives after that request has ended, naming the task, the tool and `Completed`, at `info` level;
+  `tasks.status` agrees with it; a task that fails arrives at `error` with state `Failed`; both are
+  journalled as `task_notified`.
+- 157 unit tests, including the level for every task state and the assertion that `Unknown` is never
+  reported as success.
+
+## Still not proven
+
+- A client that opens no GET stream. The drop is journalled and the task is unaffected, which is the
+  designed behaviour, but no real client of that shape has been run here.
+- Windows. The transport change is exercised on Linux so far; the Windows job runs the dashboard probe
+  and the installer, not this test.
+
 # Release notes - v0.5.0-pre
 
 Pre-release. The bridge speaks more of MCP than tools now: four read-only resources and three prompts.

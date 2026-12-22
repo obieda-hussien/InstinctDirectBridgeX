@@ -250,7 +250,7 @@ public sealed class TaskRuntimeTests : IDisposable
     public void TaskToolsSurfaceRejectsUnknownTaskIds()
     {
         var runner = Runner(new FakeInvoker((_, _, _) => Task.FromResult("{}")));
-        var tools = new TaskTools(runner);
+        var tools = new TaskTools(runner, _audit, NullLogger<TaskTools>.Instance);
 
         var result = tools.Status("task-does-not-exist");
         Assert.Contains("tasks.not_found", result);
