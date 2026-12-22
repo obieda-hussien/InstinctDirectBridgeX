@@ -118,6 +118,41 @@ detail), and a stored session instead of a cookie.
   capability is refused by the approve route; a wrong nonce is refused and counted; an expired or revoked
   session is refused; a phone note cannot become a tool call.
 
+## 5a. Why not WebRTC first, and what makes an approval acceptable over the tunnel
+
+Raised by the feature analysis, and it is a fair objection: the tunnel provider terminates TLS for the
+public side (`SECURITY-ENDPOINTS.md`, "ngrok terminates TLS for the public side"), so it sees the request
+in the clear, and the moment a phone can approve, `/m` becomes a write path into the owner's machine from
+the internet.
+
+**WebRTC data channel: possible, and not the smallest safe step.**
+
+- There is no WebRTC in .NET. A data channel on the bridge means a native stack (SIPSorcery, or a Pion
+  sidecar), which brings ICE, DTLS, SCTP and a second process to keep alive.
+- Peers behind carrier NAT need TURN for the common case. That is a relay we run: the third party comes
+  back, only now it is ours to operate, and the objection ("someone in the middle sees the traffic") is
+  answered by "we are the someone".
+- The browser half is real and works on both phones, but the signaling still travels over the tunnel, so
+  the tunnel is not gone; it is reduced to signaling.
+- It does solve the certificate problem that killed LAN: a data channel authenticates by DTLS fingerprint,
+  not by a CA, so the phone never has to trust our self-signed certificate.
+
+**What is cheap, real, and enough for an approval: a key the phone holds and the tunnel never sees.**
+
+- When the phone pairs, the page generates an ECDSA P-256 key pair in the browser (WebCrypto, the private
+  key non-extractable, stored by the browser) and registers the public key with the session.
+- An approval is a signed statement: request id, nonce, approve or deny, timestamp. The bridge verifies
+  the signature against that session's public key, and accepts it only while the request is pending.
+- What the tunnel provider then sees is an opaque blob: it can drop it, which it can already do to any
+  traffic, but it cannot read it, alter it, or forge one. A copied cookie alone cannot approve either,
+  because the private key stays in the phone's browser.
+- Cost: one route, a signature check, and about forty lines of JavaScript in the page. The page stops
+  being script-free, which is a real trade and the reason this is written down rather than assumed.
+
+That is the plan for Phase 3: signed approvals, not bearer approvals. WebRTC stays on the table as a
+later option for an owner who wants the provider out of the path entirely, with the TURN question
+answered first.
+
 ## 6. Not in this plan
 
 No remote start or stop of the bridge, no tunnel switch from the phone, no shell, no new task creation, no
