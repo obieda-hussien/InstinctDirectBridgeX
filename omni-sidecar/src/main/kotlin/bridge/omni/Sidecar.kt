@@ -107,8 +107,13 @@ object Capabilities {
     /** What a paired device may ask this machine for. Read-only reports only, on purpose. */
     val INBOUND = setOf("desktop.status", "desktop.tools", "desktop.ping")
 
-    /** Nothing: the bridge never calls into the phone. */
-    val OUTBOUND = setOf("desktop.notify")
+    /**
+     * What this machine may send to the phone: the answers to its own questions, and nothing else.
+     * The transport enforces the ACL per message, so a reply that is not listed here is refused and the
+     * session dies with an EOF on the caller's side - which is exactly what the first green-attempt run
+     * showed.
+     */
+    val OUTBOUND = setOf("desktop.status.result", "desktop.tools.result", "desktop.ping.result", "desktop.notify")
 
     fun answer(message: TransportMessage): String = when (message.capability) {
         "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
