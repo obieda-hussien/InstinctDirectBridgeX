@@ -103,6 +103,32 @@ not the version this installer ships. In a normal install that is a dialog namin
 install (`/S`) it writes `%TEMP%\InstinctDirectBridgeX-install-error.txt` and exits non-zero, because a
 dialog would hang an unattended run. A silent installer that half-updates is worse than one that refuses.
 
+### OmniLink, and what the listener is allowed to do
+
+OmniLink lets a paired phone talk to this machine. It is **off by default and bound to loopback**: the
+bridge starts a small sidecar (Java 17, `omni-sidecar.jar` next to the executable) that owns the transport,
+and that sidecar listens on `127.0.0.1` until you deliberately open it.
+
+`BRIDGE_OMNI_BIND` is the only switch that opens it, and it is deliberately narrow:
+
+- the address must be loopback or a private address on this machine (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, IPv6 link-local or unique-local);
+- wildcards (`0.0.0.0`, `::`) are refused outright, and so is any public address - the bridge stops and
+  says why rather than listening somewhere you did not choose;
+- reachability is never authority: a device still has to pair with the pairing code and pin the
+  fingerprint, and nothing is answered before that.
+
+If OmniLink cannot start - no Java, no jar, a refused bind, a sidecar that dies - the bridge keeps running
+and the dashboard says `unavailable` with the reason. OmniLink is never a reason for the bridge to fail.
+
+**What the log records, and what it does not.** Every admission attempt is recorded with the peer id, the
+fingerprint presented, the outcome and the time. The source IP address is not in that record: the
+transport's admission callback carries the peer's identity but not its socket, so a source address would
+need either a change in OmniLinkSDK's admission contract or a read of the OS socket table at accept time.
+The socket-table read is the cheap version if it is ever needed (a `GetExtendedTcpTable` call matched on
+the listening port, once per accepted connection, no SDK change), but it is a second source of truth that
+can disagree with the peer identity, so the fingerprint is the field to trust when something goes wrong.
+
 ### If the dashboard is an older version than the bridge
 
 You upgraded, the bridge reports the new version, and the dashboard still shows the old one. That is a
