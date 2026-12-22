@@ -68,6 +68,24 @@ public static class ToolGuard
         {
             if (call.Action != "tool_call") continue;
 
+            // A destructive call must name what it is about to destroy, in the call itself. The journal has
+            // always known which tool ran; this is what makes it know what the tool was pointed at.
+            if (call.Action == "tool_call" && DestructiveGate.IsDestructive(call.Name))
+            {
+                var named = DestructiveGate.NamedTarget(call.Arguments);
+                if (named is null)
+                {
+                    const string noTarget = "a destructive call must name its target";
+                    journal.Record(actor, "authorization", "denied", call.Name, target: null,
+                        detail: noTarget + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+                    context.Response.StatusCode = StatusCodes.Status200OK;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.WriteAsync(BuildDenial(call, noTarget));
+                    return;
+                }
+
+            }
+
             var result = authorizer.Authorize(call.Name, runtime.ActiveProfile);
 
             // The explicit switch. An elevated tool is refused when the owner has switched administrator
@@ -149,7 +167,7 @@ public static class ToolGuard
     /// journal action it maps to; ToolName and Target are the two columns the journal already had.
     /// </summary>
     private sealed record JsonRpcCall(string Action, string Name, string? ToolName, string? Target,
-        string? Id, string? ArgsHash, JsonElement IdElement);
+        string? Id, string? ArgsHash, JsonElement IdElement, System.Text.Json.JsonElement? Arguments = null);
 
     private static List<JsonRpcCall> Parse(string body)
     {
@@ -200,8 +218,10 @@ public static class ToolGuard
         if (string.IsNullOrWhiteSpace(target)) return null;
 
         string? hash = null;
+        System.Text.Json.JsonElement? argumentsElement = null;
         if (parameters.TryGetProperty("arguments", out var arguments))
         {
+            argumentsElement = arguments.Clone();
             var json = arguments.GetRawText();
             hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)))[..32].ToLowerInvariant();
         }
@@ -218,6 +238,6 @@ public static class ToolGuard
         // the same rows they always did; a resource URI or a prompt name is a target, not a tool.
         var toolName = action == "tool_call" ? target : null;
         var targetColumn = action == "tool_call" ? null : target;
-        return new JsonRpcCall(action, target!, toolName, targetColumn, id, hash, idElement);
+        return new JsonRpcCall(action, target!, toolName, targetColumn, id, hash, idElement, argumentsElement);
     }
 }
