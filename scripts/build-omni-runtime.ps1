@@ -28,7 +28,10 @@ try {
     if (Test-Path $runtime) { Remove-Item $runtime -Recurse -Force }
 
     Write-Host "building the runtime image"
-    & $jlink --add-modules java.base,java.logging --strip-debug --no-header-files --no-man-pages --compress=2 --output $runtime
+    # jdk.crypto.ec is not optional here: the transport generates P-256 keys and signs with ECDSA, and
+    # without that module the sidecar dies at startup with "EC KeyPairGenerator not available". The smoke
+    # run below is what found it - a jlink image fails at run time, not at build time.
+    & $jlink --add-modules java.base,java.logging,jdk.crypto.ec --strip-debug --no-header-files --no-man-pages --compress=2 --output $runtime
     if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
 
     Copy-Item $jar.FullName (Join-Path $OutDir "omni-sidecar.jar") -Force
