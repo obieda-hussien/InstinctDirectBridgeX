@@ -251,7 +251,14 @@ jobs:
             Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait
             Start-Sleep -Seconds 3
             Say ("  install dir removed: " + (-not (Test-Path $install)))
-            if (Test-Path $install) { throw "the uninstaller left the install directory behind" }
+            if (Test-Path $install) {
+              # Name the file and the process, because "the directory survived" does not say which one kept it.
+              $left = Get-ChildItem $install -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($install.Length) }
+              Say ("  left behind: " + ($left -join ", "))
+              $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$install*" } | ForEach-Object { $_.ProcessName + "(" + $_.Id + ")" }
+              Say ("  still running from the install directory: " + ($running -join ", "))
+              throw "the uninstaller left the install directory behind"
+            }
             Say ("  user data kept: " + (Test-Path $data))
           } else { Say "  no uninstaller found" }
 
