@@ -464,30 +464,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _refreshing = true;
         try
         {
-            var omni = await _api.GetOmniAsync();
-            if (omni is null)
-            {
-                OmniState = "not available";
-                OmniFingerprint = "-";
-                OmniAddress = "-";
-                OmniHint = "This bridge build has no OmniLink endpoint.";
-            }
-            else if (string.Equals(omni.Status, "running", StringComparison.OrdinalIgnoreCase))
-            {
-                OmniState = "running";
-                OmniFingerprint = string.IsNullOrWhiteSpace(omni.Fingerprint) ? "-" : omni.Fingerprint!;
-                OmniAddress = "port " + (omni.Port?.ToString() ?? "?") + " (loopback until opened)";
-                OmniHint = "Type this fingerprint into the phone to pair it. Nothing is reachable off this "
-                    + "machine until the listener is opened deliberately.";
-            }
-            else
-            {
-                OmniState = omni.Status;
-                OmniFingerprint = "-";
-                OmniAddress = "-";
-                OmniHint = string.IsNullOrWhiteSpace(omni.Reason) ? "OmniLink is not running." : omni.Reason!;
-            }
-
             var status = await _api.GetStatusAsync();
             if (status is null)
             {
@@ -569,6 +545,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             PairingCode = "-";
             PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
             return;
+            // Optional feature, so it is read last and it can never take the primary status down with it.
+            // A dashboard that shows nothing because an optional endpoint misbehaved is worse than one that
+            // shows the bridge and says OmniLink is not available.
+            try
+            {
+                var omni = await _api.GetOmniAsync();
+                if (omni is null)
+                {
+                    OmniState = "not available";
+                    OmniFingerprint = "-";
+                    OmniAddress = "-";
+                    OmniHint = "This bridge build has no OmniLink endpoint.";
+                }
+                else if (string.Equals(omni.Status, "running", StringComparison.OrdinalIgnoreCase))
+                {
+                    OmniState = "running";
+                    OmniFingerprint = string.IsNullOrWhiteSpace(omni.Fingerprint) ? "-" : omni.Fingerprint!;
+                    OmniAddress = "port " + (omni.Port?.ToString() ?? "?") + " (loopback until opened)";
+                    OmniHint = "Type this fingerprint into the phone to pair it. Nothing is reachable off this "
+                        + "machine until the listener is opened deliberately.";
+                }
+                else
+                {
+                    OmniState = omni.Status;
+                    OmniFingerprint = "-";
+                    OmniAddress = "-";
+                    OmniHint = string.IsNullOrWhiteSpace(omni.Reason) ? "OmniLink is not running." : omni.Reason!;
+                }
+
+            }
+            catch (Exception omniError)
+            {
+                OmniState = "not available";
+                OmniFingerprint = "-";
+                OmniAddress = "-";
+                OmniHint = "OmniLink status could not be read: " + omniError.Message;
+            }
         }
         PairingCode = pairing.Code;
         PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
