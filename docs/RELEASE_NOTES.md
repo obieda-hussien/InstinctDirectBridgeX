@@ -35,6 +35,18 @@ it is off the path is not mounted and answers 404, and turning it on adds exactl
 origin. It has its own token, expires after 30 days, is revocable from the dashboard, and is handed over
 once in the link and then kept in an HttpOnly, SameSite=Strict cookie.
 
+## New: the reserved domain is set in the window
+
+The dashboard's Internet Access tab now has a domain box with Save and Clear, next to the authtoken. It
+writes `Tunnel:PublicHostname` in `bridge.config.json`, so the next connect asks the tunnel provider for
+that address instead of a new one each start. It is not a secret and is read back, so the box shows what
+is actually configured; the authtoken keeps its own rule and is never shown again. `POST
+/admin/tunnel/hostname` and `POST /admin/tunnel/hostname/clear` are loopback-only like every other admin
+route and carry the same admin token, and a host name that is not a host name (a scheme is stripped, an
+IP address, a port, a path, a bare word) is refused with a reason instead of being written to the file.
+The value is validated in `Bridge.Core/Configuration/TunnelHostname.cs` and persisted by
+`BridgeConfigWriter`, which rewrites only that one key and refuses to touch a config file it cannot parse.
+
 ## Not in this release
 
 No approve-from-phone, no remote start or stop, no Omni Mobile app. Those need their own decision about

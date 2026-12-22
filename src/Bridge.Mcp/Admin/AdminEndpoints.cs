@@ -327,6 +327,46 @@ public static class AdminEndpoints
             return Results.Json(new { configured = false });
         });
 
+        // The reserved domain is not a secret: it is the address the account owns, so it is written to the
+        // config file in the clear and read back to the window. Saving it changes what the next start asks
+        // the provider for; it does not touch a tunnel that is already running.
+        group.MapPost("/tunnel/hostname", (TunnelHostnameRequest request) =>
+        {
+            var (hostname, error) = TunnelHostname.Normalize(request?.Hostname);
+            if (error is not null) return Results.BadRequest(new { error });
+
+            try
+            {
+                BridgeConfigWriter.SetTunnelPublicHostname(options.DataDirectory, hostname);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status409Conflict);
+            }
+
+            // The running options object is the one the provider reads when the tunnel starts, so the
+            // change is live for the next connect without a restart.
+            options.Tunnel.PublicHostname = hostname!;
+            audit.Record("dashboard", "tunnel_hostname", "set", detail: "the reserved domain is now " + hostname);
+            return Results.Json(new { configured = true, hostname });
+        });
+
+        group.MapPost("/tunnel/hostname/clear", () =>
+        {
+            try
+            {
+                BridgeConfigWriter.SetTunnelPublicHostname(options.DataDirectory, null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status409Conflict);
+            }
+
+            options.Tunnel.PublicHostname = "";
+            audit.Record("dashboard", "tunnel_hostname", "cleared", detail: "the reserved domain was removed");
+            return Results.Json(new { configured = false, hostname = (string?)null });
+        });
+
         // Fetches the ngrok agent once, on an explicit click, and refuses a file that does not match the
         // hash ngrok publishes for that release. The agent is not bundled: see NgrokAgentInstaller.
         group.MapPost("/tunnel/agent/download", async () =>
@@ -417,6 +457,8 @@ public static class AdminEndpoints
     public sealed record ProfileChange(string? Name);
 
     public sealed record TunnelTokenRequest(string? Token);
+
+    public sealed record TunnelHostnameRequest(string? Hostname);
 
 public sealed record AutoConnectRequest(bool Enabled);
 

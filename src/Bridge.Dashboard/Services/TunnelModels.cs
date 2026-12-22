@@ -22,6 +22,9 @@ public sealed record TunnelStatusDto(
     bool AutoConnect = false);
 
 public sealed record TunnelTokenResultDto(bool Configured, string? Provider);
+
+/// <summary>The reserved domain the account owns. Not a secret: it is the address published to the internet.</summary>
+public sealed record TunnelHostnameResultDto(bool Configured, string? Hostname, string? Error);
 public sealed record AgentDownloadResultDto(bool Ok, string? Path, string? Error);
 
 public sealed record TunnelStartResultDto(bool Ok, string? PublicUrl, string? Error);

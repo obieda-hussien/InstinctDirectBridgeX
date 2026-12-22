@@ -31,6 +31,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ToggleTunnelCommand { get; }
     public RelayCommand SaveTunnelTokenCommand { get; }
     public RelayCommand ClearTunnelTokenCommand { get; }
+    public RelayCommand SaveTunnelHostnameCommand { get; }
+    public RelayCommand ClearTunnelHostnameCommand { get; }
     public RelayCommand DownloadTunnelAgentCommand { get; }
     public RelayCommand CreatePairingCommand { get; }
     public RelayCommand CopyAgentPromptCommand { get; }
@@ -46,6 +48,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
         SaveTunnelTokenCommand = new RelayCommand(() => _ = SaveTunnelTokenAsync());
         ClearTunnelTokenCommand = new RelayCommand(() => _ = ClearTunnelTokenAsync());
+        SaveTunnelHostnameCommand = new RelayCommand(() => _ = SaveTunnelHostnameAsync());
+        ClearTunnelHostnameCommand = new RelayCommand(() => _ = ClearTunnelHostnameAsync());
         DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
@@ -356,6 +360,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ? "A token is configured and stored encrypted. The value is never shown again."
         : "No token configured. Paste your ngrok authtoken below once.";
 
+    /// <summary>The reserved domain. Unlike the authtoken this is not a secret and the bridge reads it
+    /// back, so the box shows what is actually configured instead of an empty field.</summary>
+    private string _tunnelHostnameInput = "";
+    private string _tunnelHostnameConfiguredValue = "";
+    private bool _tunnelHostnameDirty;
+
+    public string TunnelHostnameInput
+    {
+        get => _tunnelHostnameInput;
+        set
+        {
+            if (!Set(ref _tunnelHostnameInput, value)) return;
+            if (!string.Equals((value ?? "").Trim(), _tunnelHostnameConfiguredValue, StringComparison.Ordinal))
+                _tunnelHostnameDirty = true;
+        }
+    }
+
+    private string _tunnelHostnameStatus = "No reserved domain: ngrok assigns a new address on each start.";
+    public string TunnelHostnameStatus { get => _tunnelHostnameStatus; private set => Set(ref _tunnelHostnameStatus, value); }
+
+    private bool _tunnelHostnameConfigured;
+    public bool TunnelHostnameConfigured { get => _tunnelHostnameConfigured; private set => Set(ref _tunnelHostnameConfigured, value); }
+
     private string _tunnelProvider = "-";
     public string TunnelProvider { get => _tunnelProvider; private set => Set(ref _tunnelProvider, value); }
 
@@ -446,6 +473,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelAgentStatus = "Token cleared. Nothing on this machine can start the tunnel until a new one is pasted.";
     }
 
+    private async Task SaveTunnelHostnameAsync()
+    {
+        var hostname = (TunnelHostnameInput ?? "").Trim();
+        if (hostname.Length == 0)
+        {
+            TunnelHostnameStatus = "Enter the domain first, for example your-name.ngrok-free.dev.";
+            return;
+        }
+
+        var result = await _api.SetTunnelHostnameAsync(hostname);
+        if (result is null || !result.Configured)
+        {
+            TunnelHostnameStatus = "The domain was not saved: " + (result?.Error ?? _api.LastError ?? "the bridge did not answer");
+            return;
+        }
+
+        _tunnelHostnameDirty = false;
+        await RefreshTunnelAsync();
+        TunnelHostnameInput = result.Hostname ?? hostname;
+        TunnelHostnameStatus = "Saved: the next connect asks for " + (result.Hostname ?? hostname) + ". Reconnect to publish it.";
+    }
+
+    private async Task ClearTunnelHostnameAsync()
+    {
+        var result = await _api.ClearTunnelHostnameAsync();
+        if (result is null)
+        {
+            TunnelHostnameStatus = "Could not clear the domain: " + (_api.LastError ?? "no answer from the bridge");
+            return;
+        }
+
+        _tunnelHostnameDirty = false;
+        await RefreshTunnelAsync();
+        TunnelHostnameInput = "";
+        TunnelHostnameStatus = "Cleared. The next connect uses a new ngrok address.";
+    }
+
     private async Task DownloadTunnelAgentAsync()
     {
         TunnelAgentStatus = "Downloading the ngrok agent and checking its SHA-256...";
@@ -482,6 +546,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress) ? tunnel.LastKnownAddress!.TrimEnd('/')
             : "";
         TunnelTokenConfigured = tunnel.TokenConfigured;
+        // The reserved domain is shown from the bridge, but never over a value the owner is in the
+        // middle of typing: that would eat the edit on the next refresh tick.
+        _tunnelHostnameConfiguredValue = (tunnel.ConfiguredHostname ?? "").Trim();
+        TunnelHostnameConfigured = _tunnelHostnameConfiguredValue.Length > 0;
+        if (!_tunnelHostnameDirty) TunnelHostnameInput = _tunnelHostnameConfiguredValue;
+        TunnelHostnameStatus = _tunnelHostnameConfiguredValue.Length > 0
+            ? "Reserved domain: " + _tunnelHostnameConfiguredValue + ". This is the address the next connect asks for."
+            : "No reserved domain: ngrok assigns a new address on each start.";
         TunnelProvider = string.IsNullOrWhiteSpace(tunnel.Provider) ? "-" : tunnel.Provider!;
         // PublicUrl only exists while the tunnel is up. When it is down the tab must still name the
         // address the user is about to publish, so each case assigns and the last one does not overwrite
