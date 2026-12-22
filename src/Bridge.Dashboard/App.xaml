@@ -14,6 +14,26 @@
         <SolidColorBrush x:Key="WarnAmber" Color="#FBBF24" />
         <SolidColorBrush x:Key="BadRed" Color="#F87171" />
 
+        <!-- The permission dropdown was the only control in the window with no style, so it rendered as
+             default WPF chrome: a white box on a dark panel with the item text drawn in the theme's light
+             foreground, which reads as an empty selection even when one is set. -->
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource PanelBackground}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="{StaticResource PanelBackground}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="FontFamily" Value="Segoe UI" />

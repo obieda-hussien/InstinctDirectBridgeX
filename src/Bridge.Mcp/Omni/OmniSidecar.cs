@@ -137,8 +137,8 @@ public sealed class OmniSidecarHost : BackgroundService
         var jar = JarPath();
         if (!File.Exists(jar))
         {
-            _state = OmniSidecarState.Unavailable("the OmniLink sidecar is not installed (" + jar + " is missing)");
-            _log.LogInformation("OmniLink: {Reason}", _state.Reason);
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar is not installed");
+            _log.LogInformation("OmniLink: sidecar jar missing at {Jar}", jar);
             return;
         }
 
