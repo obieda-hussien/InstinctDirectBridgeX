@@ -117,7 +117,8 @@ Local, this build (`c6c4dc2` + this patch), .NET 10.0.405, `Bridge.TestHost` on 
   `Host: random-name.ngrok-free.app` states that host, and a loopback request states
   `http://127.0.0.1:8799`.
 
-Live, tonight, against `https://<your-static-domain>.ngrok-free.dev` (the installed build, before this
+Live, tonight, against the owner's own tunnel (`https://<your-static-domain>.ngrok-free.dev`; the real
+address is replaced with a placeholder here) (the installed build, before this
 patch exists in any release): `GET /install.md` returns **404**, which is the expected result and also
 the reason nothing here is claimed as live. `GET /health` returns `{"status":"ok"}` and `POST /pair`
 with a wrong code returns `400 {"error":"invalid_pairing_code"}`, both at 01:26 EET, so the tunnel and

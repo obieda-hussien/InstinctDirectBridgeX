@@ -13,9 +13,9 @@ public class AgentPromptTests
     [Fact]
     public void ThePromptCarriesTheOriginTheDocumentAndTheCode()
     {
-        var prompt = AgentPrompt.Compose("https://<your-static-domain>.ngrok-free.dev", "725dcf96098cd108ec");
+        var prompt = AgentPrompt.Compose("https://bridge-example.ngrok-free.dev", "725dcf96098cd108ec");
 
-        Assert.Contains("https://<your-static-domain>.ngrok-free.dev/install.md", prompt);
+        Assert.Contains("https://bridge-example.ngrok-free.dev/install.md", prompt);
         Assert.Contains("725dcf96098cd108ec", prompt);
         Assert.Contains("Instinct Direct Bridge X", prompt);
     }
