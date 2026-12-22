@@ -60,7 +60,8 @@ public sealed class ConfirmationGate
     /// <summary>Words that put the real command later in the line: `cmd /c del x`, `sudo rm -rf x`.</summary>
     private static readonly string[] CommandLaunchers =
     {
-        "sudo", "doas", "cmd", "powershell", "pwsh", "bash", "sh", "zsh", "call", "start", "exec", "runas"
+        "sudo", "doas", "cmd", "powershell", "pwsh", "bash", "sh", "zsh", "call", "start", "exec", "runas",
+        "/c", "/k", "-c", "-command", "-commandwithargs"
     };
 
     private static readonly string[] ShellTools = { "shell.run", "shell.run_elevated" };
@@ -93,10 +94,13 @@ public sealed class ConfirmationGate
             // `git clean -fd` removes untracked files; clean is only destructive under git.
             if (segment[0] == "git" && segment.Contains("clean")) return true;
             if (segment.Any(word => UnambiguousDestructiveTokens.Contains(word))) return true;
+            // Anything after a launcher is still the command: `cmd /c del x`, `powershell -Command Remove-Item x`.
+            // The switch that follows a launcher is itself a launcher, so it is the prefix that counts, not the
+            // word immediately before the verb.
             for (var i = 1; i < segment.Count; i++)
             {
                 if (!DestructiveCommands.Contains(segment[i])) continue;
-                if (CommandLaunchers.Contains(segment[i - 1])) return true;
+                if (segment.Take(i).Any(word => CommandLaunchers.Contains(word))) return true;
             }
         }
         return false;
