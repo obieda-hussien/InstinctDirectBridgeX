@@ -315,7 +315,7 @@ jobs:
           # previous build predates both switches, so the evidence taken here is the journal - the rows
           # written before the upgrade must still be there after it.
           $adminHeaders = @{ "X-Bridge-Admin-Token" = $tokenBefore }
-          $logBefore = Invoke-RestMethod -Headers $adminHeaders -Uri "$base/log?limit=200"
+          $logBefore = Invoke-RestMethod -SkipCertificateCheck -Headers $adminHeaders -Uri "$base/log?limit=200"
           Check ($logBefore.Count -gt 0) "the previous build has journal rows to preserve ($($logBefore.Count))"
           $oldestTs = $logBefore[-1].ts
           $oldestActor = $logBefore[-1].actor
@@ -343,15 +343,15 @@ jobs:
             if ($code -and $code -ne "000") { break }
           }
           Check ($code -eq "200") "the upgraded build answers /health"
-          $logAfter = Invoke-RestMethod -Headers $adminHeaders -Uri "$base/log?limit=200"
+          $logAfter = Invoke-RestMethod -SkipCertificateCheck -Headers $adminHeaders -Uri "$base/log?limit=200"
           Check ($logAfter.Count -ge $logBefore.Count) "the journal kept every row it had ($($logBefore.Count) -> $($logAfter.Count))"
           $survived = @($logAfter | Where-Object { $_.ts -eq $oldestTs })
           Check ($survived.Count -ge 1) "the oldest pre-upgrade journal row is still there"
 
           # The two switches are new in this build, so what can be shown here is that they persist across a
           # restart of the upgraded host: off, restart, still off.
-          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/elevation" -ContentType "application/json" -Body '{"enabled":false}' | Out-Null
-          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/confirmation-switch" -ContentType "application/json" -Body '{"decision":"off"}' | Out-Null
+          Invoke-RestMethod -SkipCertificateCheck -Method Post -Headers $adminHeaders -Uri "$base/elevation" -ContentType "application/json" -Body '{"enabled":false}' | Out-Null
+          Invoke-RestMethod -SkipCertificateCheck -Method Post -Headers $adminHeaders -Uri "$base/confirmation-switch" -ContentType "application/json" -Body '{"decision":"off"}' | Out-Null
           Stop-Process -Id $newProcess.Id -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
           $newProcess = Start-Process -FilePath $oldHost -PassThru
@@ -360,8 +360,8 @@ jobs:
             $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
             if ($code -and $code -ne "000") { break }
           }
-          $elevationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/elevation").enabled
-          $confirmationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/confirmations").enabled
+          $elevationAfter = (Invoke-RestMethod -SkipCertificateCheck -Headers $adminHeaders -Uri "$base/elevation").enabled
+          $confirmationAfter = (Invoke-RestMethod -SkipCertificateCheck -Headers $adminHeaders -Uri "$base/confirmations").enabled
           Say ("  administrator switch after a restart: " + $elevationAfter)
           Say ("  confirmation gate after a restart: " + $confirmationAfter)
           Check ($elevationAfter -eq $false) "the administrator switch survives a restart"
