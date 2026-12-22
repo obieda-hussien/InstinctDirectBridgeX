@@ -8,7 +8,8 @@ namespace Bridge.Core.Security;
 /// when it was last used, and when it stops working on its own.
 /// </summary>
 public sealed record MobileSessionState(
-    string Id, string Token, string Label, DateTimeOffset CreatedAt, DateTimeOffset LastUsedAt, DateTimeOffset ExpiresAt)
+    string Id, string Token, string Label, DateTimeOffset CreatedAt, DateTimeOffset LastUsedAt, DateTimeOffset ExpiresAt,
+    string? PublicKey = null)
 {
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 }
@@ -94,6 +95,24 @@ public static class MobileSessionStore
             if (now - all[index].LastUsedAt < interval) return;
             all[index] = all[index] with { LastUsedAt = now };
             Write(dataDirectory, all);
+        }
+    }
+
+    /// <summary>
+    /// The phone's public key, registered by the phone itself. The private half never leaves the browser:
+    /// an approval signed with it is the only thing this key is for.
+    /// </summary>
+    public static bool SetPublicKey(string dataDirectory, string? token, string? publicKey)
+    {
+        if (string.IsNullOrWhiteSpace(publicKey)) return false;
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).ToList();
+            var index = all.FindIndex(s => s.Token == token);
+            if (index < 0) return false;
+            all[index] = all[index] with { PublicKey = publicKey };
+            Write(dataDirectory, all);
+            return true;
         }
     }
 

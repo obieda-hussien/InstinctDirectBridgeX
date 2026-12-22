@@ -119,6 +119,36 @@ public static class MobilePage
             return Results.Content(Script, "application/javascript; charset=utf-8");
         });
 
+        // The phone registers the public half of a key it made and will never export. This route cannot
+        // approve anything: it records a key against the session, and the key only matters when a signature
+        // arrives with an approval.
+        app.MapPost(Path + "/key", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            if (session is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+
+            string? body;
+            using (var reader = new StreamReader(context.Request.Body))
+                body = await reader.ReadToEndAsync();
+
+            var (key, error) = MobileKey.Normalize(body);
+            if (key is null) return Results.Json(new { error }, statusCode: 400);
+
+            if (!MobileSessionStore.SetPublicKey(options.DataDirectory, session.Token, key))
+                return Results.Json(new { error = "no session to attach the key to" }, statusCode: 401);
+
+            audit.Record("mobile", "mobile.key", "registered",
+                detail: "a signing key was registered by " + session.Label);
+            return Results.Json(new { ok = true });
+        });
+
         // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
         // watch. Read-only, same cookie, same rule - no token in the URL, and nothing here can act.
         app.MapGet(Path + "/state.json", (HttpContext context) =>
@@ -301,9 +331,31 @@ public static class MobilePage
             say('This browser cannot hold a key, so approvals cannot be signed here. Reading still works.');
             return;
           }
-          say('This browser can hold a signing key.');
+
+          // The private half is generated here and never leaves: generateKey with extractable=false means
+          // the browser will not hand it back, to this script or to anything else on the page.
+          window.crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
+            .then(function (pair) { return window.crypto.subtle.exportKey('jwk', pair.publicKey); })
+            .then(function (jwk) {
+              var body = JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y });
+              return fetch('/m/key', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: body,
+                credentials: 'same-origin'
+              });
+            })
+            .then(function (response) {
+              say(response.ok
+                ? 'This browser holds a signing key. Approvals you give here are signed with it.'
+                : 'The bridge did not accept the key, so approvals cannot be signed here.');
+            })
+            .catch(function () {
+              say('This browser could not make a key, so approvals cannot be signed here.');
+            });
         })();
         """;
+
 
     private static string OneLine(string? detail)
     {

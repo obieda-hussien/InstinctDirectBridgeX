@@ -149,6 +149,32 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void Only_a_real_public_key_is_stored_and_only_against_a_live_session()
+    {
+        var good = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + new string('a', 43) + "\",\"y\":\"" + new string('b', 43) + "\"}";
+
+        var (kept, error) = Bridge.Core.Security.MobileKey.Normalize(good);
+        Assert.Null(error);
+        Assert.Contains("\"crv\":\"P-256\"", kept);
+        Assert.DoesNotContain("ext", kept);                       // extra JWK fields are not carried over
+
+        Assert.NotNull(Bridge.Core.Security.MobileKey.Normalize("not json").Error);
+        Assert.NotNull(Bridge.Core.Security.MobileKey.Normalize("{\"kty\":\"RSA\",\"crv\":\"P-256\",\"x\":\"" + new string('a', 43) + "\",\"y\":\"" + new string('b', 43) + "\"}").Error);
+        Assert.NotNull(Bridge.Core.Security.MobileKey.Normalize("{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + new string('a', 43) + "\",\"y\":\"" + new string('b', 43) + "\"}").Error);
+        Assert.NotNull(Bridge.Core.Security.MobileKey.Normalize("{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"short\",\"y\":\"" + new string('b', 43) + "\"}").Error);
+        Assert.NotNull(Bridge.Core.Security.MobileKey.Normalize(null).Error);
+
+        // The key lands on the session it belongs to, and nowhere else.
+        var now = DateTimeOffset.UtcNow;
+        var mine = MobileSessionStore.Create(_directory, "Android", 30, now);
+        var other = MobileSessionStore.Create(_directory, "iPhone", 30, now);
+        Assert.True(MobileSessionStore.SetPublicKey(_directory, mine.Token, kept));
+        Assert.Equal(kept, MobileSessionStore.Find(_directory, mine.Token, now)!.PublicKey);
+        Assert.Null(MobileSessionStore.Find(_directory, other.Token, now)!.PublicKey);
+        Assert.False(MobileSessionStore.SetPublicKey(_directory, "not-a-token", kept));
+    }
+
+    [Fact]
     public void The_script_is_a_file_on_this_origin_and_carries_nothing_dangerous()
     {
         // The route is under the page path, so the tunnel origin's allow-list covers it with the page's
