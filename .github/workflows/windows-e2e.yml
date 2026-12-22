@@ -26,6 +26,19 @@ jobs:
         # The probe reads the captured pixels: every text assertion passes while the window still shows
         # the previous tab underneath, so the check has to look at the image.
         run: python -m pip install --quiet --disable-pip-version-check pillow
+      - name: put the OmniLink sidecar where the bridge looks for it
+        shell: pwsh
+        run: |
+          # The bridge looks for <exe dir>\omni\omni-sidecar.jar and <exe dir>\omni\omni-runtime. Staging
+          # them here makes the dashboard card read 'running' with a real fingerprint instead of
+          # 'unavailable', and it is the same layout the installer produces.
+          ./scripts/build-omni-runtime.ps1 -OutDir "$env:RUNNER_TEMP\omni"
+          $serverDir = "src/Bridge.Server/bin/Release/net10.0-windows"
+          $target = Join-Path $serverDir "omni"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\omni\omni-sidecar.jar" $target -Force
+          Copy-Item "$env:RUNNER_TEMP\omni\omni-runtime" $target -Recurse -Force
+          Get-ChildItem $target | ForEach-Object { Write-Host ("  staged: " + $_.Name) }
       - name: run the dashboard against a live bridge
         shell: pwsh
         run: |
