@@ -1,3 +1,43 @@
+# Release notes - v0.6.1-pre
+
+Pre-release. One defect, found from outside the machine: a paired client could not renew itself, so a
+bridge whose access token expired while the machine slept was unreachable until somebody pressed a button
+on it.
+
+## The bridge told the client where to look, then answered 404 there
+
+`/mcp` refuses an expired token with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource"`.
+That document was mapped, but the tunnel-origin allowlist did not admit it, so the one URL this bridge
+advertises answered 404 from the internet. The token endpoint was admitted there, but only for the refresh
+grant, and the client could not get far enough to use it.
+
+Fixed: `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` are admitted
+on the tunnel origin. Both are static, derived from the request's own origin, and carry no secret.
+
+What did not change: the token endpoint on the origin accepts `refresh_token` only, is rate-limited per
+source with a lockout, and returns nothing useful to a bad token. The admin API and pairing management
+still answer 404 on the origin.
+
+## The token lifetimes, for the record
+
+- **Access token: 3600 seconds.** `BridgeOptions.AccessTokenLifetimeSeconds`.
+- **Refresh token: 2,592,000 seconds (30 days).** `RefreshTokenLifetimeSeconds`.
+- **Refresh rotates on every use**, and a refresh token presented twice revokes the whole family - the
+  reuse detection in `OAuthService.Refresh`. A stolen copy is worth one attempt, not thirty days.
+
+## Verified
+
+`tests/oauth_origin_e2e.py`, 11 checks, every one of them on the tunnel-origin port rather than loopback:
+both discovery documents answer; the authorization-code grant is refused there; a refresh token renews the
+session and the renewed token initializes `/mcp`; a replayed refresh token is refused and takes the
+rotated one with it; the admin API and pairing management still 404.
+
+## Still not proven
+
+- Anything about his machine until it is upgraded. It runs 0.2.4, whose origin allowlist admitted only
+  `/mcp`, `/pair` and `/health` (`git show v0.2.4-pre:src/Bridge.Mcp/BridgeHost.cs`), which is exactly why
+  `/oauth/token` and both discovery documents answered 404 there.
+
 # Release notes - v0.6.0-pre
 
 Pre-release. A long task can now tell the client that started it that it finished, instead of leaving

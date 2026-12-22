@@ -172,7 +172,11 @@ public static class BridgeHost
         // the token endpoint - which on this port accepts the refresh_token grant only, so a client
         // that has paired can renew itself without the owner at the keyboard - and the setup document at
         // /install.md, which carries no secret, no machine identity and no tool count, so an agent that
-        // has never seen this machine can read the whole setup before it has a token. The
+        // has never seen this machine can read the whole setup before it has a token. The two
+        // /.well-known documents are here because the 401 from /mcp advertises the resource-metadata URL:
+        // a client told where to look and answered 404 there is a client that cannot renew itself, which
+        // is the whole point of the refresh grant. Both documents are static, derived from the request's
+        // own origin, and carry no secret. The
         // authorization-code exchange and the consent page stay loopback-only: the consent page has no
         // owner session behind it, and a consent page any POST can approve is not a gate. The admin API
         // answers 404 here.
@@ -186,6 +190,8 @@ public static class BridgeHost
                               || path.StartsWithSegments("/pair")
                               || path.StartsWithSegments("/health")
                               || path.StartsWithSegments("/oauth/token")
+                              || path.StartsWithSegments("/.well-known/oauth-protected-resource")
+                              || path.StartsWithSegments("/.well-known/oauth-authorization-server")
                               || path.StartsWithSegments(InstallDocument.Path);
                 if (!allowed)
                 {

@@ -121,6 +121,20 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: a paired client can renew itself from the tunnel origin (linux)
+        # Tonight a client lost its session when the access token expired while the machine slept, and
+        # could not refresh: the discovery document the 401 advertises answered 404 on the origin. This
+        # runs entirely on the origin port - the one the internet reaches - so the answer is about the
+        # public surface, not loopback.
+        run: |
+          DATA="$(mktemp -d /tmp/bridge-origin-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8848 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8848/health > /dev/null && break; done
+          python3 tests/oauth_origin_e2e.py http://127.0.0.1:8849 "$DATA/dashboard.token" http://127.0.0.1:8848
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:
