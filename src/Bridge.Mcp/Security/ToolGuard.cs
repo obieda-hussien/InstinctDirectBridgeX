@@ -25,7 +25,8 @@ public static class ToolGuard
     public const string Actor = "mcp-client";
 
     public static async Task InvokeAsync(HttpContext context, RequestDelegate next, ToolAuthorizer authorizer,
-        AuditJournal journal, BridgeRuntime runtime, ElevationGate? elevation = null)
+        AuditJournal journal, BridgeRuntime runtime, ElevationGate? elevation = null,
+        ConfirmationGate? confirmation = null)
     {
         var options = context.RequestServices.GetService(typeof(BridgeOptions)) as BridgeOptions;
         var mcpPath = options?.Server.McpPath ?? "/mcp";
@@ -100,6 +101,29 @@ public static class ToolGuard
                 context.Response.ContentType = "application/json";
                 await context.Response.WriteAsync(BuildDenial(call, offReason));
                 return;
+            }
+
+            // A call that changes something waits for the owner, once. The refusal carries the id so the
+            // client knows what to retry and the owner knows what he is being asked about; the approval is
+            // bound to this tool, this target and this arguments hash, so it cannot be spent on another call.
+            if (result.IsAllowed && confirmation is { } confirm && confirm.IsEnabled()
+                && ConfirmationGate.NeedsConfirmation(call.Name))
+            {
+                if (!confirm.Consume(call.Name, call.Target, call.ArgsHash, out var approved))
+                {
+                    var waiting = confirm.Create(call.Name, call.Target, call.ArgsHash, client);
+                    var askReason = "owner confirmation required: " + waiting.Id;
+                    journal.Record(actor, "authorization", "pending", call.Name, target: call.Target,
+                        detail: askReason + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+                    context.Response.StatusCode = StatusCodes.Status200OK;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.WriteAsync(BuildDenial(call, askReason));
+                    return;
+                }
+
+                journal.Record(actor, "authorization", "confirmed", call.Name, target: call.Target,
+                    detail: "owner approved " + approved!.Id + " (" + who + ")",
+                    correlationId: call.Id, argsHash: call.ArgsHash);
             }
 
             if (result.IsAllowed) continue;

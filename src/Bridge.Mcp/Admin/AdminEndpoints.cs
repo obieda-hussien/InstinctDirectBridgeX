@@ -168,6 +168,47 @@ public static class AdminEndpoints
             return Results.Json(new { enabled = gate.IsEnabled(), previous });
         });
 
+        // The confirmation gate, from the owner's side: what is waiting for him, and the two answers. A
+        // change to the machine arrives here as a request with a tool and a target, not as a sentence the
+        // dashboard has to interpret.
+        group.MapGet("/confirmations", (ConfirmationGate gate) => Results.Json(new
+        {
+            enabled = gate.IsEnabled(),
+            waiting = gate.Waiting().Select(p => new
+            {
+                id = p.Id,
+                tool = p.Tool,
+                target = p.Target,
+                client = p.Client,
+                requestedAt = p.CreatedAt.ToString("O"),
+                expiresAt = p.ExpiresAt.ToString("O")
+            }),
+            covered = ConfirmationGate.CoveredTools()
+        }));
+
+        group.MapPost("/confirmation-switch", (ConfirmationGate gate, ConfirmationDecision request) =>
+        {
+            var wanted = !string.Equals(request?.Decision, "off", StringComparison.OrdinalIgnoreCase);
+            var previous = gate.Set(wanted);
+            audit.Record("dashboard", "confirmation.setting", "changed",
+                detail: "confirmations " + (wanted ? "enabled" : "disabled") + " (was " + (previous ? "enabled" : "disabled") + ")");
+            return Results.Json(new { enabled = gate.IsEnabled(), previous });
+        });
+
+        group.MapPost("/confirmations/{id}", (string id, ConfirmationGate gate, ConfirmationDecision request) =>
+        {
+            var approve = request?.Decision is null || string.Equals(request.Decision, "approve", StringComparison.OrdinalIgnoreCase);
+            var entry = approve ? gate.Approve(id) : gate.Decline(id);
+            if (entry is null)
+                return Results.Json(new { error = "no pending request with that id" }, statusCode: StatusCodes.Status404NotFound);
+
+            audit.Record("dashboard", "confirmation", approve ? "granted" : "denied",
+                toolName: entry.Tool, target: entry.Target,
+                detail: "owner " + (approve ? "approved" : "declined") + " " + entry.Tool +
+                        (string.IsNullOrWhiteSpace(entry.Target) ? "" : " on " + entry.Target));
+            return Results.Json(new { id = entry.Id, state = entry.State });
+        });
+
         group.MapGet("/profile", () => Results.Json(new
         {
             active = runtime.ActiveProfile,
@@ -382,3 +423,6 @@ record StartupRequest(bool Enabled);
 
 /// <summary>The body of POST /elevation. Absent means "turn it on", which matches the default.</summary>
 public sealed record ElevationChange(bool? Enabled);
+
+/// <summary>"approve" or "decline"; a missing decision is an approval, because the button said so.</summary>
+public sealed record ConfirmationDecision(string? Decision);
