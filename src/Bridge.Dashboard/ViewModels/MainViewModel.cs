@@ -338,6 +338,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         finally
         {
             _tunnelBusy = false;
+
             await RefreshTunnelAsync();
         }
     }
@@ -530,21 +531,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Replace(Tasks, await _api.GetTasksAsync());
                 Replace(Log, await _api.GetLogAsync());
             }
-        }
-        finally
-        {
-            _refreshing = false;
-        }
-    }
-
-    private async Task CreatePairingAsync()
-    {
-        var pairing = await _api.CreatePairingAsync();
-        if (pairing is null)
-        {
-            PairingCode = "-";
-            PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
-            return;
             // Optional feature, so it is read last and it can never take the primary status down with it.
             // A dashboard that shows nothing because an optional endpoint misbehaved is worse than one that
             // shows the bridge and says OmniLink is not available.
@@ -582,6 +568,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniAddress = "-";
                 OmniHint = "OmniLink status could not be read: " + omniError.Message;
             }
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task CreatePairingAsync()
+    {
+        var pairing = await _api.CreatePairingAsync();
+        if (pairing is null)
+        {
+            PairingCode = "-";
+            PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
+            return;
         }
         PairingCode = pairing.Code;
         PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
