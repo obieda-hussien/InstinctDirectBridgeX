@@ -143,6 +143,19 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: a plain HTTP client gets the same answers as an MCP one (linux)
+        # The proxy exists so an agent that cannot speak MCP can use the bridge. Its promise is parity, not
+        # a second set of rules: the same tool refused over /mcp is refused over /tools/call for the same
+        # reason. If this ever diverges, there are two boundaries and one of them is wrong.
+        run: |
+          DATA="$(mktemp -d /tmp/bridge-http-tools-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8865 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8865/health > /dev/null && break; done
+          python3 tests/http_tools_e2e.py http://127.0.0.1:8865/mcp "$DATA"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - name: a paired client can renew itself from the tunnel origin (linux)
         # Tonight a client lost its session when the access token expired while the machine slept, and
         # could not refresh: the discovery document the 401 advertises answered 404 on the origin. This
