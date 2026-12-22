@@ -156,9 +156,19 @@ def main():
     record("MCP refuses an unauthenticated request", status == 401 and "resource_metadata" in headers.get("WWW-Authenticate", ""),
            {"status": status, "www-authenticate": headers.get("WWW-Authenticate", "")[:100]})
 
+    # A token alone is not enough since 0.6.0: the endpoint is stateful, so the client initializes first
+    # and carries the session id the server hands back. That is what a client library does, and this test
+    # is a client.
+    _, init_headers, _ = request("POST", "/mcp", {
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                   "clientInfo": {"name": "oauth-e2e", "version": "1"}}
+    }, headers={"Accept": "application/json, text/event-stream", "Authorization": "Bearer " + access})
+    session_id = init_headers.get("Mcp-Session-Id") or init_headers.get("mcp-session-id") or ""
     status, _, body = request("POST", "/mcp", {
         "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bridge.ping", "arguments": {}}
-    }, headers={"Accept": "application/json, text/event-stream", "Authorization": "Bearer " + access})
+    }, headers={"Accept": "application/json, text/event-stream", "Authorization": "Bearer " + access,
+                "Mcp-Session-Id": session_id})
     record("MCP accepts the bearer token", status == 200 and "pong" in body, body[:160].replace("\n", " "))
 
     status, _, body = request("POST", "/oauth/token", {

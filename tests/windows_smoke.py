@@ -83,13 +83,10 @@ def _ensure_session(token):
     body = json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize",
                        "params": {"protocolVersion": "2025-11-25", "capabilities": {},
                                   "clientInfo": {"name": "bridge-probe", "version": "1"}}}).encode()
-    headers = {"Content-Type": "application/json",
-               "Accept": "application/json, text/event-stream",
-               "Authorization": "Bearer " + token}
-    session_id = _ensure_session(token)
-    if session_id:
-        headers["Mcp-Session-Id"] = session_id
-    request = urllib.request.Request(URL, data=body, method="POST", headers=headers)
+    request = urllib.request.Request(URL, data=body, method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Accept": "application/json, text/event-stream",
+                                              "Authorization": "Bearer " + token})
     with open_url(request, 30) as response:
         session_id = response.headers.get("Mcp-Session-Id")
         response.read()
@@ -102,10 +99,13 @@ def call(token, tool, arguments):
     """One JSON-RPC tools/call over Streamable HTTP; the answer may come back as SSE."""
     body = json.dumps({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
                        "params": {"name": tool, "arguments": arguments}}).encode()
-    request = urllib.request.Request(URL, data=body, method="POST",
-                                     headers={"Content-Type": "application/json",
-                                              "Accept": "application/json, text/event-stream",
-                                              "Authorization": "Bearer " + token})
+    headers = {"Content-Type": "application/json",
+               "Accept": "application/json, text/event-stream",
+               "Authorization": "Bearer " + token}
+    session_id = _ensure_session(token)
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    request = urllib.request.Request(URL, data=body, method="POST", headers=headers)
     with open_url(request, 90) as response:
         raw = response.read().decode("utf-8", "replace")
     payload = None
