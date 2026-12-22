@@ -90,7 +90,11 @@ Function VerifyShippedBinary
 FunctionEnd
 
 Name "Instinct Direct Bridge X"
-OutFile "InstinctDirectBridgeX-${VERSION}-setup.exe"
+; Overridable so a deliberate-failure build cannot overwrite the real installer in the same directory.
+!ifndef OUTFILE
+  !define OUTFILE "InstinctDirectBridgeX-${VERSION}-setup.exe"
+!endif
+OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\InstinctDirectBridgeX"
 InstallDirRegKey HKCU "Software\InstinctDirectBridgeX" "InstallDir"
 RequestExecutionLevel user

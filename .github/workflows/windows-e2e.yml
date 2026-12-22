@@ -331,9 +331,10 @@ jobs:
           $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
           $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DOUTFILE=deliberately-wrong-version-setup.exe" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
-          $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          $setup = (Join-Path (Get-Location) "installer/deliberately-wrong-version-setup.exe")
+          if (-not (Test-Path $setup)) { throw "the deliberately wrong build did not produce its own installer" }
           $errorFile = Join-Path $env:TEMP "InstinctDirectBridgeX-install-error.txt"
           if (Test-Path $errorFile) { Remove-Item $errorFile -Force }
           $process = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
