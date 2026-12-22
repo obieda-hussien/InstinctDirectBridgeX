@@ -34,6 +34,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand DownloadTunnelAgentCommand { get; }
     public RelayCommand CreatePairingCommand { get; }
     public RelayCommand CopyAgentPromptCommand { get; }
+    public RelayCommand CopyMobileLinkCommand { get; }
+    public RelayCommand RegenerateMobileLinkCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -47,6 +49,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
+        CopyMobileLinkCommand = new RelayCommand(() => _ = CopyMobileLinkAsync());
+        RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -122,6 +126,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniHint = "The phone pairs to this machine by the fingerprint above.";
     public string OmniHint { get => _omniHint; private set => Set(ref _omniHint, value); }
+
+    // --- The read-only page a phone can open. Off unless the owner turned it on. ---
+
+    private string _mobileState = "not checked";
+    public string MobileState { get => _mobileState; private set => Set(ref _mobileState, value); }
+
+    private string _mobileLink = "-";
+    public string MobileLink { get => _mobileLink; private set => Set(ref _mobileLink, value); }
+
+    private string _mobileHint = "";
+    public string MobileHint { get => _mobileHint; private set => Set(ref _mobileHint, value); }
 
     private string _endpoint = "-";
     public string Endpoint { get => _endpoint; private set => Set(ref _endpoint, value); }
@@ -624,6 +639,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniAddress = "-";
                 OmniHint = "OmniLink status could not be read: " + omniError.Message;
             }
+
+            // Same rule as OmniLink: an optional feature, read last, and it cannot take the status down.
+            try
+            {
+                var mobile = await _api.GetMobileAsync();
+                if (mobile is null)
+                {
+                    MobileState = "not available";
+                    MobileLink = "-";
+                    MobileHint = "This bridge build has no mobile page endpoint.";
+                }
+                else ApplyMobile(mobile);
+            }
+            catch (Exception mobileError)
+            {
+                MobileState = "not available";
+                MobileLink = "-";
+                MobileHint = "The mobile page status could not be read: " + mobileError.Message;
+            }
         }
         finally
         {
@@ -749,6 +783,56 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// point: a code left over from an earlier visit is expired or spent, and the user would paste a
     /// dead one into the agent and get a 400 they cannot explain.
     /// </summary>
+    private void ApplyMobile(MobileStatusDto mobile)
+    {
+        if (!mobile.Enabled)
+        {
+            MobileState = "off";
+            MobileLink = "-";
+            MobileHint = "The page is off. Set mobile.enabled to true in bridge.config.json (or BRIDGE_Mobile__Enabled=1) "
+                + "and restart the bridge to publish it. While it is off, nothing answers at its address.";
+            return;
+        }
+        MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
+            ? "on"
+            : "on, this link expires " + mobile.ExpiresAt;
+        MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
+        MobileHint = "Open it once on the phone: it becomes a cookie and the address bar is cleared. Anyone with the "
+            + "link can read the page until it expires or you replace it here.";
+    }
+
+    private async Task CopyMobileLinkAsync()
+    {
+        var mobile = await _api.GetMobileAsync();
+        if (mobile is null || !mobile.Enabled || string.IsNullOrWhiteSpace(mobile.Url))
+        {
+            MobileHint = "There is no link to copy: the page is off, or the bridge has not issued one yet.";
+            return;
+        }
+        try
+        {
+            System.Windows.Clipboard.SetText(mobile.Url!);
+            MobileHint = "Link copied. It expires " + (mobile.ExpiresAt ?? "on its own") + ".";
+        }
+        catch (Exception error)
+        {
+            // The clipboard can be locked by another process; the link is still worth handing over.
+            MobileHint = "Could not use the clipboard (" + error.Message + "). The link is: " + mobile.Url;
+        }
+    }
+
+    private async Task RegenerateMobileLinkAsync()
+    {
+        var mobile = await _api.RegenerateMobileAsync();
+        if (mobile is null)
+        {
+            MobileHint = "The bridge did not answer, so the previous link still works.";
+            return;
+        }
+        ApplyMobile(mobile);
+        MobileHint = "A new link was issued; the previous one stopped working.";
+    }
+
     private async Task CopyAgentPromptAsync()
     {
         await CreatePairingAsync();

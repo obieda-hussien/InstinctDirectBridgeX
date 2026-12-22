@@ -101,6 +101,14 @@ public sealed class AdminApiClient : IDisposable
     public Task<BridgeStatusDto?> GetStatusAsync(CancellationToken ct = default)
         => GetAsync<BridgeStatusDto>("/status", ct);
 
+    /// <summary>The read-only page a phone can open. Null on a host that predates it.</summary>
+    public Task<MobileStatusDto?> GetMobileAsync(CancellationToken ct = default)
+        => GetAsync<MobileStatusDto>("/mobile", ct);
+
+    /// <summary>Issues a new link and kills the previous one at the same moment.</summary>
+    public Task<MobileStatusDto?> RegenerateMobileAsync(CancellationToken ct = default)
+        => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/token", JsonContent.Create(new { }), ct);
+
     /// <summary>The OmniLink peer. Null on an older host that has no /omni/status route.</summary>
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);

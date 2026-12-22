@@ -11,7 +11,7 @@ This is a **pre-release**. Read the "What is not verified yet" section at the bo
 
 ## 1. Install
 
-1. Download `InstinctDirectBridgeX-0.1.0-pre-setup.exe`.
+1. Download the installer for the current release from the releases page: `InstinctDirectBridgeX-<version>-setup.exe` (at the time of writing, `InstinctDirectBridgeX-0.7.2-pre-setup.exe`).
 2. Double-click it. Windows SmartScreen shows **"Windows protected your PC"**.
    Click **More info**, then **Run anyway**. (This appears because the file is not code-signed.)
 3. The installer offers a welcome page, then a folder page. The default folder is

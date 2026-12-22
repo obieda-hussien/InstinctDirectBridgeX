@@ -1,3 +1,52 @@
+# Release notes - v1.0.0 (draft, not yet released)
+
+This entry is written before the version bump on purpose, so the release day is one commit and not an
+essay. `Directory.Build.props` still says 0.7.2 / 0.7.2-pre; it moves to 1.0.0 / 1.0.0-pre only when the
+gates below are green on the final head.
+
+## What 1.0.0 is
+
+The first build that says what it is allowed to do and stops when it is not: a confirmation gate in front
+of every write and every destructive call, an administrator switch that the dashboard owns, one HTTP path
+(`/tools/call`) that re-enters `/mcp` in-process so a plain client and an MCP client pass the same token
+check, profile, switches and journal, and an uninstaller that leaves nothing behind.
+
+## The defect this release is named for
+
+The uninstaller left `%LOCALAPPDATA%\InstinctDirectBridgeX` behind on every uninstall, and had done for
+months: an earlier version printed "install dir removed: False" and carried on, so nobody saw it. The
+cause was the OmniLink sidecar - a java process the bridge starts - outliving the bridge and holding
+`omni\omni-runtime` open. The tunnel client has been in a kill-on-close job object since it existed; the
+sidecar was not. It is now, so the kernel reaps it whatever kills the bridge, and the uninstaller also
+stops the dashboard and the elevated helper before deleting.
+
+The same hole existed on the upgrade path, where it was worse because it was silent: the install section
+killed the three binaries by image name, nothing stopped a running sidecar, and NSIS `File` skips a file
+it cannot replace without saying so. An upgrade from 0.7.2 could therefore finish with the previous
+`omni-sidecar.jar` in place and the new bridge running it. The jar is now renamed into place rather than
+copied over, the old one is opened for writing before anything is copied, and the runtime's `java.exe` is
+read back by file version afterwards. Each of those fails loudly instead of half-updating.
+
+## New: a read-only page for a phone
+
+`/m` shows bridge state, paired devices and the last actions, and has no POST route at all - nothing on
+that page can approve, stop or change anything. It is **off by default** (`mobile.enabled`, false): while
+it is off the path is not mounted and answers 404, and turning it on adds exactly one route to the public
+origin. It has its own token, expires after 30 days, is revocable from the dashboard, and is handed over
+once in the link and then kept in an HttpOnly, SameSite=Strict cookie.
+
+## Not in this release
+
+No approve-from-phone, no remote start or stop, no Omni Mobile app. Those need their own decision about
+what a phone is allowed to do to the machine, and the page is deliberately built so that adding one is a
+change to the surface rather than a setting.
+
+## Before it ships
+
+`docs/WINDOWS-RUNBOOK-1.0.0.md` is the list of what still needs a real Windows machine, with the command,
+the success criterion and the minutes for each. Nothing in this entry is claimed as proven until that
+list is empty or the release says which item is not.
+
 # Release notes - v0.7.1-pre
 
 Pre-release. Two small things, both about a failure that told nobody anything useful.
