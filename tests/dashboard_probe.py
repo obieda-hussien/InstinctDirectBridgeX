@@ -352,6 +352,16 @@ def main():
               + json.dumps(selected)[:300])
 
 
+    # Does the selection exist as text anywhere in the window? A WPF ComboBox's automation peer does not
+    # report the selected item as name or value, so the only way to tell "no selection" from "selection
+    # drawn invisibly" is to look for the text itself.
+    ok_text, texts_now = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Text", "max": 400})
+    if ok_text:
+        names = [str(e.get("name", "")) for e in (texts_now.get("data") or {}).get("elements", [])]
+        hits = [n for n in names if "standard" in n.lower() or "elevated" in n.lower() or "ownerfull" in n.lower()]
+        print("profile text nodes :: " + json.dumps(hits)[:300])
+        print(("PASS " if hits else "FAIL ") + "the selected profile is present as text in the window")
+
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
     raw_buttons = []
