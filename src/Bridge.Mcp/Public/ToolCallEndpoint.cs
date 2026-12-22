@@ -95,6 +95,15 @@ public static class ToolCallEndpoint
                     return Results.Json(new { ok = false, error = "session_expired", reason = call.Error }, statusCode: 409);
                 }
 
+                // A denial arrives from the MCP layer as an ordinary result whose text is the denial JSON.
+                // Passing that through would make every refusal look like a success to a client that checks
+                // one boolean, so the same answer is lifted to the top: ok false, the code, the reason.
+                // Nothing is decided here - the words are the MCP layer's own.
+                var denial = DenialIn(call.Payload);
+                if (denial is not null)
+                    return Results.Json(new { ok = false, tool, error = denial.Value.Code,
+                        reason = denial.Value.Message, result = call.Payload });
+
                 return Results.Json(new { ok = true, tool, result = call.Payload });
             }
             catch (Exception error)
@@ -191,6 +200,32 @@ public static class ToolCallEndpoint
             return node?["result"] ?? node;
         }
         catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds a denial inside a tool result. The MCP layer answers a refused call with a normal result whose
+    /// first text part is the denial JSON, so this looks exactly one level in and no further.
+    /// </summary>
+    private static (string Code, string Message)? DenialIn(JsonNode? payload)
+    {
+        try
+        {
+            if (payload is not JsonObject root) return null;
+            if (root["content"] is not JsonArray content || content.Count == 0) return null;
+            if (content[0] is not JsonObject part) return null;
+            var text = part["text"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var node = JsonNode.Parse(text);
+            if (node?["ok"]?.GetValue<bool>() != false) return null;
+            var error = node["error"];
+            var code = error?["code"]?.GetValue<string>() ?? "denied";
+            var message = error?["message"]?.GetValue<string>() ?? "the bridge refused this call";
+            return (code, message);
+        }
+        catch
         {
             return null;
         }
