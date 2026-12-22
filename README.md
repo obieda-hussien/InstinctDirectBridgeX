@@ -203,6 +203,27 @@ Pairing issues a bearer token without a browser flow. The dashboard's **Pairing 
 `POST /admin/pairing` and shows a one-time code with its expiry. Paste that code into the client once;
 it is single use and short-lived, and it issues the same bearer token the OAuth browser flow would.
 
+## Asking before a change, and the administrator switch
+
+Both live on the dashboard's **Permissions** tab, and both are stored settings, so a restart does not
+quietly turn either back on or off.
+
+**Ask me before a delete, a file write or a settings change** is on by default. When a client asks for one,
+the call is refused with an id and the request appears on that tab with its tool, its target, who asked
+and when it expires. Press **Approve** and the client's retry of that same call runs; press **Decline** and
+it does not. The approval covers that exact call - tool, target and arguments - and is spent once, so
+approving one file never approves another. `SECURITY.md` lists what is covered, including `shell.run` when
+the command line is a deletion and `tasks.start` when the task would run a covered tool. Driving the
+desktop - click, type, launch - is not interrupted.
+
+**Allow tools that need administrator rights** decides whether the bridge may ask Windows for elevation at
+all. The tab shows the state, how many tools the switch governs and when one of them last ran, because a
+switch with no evidence behind it is a promise rather than a control.
+
+An agent that cannot speak MCP can still call tools over plain HTTP: `POST /tools/call` with
+`{"tool": "filesystem.stat", "arguments": {"path": "C:\\Temp"}}` and the same bearer token. It is the
+same path as `/mcp` - same token check, same profile, same switches, same journal - not a second door.
+
 Every admin call - GET and POST alike - authenticates with the `X-Bridge-Admin-Token` header, read from
 `dashboard.token` at the moment of the request rather than once at startup. That matters for the order
 above: a dashboard opened before the host has ever run finds the token on its next poll instead of
@@ -303,9 +324,11 @@ The bridge binds `127.0.0.1` only, generates its own loopback certificate, and s
 `0600`. Every `/mcp` call needs a bearer token: issued by the OAuth 2.1 authorization-code flow with
 S256 PKCE, or by a single-use pairing code. Tokens are opaque, stored as SHA-256 hashes, rotated on
 refresh and revocable. Every tool call is authorized against the active profile (Standard, Elevated,
-OwnerFullTrust), and both refusals and executions land in the audit journal. Elevation goes through a
-separate helper started with a UAC prompt, reachable only over a pipe locked to the current user,
-Administrators and SYSTEM, and only after it verifies an HMAC over a fresh nonce.
+OwnerFullTrust), and both refusals and executions land in the audit journal. Two switches on the Permissions tab sit above the
+profile: one allows or refuses administrator actions outright, and one makes a delete, a file write or a
+persisting setting wait for the owner's click on this machine, bound to that exact call. Elevation goes
+through a separate helper started with a UAC prompt, reachable only over a pipe locked to the current
+user, Administrators and SYSTEM, and only after it verifies an HMAC over a fresh nonce.
 
 Turning internet access on adds one path in and does not loosen anything above it: the tunnel client
 makes an outbound connection, the tunnel origin is a separate loopback port that serves the client

@@ -67,6 +67,41 @@ Every tool is declared in one catalog (`ToolCatalog`) that the authorizer, the d
 and the capability listing all read. A tool that is not in the catalog is not a tool: the request is
 refused as unknown, not silently allowed.
 
+## Two controls on top of the profile
+
+A profile says what this machine may ever do for a client. These two say what it may do right now, and
+both are switches in the dashboard's Permissions tab, stored in `settings` so they survive a restart.
+
+**The administrator switch** (`elevation.enabled`, on by default). Off means every tool that needs the
+elevated helper is refused, and the refusal is journalled with that reason. On means the bridge may ask
+Windows for elevation; Windows still shows its own UAC prompt before anything runs elevated. A switch with
+no evidence behind it is a promise, so the tab also shows how many tools it governs and when one of them
+last ran.
+
+**The confirmation gate** (`confirmation.enabled`, on by default). A call that deletes, writes a file or
+changes a setting that outlives the call is refused the first time with an id and a `pending` journal row.
+The owner sees the tool, the target, who asked and when it expires in the dashboard, approves or declines
+it there, and the client retries the same call. Three properties make it a gate rather than a prompt:
+
+- The approval is bound to the call - tool name, named target and the SHA-256 of the arguments - and is
+  spent once. An approval for one file cannot be spent on another.
+- Nothing about the decision travels through the model. The client is never handed a value it could echo
+  back as consent; the approval lives in the host and only the owner's click puts it there.
+- The answer can only come from the loopback admin API, which is not mounted on the tunnel origin at all.
+
+Covered: names that destroy (`delete`, `remove`, `kill`, `uninstall`, `wipe`, `purge`, `truncate`,
+`revoke`, `reset`, `terminate`, `format`), file writes (`write_text`, `move`, `copy`, `create_directory`),
+settings that persist (`env_set`, `env_set_machine`, `port_map_add`, `port_map_remove`, `firewall`,
+`ngrok.authtoken`, tunnel start and stop), `shell.run` and `shell.run_elevated` when the command line is a
+deletion (`del`, `rm`, `rmdir`, `rd`, `Remove-Item`, `Clear-Content`, `format`, `git clean`, `find -delete`
+and the same words behind a launcher such as `cmd /c`), and `tasks.start` when the task would run a
+covered tool. Driving the desktop - click, type, launch - is not confirmed: that is the surface the
+product exists for, and a prompt on every click teaches the owner to click yes without reading.
+
+The rule does not judge whether a target is a good idea, only that one is named. A delete that names no
+target is refused outright, and `*`, `**` and `.` are not names: a wildcard is the absence of a target,
+not one.
+
 ## Rate limits and lockouts
 
 Per source, applied before authentication so a flood never reaches the token check: `/pair` 5/min with a
