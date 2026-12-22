@@ -333,6 +333,18 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="PAIR A CLIENT" Style="{StaticResource SectionTitle}" />
+                        <!-- Where he actually pairs things, so the fingerprint is next to the code he types
+                             beside it. No buttons here on purpose: this panel reports, the pairing code issues. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,6,0,14">
+                            <StackPanel>
+                                <TextBlock Text="OMNILINK DEVICE FINGERPRINT" Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding OmniFingerprint}" FontFamily="Consolas" FontSize="13"
+                                           Foreground="{StaticResource TextPrimary}" Margin="0,6,0,4"
+                                           TextWrapping="Wrap" MaxWidth="520" />
+                                <TextBlock Text="{Binding OmniState}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" />
+                                <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
