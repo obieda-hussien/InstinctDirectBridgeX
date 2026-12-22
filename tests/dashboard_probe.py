@@ -322,18 +322,31 @@ def main():
     target = os.path.join(DATA_DIR, "smoke", "confirmation-probe.txt")
     os.makedirs(os.path.dirname(target), exist_ok=True)
     if confirmation["reached"]:
+        # The frame before the request, so "the row appeared" can be checked against pixels rather than
+        # against the automation tree. An element in the tree that never painted is exactly the defect a
+        # text search cannot see.
+        empty_frame = capture(token, handle, "confirmation-00-empty", report)
         ok_ask, asked = call(token, "filesystem.write_text", {"path": target, "content": "confirmation probe\n"})
         detail = "" if ok_ask else str(((asked or {}).get("error") or {}).get("detail") or "")
         confirmation["refused"] = "owner confirmation required" in detail
         print(("PASS " if confirmation["refused"] else "FAIL ")
               + "a file write is refused until the owner answers :: " + detail[:160])
 
-        time.sleep(2)
-        capture(token, handle, "confirmation-01-waiting", report)
+        # Wait for the dashboard's own tick to pick the request up, then give the paint a moment. The
+        # frame must differ from the empty one: a row that is only in the automation tree is not on screen.
+        for _ in range(12):
+            if any("confirmation-probe.txt" in text for text in texts_now()):
+                break
+            time.sleep(0.7)
+        time.sleep(1.5)
+        waiting_frame = capture(token, handle, "confirmation-01-waiting", report,
+                                must_differ_from=empty_frame.get("sha256"))
         seen = texts_now()
-        confirmation["row_seen"] = any("confirmation-probe.txt" in text for text in seen)
+        in_tree = any("confirmation-probe.txt" in text for text in seen)
+        confirmation["row_seen"] = bool(in_tree and waiting_frame.get("ok"))
         print(("PASS " if confirmation["row_seen"] else "FAIL ")
-              + "the waiting request is on screen with its target")
+              + "the waiting request is on screen with its target :: in_tree=%s frame_changed=%s"
+              % (in_tree, waiting_frame.get("ok")))
 
         approve_at = None
         ok_find, found_buttons = call(token, "desktop.uia_find",
@@ -351,7 +364,8 @@ def main():
             print(("PASS " if ok_ran else "FAIL ")
                   + "after the owner approves, the same call runs :: " + json.dumps(ran)[:160])
             time.sleep(1.5)
-            capture(token, handle, "confirmation-02-approved", report)
+            capture(token, handle, "confirmation-02-approved", report,
+                    must_differ_from=waiting_frame.get("sha256"))
             confirmation["row_left"] = not any("confirmation-probe.txt" in text for text in texts_now())
             print(("PASS " if confirmation["row_left"] else "FAIL ")
                   + "the answered request leaves the list")
