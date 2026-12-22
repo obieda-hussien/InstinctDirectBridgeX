@@ -107,13 +107,14 @@ public static class ToolGuard
             // client knows what to retry and the owner knows what he is being asked about; the approval is
             // bound to this tool, this target and this arguments hash, so it cannot be spent on another call.
             if (result.IsAllowed && confirmation is { } confirm && confirm.IsEnabled()
-                && ConfirmationGate.NeedsConfirmation(call.Name))
+                && ConfirmationGate.NeedsConfirmation(call.Name, call.Arguments))
             {
-                if (!confirm.Consume(call.Name, call.Target, call.ArgsHash, out var approved))
+                var confirmTarget = ConfirmationGate.ConfirmationTarget(call.Name, call.Target, call.Arguments);
+                if (!confirm.Consume(call.Name, confirmTarget, call.ArgsHash, out var approved))
                 {
-                    var waiting = confirm.Create(call.Name, call.Target, call.ArgsHash, client);
+                    var waiting = confirm.Create(call.Name, confirmTarget, call.ArgsHash, client);
                     var askReason = "owner confirmation required: " + waiting.Id;
-                    journal.Record(actor, "authorization", "pending", call.Name, target: call.Target,
+                    journal.Record(actor, "authorization", "pending", call.Name, target: confirmTarget,
                         detail: askReason + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
                     context.Response.StatusCode = StatusCodes.Status200OK;
                     context.Response.ContentType = "application/json";
@@ -121,7 +122,7 @@ public static class ToolGuard
                     return;
                 }
 
-                journal.Record(actor, "authorization", "confirmed", call.Name, target: call.Target,
+                journal.Record(actor, "authorization", "confirmed", call.Name, target: confirmTarget,
                     detail: "owner approved " + approved!.Id + " (" + who + ")",
                     correlationId: call.Id, argsHash: call.ArgsHash);
             }

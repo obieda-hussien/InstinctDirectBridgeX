@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
 using Bridge.Core.Data;
 
 namespace Bridge.Mcp.Security;
@@ -41,11 +43,175 @@ public sealed class ConfirmationGate
         "ngrok.authtoken", "tunnel.start", "tunnel.stop"
     };
 
-    public static bool NeedsConfirmation(string toolName)
+    /// <summary>
+    /// Commands whose whole job is to destroy: a shell line that starts with one of these is a delete, and
+    /// the gate asks about it. Matched at the start of a command (or right after a launcher such as cmd /c),
+    /// not anywhere in the line, so `Get-Date -Format yyyy` is not a disk format.
+    /// </summary>
+    private static readonly string[] DestructiveCommands =
+    {
+        "del", "erase", "rmdir", "rd", "rm", "unlink", "shred", "sdelete", "deltree",
+        "format", "wipe", "truncate", "remove-item", "clear-content", "remove", "trash", "-delete"
+    };
+
+    /// <summary>Tokens that only ever mean deletion, wherever they appear: `find . -delete`.</summary>
+    private static readonly string[] UnambiguousDestructiveTokens = { "-delete", "-recurse -force" };
+
+    /// <summary>Words that put the real command later in the line: `cmd /c del x`, `sudo rm -rf x`.</summary>
+    private static readonly string[] CommandLaunchers =
+    {
+        "sudo", "doas", "cmd", "powershell", "pwsh", "bash", "sh", "zsh", "call", "start", "exec", "runas"
+    };
+
+    private static readonly string[] ShellTools = { "shell.run", "shell.run_elevated" };
+    private static readonly string[] TaskTools = { "tasks.start" };
+
+    public static bool NeedsConfirmation(string toolName) => NeedsConfirmation(toolName, null);
+
+    public static bool NeedsConfirmation(string toolName, JsonElement? arguments)
     {
         if (string.IsNullOrWhiteSpace(toolName)) return false;
         if (DestructiveGate.IsDestructive(toolName)) return true;
-        return AlwaysConfirm.Contains(toolName.Trim(), StringComparer.OrdinalIgnoreCase);
+        if (AlwaysConfirm.Contains(toolName.Trim(), StringComparer.OrdinalIgnoreCase)) return true;
+        if (ShellTools.Contains(toolName.Trim(), StringComparer.OrdinalIgnoreCase)
+            && DestructiveCommand(CommandLine(arguments))) return true;
+        var inner = InnerCall(toolName, arguments);
+        return inner is { } call && NeedsConfirmation(call.Tool, call.Arguments);
+    }
+
+    /// <summary>
+    /// True when a command line destroys something. Ambiguity asks: `echo rd` gets a prompt, and a prompt
+    /// on a rare command is cheaper than a silent delete.
+    /// </summary>
+    public static bool DestructiveCommand(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return false;
+        foreach (var segment in Segments(command))
+        {
+            if (segment.Count == 0) continue;
+            if (DestructiveCommands.Contains(segment[0])) return true;
+            // `git clean -fd` removes untracked files; clean is only destructive under git.
+            if (segment[0] == "git" && segment.Contains("clean")) return true;
+            if (segment.Any(word => UnambiguousDestructiveTokens.Contains(word))) return true;
+            for (var i = 1; i < segment.Count; i++)
+            {
+                if (!DestructiveCommands.Contains(segment[i])) continue;
+                if (CommandLaunchers.Contains(segment[i - 1])) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// What the owner is being asked about. For a shell line it is the line itself, because a command has no
+    /// path argument and "deleted something" is not an answer. For a task it is the tool the task would run.
+    /// </summary>
+    public static string? ConfirmationTarget(string toolName, string? namedTarget, JsonElement? arguments)
+    {
+        if (ShellTools.Contains((toolName ?? "").Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            var command = CommandLine(arguments);
+            if (!string.IsNullOrWhiteSpace(command)) return command.Trim();
+        }
+
+        var inner = InnerCall(toolName, arguments);
+        if (inner is { } call)
+        {
+            var innerTarget = DestructiveGate.NamedTarget(call.Arguments);
+            return call.Tool + (string.IsNullOrWhiteSpace(innerTarget) ? "" : " " + innerTarget);
+        }
+
+        return namedTarget ?? DestructiveGate.NamedTarget(arguments);
+    }
+
+    private static string? CommandLine(JsonElement? arguments)
+    {
+        if (arguments is null || arguments.Value.ValueKind != JsonValueKind.Object) return null;
+        foreach (var property in arguments.Value.EnumerateObject())
+            if (string.Equals(property.Name, "command", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.String)
+                return property.Value.GetString();
+        return null;
+    }
+
+    /// <summary>The call a tasks.start would make, read out of its own arguments.</summary>
+    private static (string Tool, JsonElement? Arguments)? InnerCall(string toolName, JsonElement? arguments)
+    {
+        if (!TaskTools.Contains((toolName ?? "").Trim(), StringComparer.OrdinalIgnoreCase)) return null;
+        if (arguments is null || arguments.Value.ValueKind != JsonValueKind.Object) return null;
+
+        string? innerTool = null;
+        JsonElement? innerArguments = null;
+        foreach (var property in arguments.Value.EnumerateObject())
+        {
+            if (string.Equals(property.Name, "tool", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.String)
+                innerTool = property.Value.GetString();
+            else if (string.Equals(property.Name, "arguments_json", StringComparison.OrdinalIgnoreCase)
+                     && property.Value.ValueKind == JsonValueKind.String)
+            {
+                try
+                {
+                    using var parsed = JsonDocument.Parse(property.Value.GetString()!);
+                    innerArguments = parsed.RootElement.Clone();
+                }
+                catch { }
+            }
+            else if (string.Equals(property.Name, "arguments", StringComparison.OrdinalIgnoreCase)
+                     && property.Value.ValueKind == JsonValueKind.Object)
+                innerArguments = property.Value.Clone();
+        }
+
+        return string.IsNullOrWhiteSpace(innerTool) ? null : (innerTool!, innerArguments);
+    }
+
+    /// <summary>One command line split into the commands it runs, each as its own words.</summary>
+    private static List<List<string>> Segments(string command)
+    {
+        var segments = new List<List<string>>();
+        var words = new List<string>();
+        var current = new StringBuilder();
+
+        void FlushWord()
+        {
+            if (current.Length == 0) return;
+            words.Add(current.ToString());
+            current.Clear();
+        }
+
+        void FlushSegment()
+        {
+            FlushWord();
+            if (words.Count > 0) segments.Add(words);
+            words = new List<string>();
+        }
+
+        foreach (var ch in command)
+        {
+            switch (ch)
+            {
+                case ';':
+                case '|':
+                case '&':
+                case '\n':
+                case '(':
+                case ')':
+                case ',':
+                    FlushSegment();
+                    break;
+                case '"':
+                case '\'':
+                    FlushWord();
+                    break;
+                default:
+                    if (char.IsWhiteSpace(ch)) FlushWord();
+                    else current.Append(char.ToLowerInvariant(ch));
+                    break;
+            }
+        }
+
+        FlushSegment();
+        return segments;
     }
 
     public static string[] CoveredTools() => AlwaysConfirm

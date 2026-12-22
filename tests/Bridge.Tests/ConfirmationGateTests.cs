@@ -16,6 +16,13 @@ public sealed class ConfirmationGateTests : IDisposable
     private readonly BridgeDatabase _db;
     private readonly ConfirmationGate _gate;
 
+    private static System.Text.Json.JsonElement Args(string json) =>
+        System.Text.Json.JsonDocument.Parse(json).RootElement.Clone();
+
+    private static System.Text.Json.JsonElement Cmd(string command) =>
+        System.Text.Json.JsonDocument.Parse(
+            System.Text.Json.JsonSerializer.Serialize(new { command })).RootElement.Clone();
+
     public ConfirmationGateTests()
     {
         _directory = Path.Combine(Path.GetTempPath(), "bridge-confirm-" + Guid.NewGuid().ToString("N")[..8]);
@@ -51,6 +58,65 @@ public sealed class ConfirmationGateTests : IDisposable
         Assert.False(ConfirmationGate.NeedsConfirmation("desktop.type_text"));
         Assert.False(ConfirmationGate.NeedsConfirmation("bridge.status"));
         Assert.False(ConfirmationGate.NeedsConfirmation(""));
+    }
+
+    [Theory]
+    [InlineData(@"del C:\Temp\a.txt")]
+    [InlineData("rm -rf /tmp/build")]
+    [InlineData(@"rmdir /s /q C:\Temp\old")]
+    [InlineData(@"Remove-Item -Recurse -Force C:\Temp\x")]
+    [InlineData(@"Clear-Content C:\Temp\log.txt")]
+    [InlineData("format d:")]
+    [InlineData(@"cmd /c del C:\Temp\a.txt")]
+    [InlineData(@"powershell -Command Remove-Item C:\Temp\a.txt")]
+    [InlineData("sudo rm -rf /var/log/old")]
+    [InlineData("git clean -fd")]
+    [InlineData("find /tmp -name *.log -delete")]
+    [InlineData(@"echo done; del C:\Temp\a.txt")]
+    public void AShellLineThatDeletesSomethingAsksFirst(string command)
+    {
+        // shell.run was the way around the gate: it can delete anything and names no path argument.
+        Assert.True(ConfirmationGate.DestructiveCommand(command));
+        Assert.True(ConfirmationGate.NeedsConfirmation("shell.run", Cmd(command)));
+    }
+
+    [Theory]
+    [InlineData("echo hello")]
+    [InlineData("Get-Date -Format yyyy-MM-dd")]
+    [InlineData(@"dir C:\Temp")]
+    [InlineData("git status")]
+    [InlineData("git log --oneline -5")]
+    [InlineData("Get-ChildItem -Recurse")]
+    [InlineData("python build.py --clean")]
+    [InlineData("")]
+    public void AShellLineThatReadsSomethingDoesNot(string command)
+    {
+        Assert.False(ConfirmationGate.DestructiveCommand(command));
+        Assert.False(ConfirmationGate.NeedsConfirmation("shell.run", Cmd(command)));
+    }
+
+    [Fact]
+    public void TheCommandLineItselfIsWhatTheOwnerApproves()
+    {
+        Assert.Equal("rm -rf /tmp/build",
+            ConfirmationGate.ConfirmationTarget("shell.run", null, Cmd("rm -rf /tmp/build")));
+    }
+
+    [Fact]
+    public void ATaskThatWouldDeleteIsConfirmedWithTheToolItWouldRun()
+    {
+        var arguments = Args("{\"tool\":\"filesystem.delete\",\"arguments_json\":\"{\\\"path\\\":\\\"/tmp/a\\\"}\"}");
+        Assert.True(ConfirmationGate.NeedsConfirmation("tasks.start", arguments));
+        var target = ConfirmationGate.ConfirmationTarget("tasks.start", null, arguments);
+        Assert.Contains("filesystem.delete", target);
+        Assert.Contains("/tmp/a", target);
+    }
+
+    [Fact]
+    public void ATaskThatWouldReadIsNot()
+    {
+        var arguments = Args("{\"tool\":\"filesystem.read_text\",\"arguments_json\":\"{\\\"path\\\":\\\"/tmp/a\\\"}\"}");
+        Assert.False(ConfirmationGate.NeedsConfirmation("tasks.start", arguments));
     }
 
     [Fact]

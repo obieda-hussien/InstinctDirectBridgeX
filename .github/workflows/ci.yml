@@ -48,6 +48,10 @@ jobs:
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
+      - name: the harness fails when a check fails
+        # The probes decide what green means, so the thing that decides is tested too: a probe that
+        # printed FAIL and exited 0 once turned five failing checks into a green job.
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
       - name: rate limits and tunnel-origin separation (linux)
         # Each probe gets its own host on its own ports. The rate-limit probe deliberately exhausts
         # /pair to prove the 429 and leaves that source locked out for five minutes, so a probe that

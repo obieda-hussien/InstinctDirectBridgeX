@@ -19,6 +19,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
+
+REPORT = harness.Reporter("windows_smoke")
+
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8849/mcp"
 DATA_DIR = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "bridge-data")
 OUT = sys.argv[3] if len(sys.argv) > 3 else "windows-evidence.json"
@@ -129,6 +134,40 @@ def call(token, tool, arguments):
     return True, data
 
 
+def admin_token():
+    with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
+        return handle.read().strip()
+
+
+def approve(confirmation_id):
+    """Answer the confirmation gate the way the owner does: from the machine, with the admin token."""
+    request = urllib.request.Request(
+        BASE + "/admin/confirmations/" + confirmation_id,
+        data=json.dumps({"decision": "approve"}).encode(), method="POST",
+        headers={"X-Bridge-Admin-Token": admin_token(), "Content-Type": "application/json"})
+    with open_url(request, 20) as response:
+        return json.loads(response.read().decode())
+
+
+def call_confirming(token, tool, arguments):
+    """Call a tool, answering the confirmation gate if it asks, and say whether it asked."""
+    ok, data = call(token, tool, arguments)
+    if ok:
+        return True, data, None
+    detail = ""
+    try:
+        detail = str(((data or {}).get("error") or {}).get("detail") or "")
+    except Exception:
+        detail = ""
+    marker = "owner confirmation required: "
+    if marker not in detail:
+        return False, data, None
+    confirmation_id = detail.split(marker, 1)[1].split()[0].strip()
+    approve(confirmation_id)
+    ok, data = call(token, tool, arguments)
+    return ok, data, confirmation_id
+
+
 def main():
     if not wait_until_ready():
         print("the bridge host never answered at " + BASE + "/health")
@@ -185,14 +224,17 @@ def main():
     verified, detail = [], {}
     for tool, arguments in plan:
         try:
-            ok, data = call(token, tool, arguments)
+            ok, data, confirmation_id = call_confirming(token, tool, arguments)
         except Exception as error:  # a transport failure is a real result, not a crash
-            ok, data = False, {"exception": str(error)[:400]}
+            ok, data, confirmation_id = False, {"exception": str(error)[:400]}, None
         key = tool if tool not in detail else tool + "#2"
         detail[key] = {"ok": ok, "sample": json.dumps(data)[:600]}
+        if confirmation_id:
+            detail[key]["confirmation"] = confirmation_id
+            REPORT.record(True, key + " asked first", "refused, owner approved " + confirmation_id)
         if ok:
             verified.append(tool)
-        print(("PASS " if ok else "FAIL ") + key + " :: " + json.dumps(data)[:220])
+        REPORT.record(ok, key, data)
 
     # Durable tasks: start one, wait, read it back.
     try:
@@ -214,10 +256,10 @@ def main():
                 detail[tool] = {"ok": ok3, "sample": json.dumps(data3)[:600]}
                 if ok3:
                     verified.append(tool)
-                print(("PASS " if ok3 else "FAIL ") + tool + " :: " + json.dumps(data3)[:220])
+                REPORT.record(ok3, tool, data3)
     except Exception as error:
         detail["tasks.start"] = {"ok": False, "exception": str(error)[:400]}
-        print("FAIL tasks.start :: " + str(error)[:220])
+        REPORT.record(False, "tasks.start", str(error)[:220])
 
     # The pairing route, on its own: it must issue a code with the admin token and refuse without it.
     try:
@@ -228,18 +270,18 @@ def main():
             authorized = json.loads(response.read().decode())
         detail["admin.pairing_with_token"] = {"ok": True, "sample": json.dumps(authorized)[:200]}
         verified.append("admin.pairing")
-        print("PASS admin.pairing :: " + json.dumps(authorized)[:160])
+        REPORT.record(True, "admin.pairing", authorized)
         try:
             open_url(urllib.request.Request(BASE + "/admin/pairing", data=b"", method="POST"), 20)
             detail["admin.pairing_without_token"] = {"ok": False, "sample": "expected 401, got success"}
-            print("FAIL admin.pairing_without_token :: expected 401")
+            REPORT.record(False, "admin.pairing_without_token", "expected 401, got success")
         except urllib.error.HTTPError as refused:
             good = refused.code == 401
             detail["admin.pairing_without_token"] = {"ok": good, "sample": "HTTP " + str(refused.code)}
-            print(("PASS " if good else "FAIL ") + "admin.pairing_without_token :: HTTP " + str(refused.code))
+            REPORT.record(good, "admin.pairing_without_token", "HTTP " + str(refused.code))
     except Exception as error:
         detail["admin.pairing_with_token"] = {"ok": False, "exception": str(error)[:300]}
-        print("FAIL admin.pairing :: " + str(error)[:200])
+        REPORT.record(False, "admin.pairing", str(error)[:200])
 
     evidence = {
         "platform": sys.platform,
@@ -251,6 +293,8 @@ def main():
     with open(OUT, "w") as handle:
         json.dump(evidence, handle, indent=2)
     print("verified %d of %d tool calls; wrote %s" % (len(set(verified)), len(detail), OUT))
+    # A probe that printed FAIL and exited 0 was how five failing checks once read as a green job.
+    sys.exit(REPORT.finish())
 
 
 if __name__ == "__main__":
