@@ -1,3 +1,52 @@
+# Release notes - v0.7.1-pre
+
+Pre-release. Two small things, both about a failure that told nobody anything useful.
+
+## The token endpoint now says what it wanted
+
+`POST /oauth/token` with a JSON body answered `invalid_request` and the words "the token request was
+refused" - which is true, and useless. It cost a real client several attempts and a lockout risk at the one
+moment a client author has no other way in, and the next person to hit it will be someone else's agent with
+nobody to ask.
+
+Now the refusal names the fix:
+
+```
+{"error":"invalid_request",
+ "error_description":"the token request was refused: send the body as application/x-www-form-urlencoded,
+  with grant_type, refresh_token and client_id as form fields; a JSON body is not read here"}
+```
+
+The same treatment for the two grant errors: `unsupported_grant_type` on the tunnel origin says that only
+`refresh_token` is accepted there and that the authorization-code exchange happens on the machine, and the
+loopback refusal names both grants it does accept. The base sentence is unchanged, so a client that matches
+on it keeps working.
+
+## The version gate proves itself on every run
+
+`scripts/check_version.py` reads `Directory.Build.props` and fails when a version is missing or the
+installer version does not start with the assembly version. That exists because twice in one night a bump
+was written to the worktree and did not reach the commit - once through git's stat cache, once as 648 bytes
+of NULs - and both would have shipped an installer stamped with the previous version while every test
+passed.
+
+A gate that has only ever been seen to pass is decoration, so the CI step now runs it four times: once on
+the real file, and once each on a copy with an empty version, a copy whose installer version does not
+match, and a file of NUL bytes. It must pass the first and fail the other three, or the step fails.
+
+## Verified
+
+- `tests/oauth_origin_e2e.py`, now 12 checks: the JSON-body refusal is asserted to name
+  `x-www-form-urlencoded`, on the tunnel origin, alongside the refresh, rotation, reuse-detection and
+  404 assertions it already made.
+- The version gate, run locally against the real file (pass) and the three broken copies (fail, with a
+  message naming what is wrong each time).
+
+## Still not proven
+
+- That the new error text reaches a client that is not mine. It is a string in a JSON body; the shape is
+  asserted, the usefulness is not.
+
 # Release notes - v0.7.0-pre
 
 Pre-release. The bridge can now start itself when you sign in to Windows, and only when you tick the box.

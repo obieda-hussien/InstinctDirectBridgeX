@@ -85,6 +85,13 @@ def main():
     record("the authorization-code grant is refused on the tunnel origin",
            status in (400, 401) and "unsupported_grant_type" in body, {"status": status, "body": body[:120]})
 
+    # A JSON body is refused, and the refusal names the content type it wanted. That one sentence is the
+    # difference between a client author fixing it in a minute and guessing at the only door they have.
+    status, _, body = request("POST", ORIGIN, "/oauth/token",
+                              {"grant_type": "refresh_token", "refresh_token": tokens.get("refresh_token", "")})
+    record("a JSON body is refused, and the error names the content type it wanted",
+           status == 400 and "x-www-form-urlencoded" in body, {"status": status, "body": body[:200]})
+
     # 3. The refresh, from outside, with no owner at the keyboard.
     status, _, body = request("POST", ORIGIN, "/oauth/token",
                               {"grant_type": "refresh_token", "refresh_token": tokens.get("refresh_token", ""),

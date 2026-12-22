@@ -187,7 +187,12 @@ public static class OAuthEndpoints
             // the wrong content type must be a 400, not an unhandled exception per request.
             IFormCollection form;
             try { form = await request.ReadFormAsync(); }
-            catch { return TokenError("invalid_request"); }
+            catch
+            {
+                return TokenError("invalid_request",
+                    "send the body as application/x-www-form-urlencoded, with grant_type, refresh_token "
+                    + "and client_id as form fields; a JSON body is not read here");
+            }
             var grantType = form["grant_type"].ToString();
 
             // On the tunnel origin this endpoint does one job: exchange a refresh token that a client
@@ -199,7 +204,9 @@ public static class OAuthEndpoints
             {
                 audit.Record("oauth", "token_issued", "denied",
                     detail: "grant " + grantType + " refused on the tunnel origin; only refresh_token is accepted there");
-                return TokenError("unsupported_grant_type");
+                return TokenError("unsupported_grant_type",
+                    "only grant_type=refresh_token is accepted on this address; the authorization-code "
+                    + "exchange happens on the machine itself, not through the tunnel");
             }
 
             if (string.Equals(grantType, "authorization_code", StringComparison.Ordinal))
@@ -219,7 +226,8 @@ public static class OAuthEndpoints
                 return Results.Json(TokenPayload(tokens));
             }
 
-            return TokenError("unsupported_grant_type");
+            return TokenError("unsupported_grant_type",
+                "grant_type must be refresh_token, or authorization_code on the machine itself");
         });
 
         app.MapPost("/oauth/revoke", async (HttpRequest request) =>
@@ -275,10 +283,18 @@ public static class OAuthEndpoints
         client_id = tokens.ClientId
     };
 
-    private static IResult TokenError(string error) => Results.Json(new
+    /// <summary>
+    /// A refusal that says what to fix. The base sentence is unchanged so a client that matches on it keeps
+    /// working; <paramref name="detail"/> is appended when the reason is something the caller can act on.
+    /// A wrong content type used to answer "refused" and nothing else, which costs a client author a round
+    /// of guessing at the one moment they have no other way in.
+    /// </summary>
+    private static IResult TokenError(string error, string? detail = null) => Results.Json(new
     {
         error,
-        error_description = "the token request was refused"
+        error_description = detail is null
+            ? "the token request was refused"
+            : "the token request was refused: " + detail
     }, statusCode: StatusCodes.Status400BadRequest);
 
     private static async Task<System.Text.Json.JsonElement?> ReadJsonAsync(HttpRequest request)
