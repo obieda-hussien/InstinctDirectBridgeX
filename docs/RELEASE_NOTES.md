@@ -36,6 +36,11 @@ match, and a file of NUL bytes. It must pass the first and fail the other three,
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.7.1-pre-setup.exe`, 191,800,669 bytes, SHA-256
+`cf57cf99c2603c44345998d59a8c7b32645a2977b38f206f031f1a3acb7ad4dc`. Unsigned, built by the windows e2e job
+from `78718de`, uninstall entry reads 0.7.1-pre. Windows e2e run 50989413751 both jobs green; linux green on
+the same commit, with the version gate and its three deliberate failures running as their own step.
+
 - `tests/oauth_origin_e2e.py`, now 12 checks: the JSON-body refusal is asserted to name
   `x-www-form-urlencoded`, on the tunnel origin, alongside the refresh, rotation, reuse-detection and
   404 assertions it already made.
