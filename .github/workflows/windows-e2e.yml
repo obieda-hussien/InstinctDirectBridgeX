@@ -315,6 +315,11 @@ jobs:
           # previous build predates both switches, so the evidence taken here is the journal - the rows
           # written before the upgrade must still be there after it.
           $adminHeaders = @{ "X-Bridge-Admin-Token" = $tokenBefore }
+          # A host that has just started has an empty journal, so make one row the honest way: pair a
+          # client, which the previous build journals as a redemption.
+          $pairing = Invoke-RestMethod -SkipCertificateCheck -Method Post -Headers $adminHeaders -Uri "$base/pairing"
+          $paired = Invoke-RestMethod -SkipCertificateCheck -Method Post -Uri "https://127.0.0.1:8787/pair" -ContentType "application/json" -Body (@{ code = $pairing.code; client_name = "upgrade probe" } | ConvertTo-Json)
+          Check ($paired.access_token.Length -gt 20) "the previous build paired a client"
           $logBefore = Invoke-RestMethod -SkipCertificateCheck -Headers $adminHeaders -Uri "$base/log?limit=200"
           Check ($logBefore.Count -gt 0) "the previous build has journal rows to preserve ($($logBefore.Count))"
           $oldestTs = $logBefore[-1].ts
