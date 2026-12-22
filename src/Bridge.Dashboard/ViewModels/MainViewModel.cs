@@ -871,11 +871,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? "on"
             : "on, this phone session expires " + mobile.ExpiresAt;
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
+        // New code issues a fresh code; it does not touch a session a phone already holds. Saying otherwise
+        // in this line would be a claim about a button that does not do it.
         MobileHint = string.IsNullOrWhiteSpace(mobile.PairingCode)
             ? "Press New code for a code to type on the phone."
             : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
-              + "expires " + (mobile.PairingExpiresAt ?? "shortly") + ". The phone then keeps its own session, "
-              + "which New code here revokes.";
+              + "expires " + (mobile.PairingExpiresAt ?? "shortly") + ". The phone then keeps its own session "
+              + "until it expires.";
     }
 
     private async Task CopyMobileLinkAsync()
