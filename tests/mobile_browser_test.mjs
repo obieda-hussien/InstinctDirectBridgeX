@@ -105,13 +105,23 @@ try {
   check(await approve.count() === 1, 'the waiting request is on the page with an Approve button');
 
   await approve.first().click();
-  await page.waitForLoadState('domcontentloaded');
-  await page.waitForFunction(() => {
-    const element = document.getElementById('key-state');
-    return element !== null;
-  }, { timeout: 15000 });
+
+  // Success reloads the page and the request is no longer waiting, so the button disappears. Anything
+  // else means the answer did not land, and the page says why in the key-state line.
+  let answered = true;
+  try {
+    await page.waitForFunction(
+      () => document.querySelectorAll('button[data-decision="approve"]').length === 0,
+      { timeout: 15000 });
+  } catch { answered = false; }
   const stateText = await page.textContent('body');
-  check(!stateText.includes('refused that answer'), 'the bridge accepted the signed answer', stateText.slice(0, 300));
+  check(answered, 'the bridge accepted the signed answer',
+    answered ? '' : stateText.slice(0, 400));
+
+  // The journal is the authority on whether the request was answered, not the page.
+  const waiting = await (await fetch(baseUrl + '/admin/confirmations', { headers: admin })).json();
+  const stillWaiting = JSON.stringify(waiting).includes(asked[1]);
+  check(!stillWaiting, 'the request is no longer waiting after the answer', JSON.stringify(waiting).slice(0, 300));
 
   // And the same call now runs, which is the only proof that the approval was real.
   const second = await askWrite();
