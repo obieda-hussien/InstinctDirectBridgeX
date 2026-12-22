@@ -169,6 +169,27 @@ public sealed class AdminApiClient : IDisposable
     public Task<TunnelStopResultDto?> StopTunnelAsync(CancellationToken ct = default)
         => SendAsync<TunnelStopResultDto>(HttpMethod.Post, "/tunnel/stop", null, ct);
 
+    /// <summary>The administrator switch and the two facts that make it mean something: how many tools it
+    /// governs, and when one of them last ran.</summary>
+    public Task<ElevationStateDto?> GetElevationAsync(CancellationToken ct = default)
+        => GetAsync<ElevationStateDto>("/elevation", ct);
+
+    public Task<ElevationStateDto?> SetElevationAsync(bool enabled, CancellationToken ct = default)
+        => SendAsync<ElevationStateDto>(HttpMethod.Post, "/elevation", JsonContent.Create(new { enabled }), ct);
+
+    /// <summary>What is waiting for the owner, and the two answers. A change to the machine arrives here
+    /// as a tool and a target, not as a sentence this window has to interpret.</summary>
+    public Task<ConfirmationStateDto?> GetConfirmationsAsync(CancellationToken ct = default)
+        => GetAsync<ConfirmationStateDto>("/confirmations", ct);
+
+    public Task<ConfirmationAnswerDto?> AnswerConfirmationAsync(string id, bool approve, CancellationToken ct = default)
+        => SendAsync<ConfirmationAnswerDto>(HttpMethod.Post, "/confirmations/" + Uri.EscapeDataString(id),
+            JsonContent.Create(new { decision = approve ? "approve" : "decline" }), ct);
+
+    public Task<ConfirmationSwitchDto?> SetConfirmationSwitchAsync(bool enabled, CancellationToken ct = default)
+        => SendAsync<ConfirmationSwitchDto>(HttpMethod.Post, "/confirmation-switch",
+            JsonContent.Create(new { decision = enabled ? "on" : "off" }), ct);
+
     public Task<ProfileStateDto?> GetProfileAsync(CancellationToken ct = default)
         => GetAsync<ProfileStateDto>("/profile", ct);
 
@@ -262,6 +283,31 @@ public sealed class AdminApiClient : IDisposable
         _longHttp.Dispose();
     }
 }
+
+/// <summary>The administrator switch as the host reports it.</summary>
+public sealed record ElevationStateDto(
+    bool Enabled,
+    IReadOnlyList<string>? GovernedTools,
+    string? LastElevatedAt,
+    string? LastElevatedTool);
+
+/// <summary>One change waiting for the owner: what it would do, to what, and for how long it waits.</summary>
+public sealed record ConfirmationWaitingDto(
+    string Id,
+    string Tool,
+    string? Target,
+    string? Client,
+    string? RequestedAt,
+    string? ExpiresAt);
+
+public sealed record ConfirmationStateDto(
+    bool Enabled,
+    IReadOnlyList<ConfirmationWaitingDto>? Waiting,
+    IReadOnlyList<string>? Covered);
+
+public sealed record ConfirmationAnswerDto(string Id, string State);
+
+public sealed record ConfirmationSwitchDto(bool Enabled, bool Previous);
 
 /// <summary>
 /// The OmniLink peer as the host reports it. "unavailable" carries a reason, so the dashboard can say why

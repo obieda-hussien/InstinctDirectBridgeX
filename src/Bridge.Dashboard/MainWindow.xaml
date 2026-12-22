@@ -200,15 +200,86 @@
             </TabItem>
 
             <TabItem Header="Permissions">
-                <DataGrid ItemsSource="{Binding Permissions}" Margin="4,10,4,4">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="260" />
-                        <DataGridTextColumn Header="CATEGORY" Binding="{Binding Category}" Width="120" />
-                        <DataGridTextColumn Header="ALLOWED" Binding="{Binding Allowed}" Width="90" />
-                        <DataGridTextColumn Header="NEEDS ELEVATION" Binding="{Binding RequiresElevation}" Width="140" />
-                        <DataGridTextColumn Header="PROFILE" Binding="{Binding ProfileName}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                <Grid Margin="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}"
+                            BorderThickness="1" CornerRadius="6" Padding="14,10">
+                        <StackPanel>
+                            <TextBlock Text="ADMINISTRATOR ACTIONS" Foreground="{StaticResource AccentCyan}" FontSize="12" FontWeight="SemiBold" />
+                            <CheckBox Content="Allow tools that need administrator rights"
+                                      IsChecked="{Binding ElevationEnabled, Mode=TwoWay}"
+                                      Foreground="{StaticResource TextPrimary}" Margin="0,10,0,0" />
+                            <TextBlock Text="{Binding ElevationText}" Style="{StaticResource MutedText}"
+                                       TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="Governed tools: " Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding ElevationGoverned, Mode=OneWay}" Style="{StaticResource CardLabel}"
+                                           Foreground="{StaticResource TextPrimary}" />
+                                <TextBlock Text="     Last elevated action: " Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding ElevationLast, Mode=OneWay}" Style="{StaticResource CardLabel}"
+                                           Foreground="{StaticResource TextPrimary}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}"
+                            BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="WAITING FOR YOU" Foreground="{StaticResource AccentCyan}" FontSize="12" FontWeight="SemiBold" />
+                            <CheckBox Content="Ask me before a delete, a file write or a settings change"
+                                      IsChecked="{Binding ConfirmationsEnabled, Mode=TwoWay}"
+                                      Foreground="{StaticResource TextPrimary}" Margin="0,10,0,0" />
+                            <TextBlock Text="{Binding ConfirmationText}" Style="{StaticResource MutedText}"
+                                       TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0" />
+                            <ItemsControl ItemsSource="{Binding Waiting}" Margin="0,10,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{Binding Tool}" FontWeight="SemiBold" FontSize="13" />
+                                                    <TextBlock Text="{Binding Target}" Style="{StaticResource MutedText}"
+                                                               TextWrapping="Wrap" MaxWidth="640" Margin="0,2,0,0" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                        <TextBlock Text="{Binding When}" Style="{StaticResource CardLabel}" />
+                                                        <TextBlock Text="{Binding Client}" Style="{StaticResource CardLabel}" Margin="10,0,0,0" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="Approve" Command="{Binding ApproveCommand}" Margin="10,0,6,0"
+                                                        VerticalAlignment="Center" />
+                                                <Button Grid.Column="2" Content="Decline" Command="{Binding DeclineCommand}"
+                                                        VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{Binding WaitingHint}" Style="{StaticResource MutedText}"
+                                       TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding Permissions}" Margin="0,10,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="260" />
+                            <DataGridTextColumn Header="CATEGORY" Binding="{Binding Category}" Width="120" />
+                            <DataGridTextColumn Header="ALLOWED" Binding="{Binding Allowed}" Width="90" />
+                            <DataGridTextColumn Header="NEEDS ELEVATION" Binding="{Binding RequiresElevation}" Width="140" />
+                            <DataGridTextColumn Header="PROFILE" Binding="{Binding ProfileName}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Tasks">

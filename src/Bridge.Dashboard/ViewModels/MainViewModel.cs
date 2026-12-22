@@ -23,6 +23,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
     public ObservableCollection<PermissionRowDto> Permissions { get; } = new();
+    public ObservableCollection<WaitingConfirmation> Waiting { get; } = new();
     public ObservableCollection<TaskRowDto> Tasks { get; } = new();
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
@@ -58,6 +59,60 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniState = "not checked";
     public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
+
+    // --- The administrator switch, as a control rather than a promise ---
+
+    private bool _elevationEnabled;
+    private bool _elevationLoading;
+
+    /// <summary>
+    /// On means the bridge may ask Windows for administrator rights; off means every tool that needs them
+    /// is refused with that reason. The setter posts the change, except while a refresh is writing the
+    /// value the host already has, which is how a toggle that reads its own state avoids fighting itself.
+    /// </summary>
+    public bool ElevationEnabled
+    {
+        get => _elevationEnabled;
+        set
+        {
+            if (!Set(ref _elevationEnabled, value)) return;
+            Raise(nameof(ElevationText));
+            if (!_elevationLoading) _ = SetElevationAsync(value);
+        }
+    }
+
+    public string ElevationText => ElevationEnabled
+        ? "Allowed. A tool that needs administrator rights may ask for them, and Windows still shows its own prompt before anything runs elevated."
+        : "Off. Every tool that needs administrator rights is refused, and the refusal is recorded with its reason.";
+
+    private string _elevationGoverned = "-";
+    public string ElevationGoverned { get => _elevationGoverned; private set => Set(ref _elevationGoverned, value); }
+
+    private string _elevationLast = "never";
+    public string ElevationLast { get => _elevationLast; private set => Set(ref _elevationLast, value); }
+
+    // --- The confirmation gate ---
+
+    private bool _confirmationsEnabled = true;
+    private bool _confirmationsLoading;
+
+    public bool ConfirmationsEnabled
+    {
+        get => _confirmationsEnabled;
+        set
+        {
+            if (!Set(ref _confirmationsEnabled, value)) return;
+            Raise(nameof(ConfirmationText));
+            if (!_confirmationsLoading) _ = SetConfirmationSwitchAsync(value);
+        }
+    }
+
+    public string ConfirmationText => ConfirmationsEnabled
+        ? "A delete, a file write or a settings change is refused the first time and waits here for you. The call runs only after you approve this exact request; approving one file does not approve another."
+        : "Off. Deletes, file writes and settings changes run without asking. They are still recorded in the execution log.";
+
+    private string _waitingHint = "Nothing is waiting for you.";
+    public string WaitingHint { get => _waitingHint; private set => Set(ref _waitingHint, value); }
 
     private string _omniFingerprint = "-";
     public string OmniFingerprint { get => _omniFingerprint; private set => Set(ref _omniFingerprint, value); }
@@ -521,6 +576,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             await RefreshTunnelAsync();
+            await RefreshGateAsync();
             // Status, profile and tunnel refresh every tick; the four lists every fifth. Each refresh is
             // several admin calls, and a window that polls everything every 3 seconds is a small flood.
             _tick++;
@@ -573,6 +629,94 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _refreshing = false;
         }
+    }
+
+    /// <summary>
+    /// The two controls on the Permissions tab, refreshed on every tick: a request waiting for an answer is
+    /// only useful if it appears without the owner pressing anything, and a switch that shows a stale value
+    /// is worse than no switch.
+    /// </summary>
+    private async Task RefreshGateAsync()
+    {
+        var elevation = await _api.GetElevationAsync();
+        if (elevation is not null)
+        {
+            _elevationLoading = true;
+            try { ElevationEnabled = elevation.Enabled; }
+            finally { _elevationLoading = false; }
+            var count = elevation.GovernedTools?.Count ?? 0;
+            ElevationGoverned = count + (count == 1 ? " tool" : " tools");
+            ElevationLast = string.IsNullOrWhiteSpace(elevation.LastElevatedTool)
+                ? "never"
+                : elevation.LastElevatedTool + " at " + ShortTime(elevation.LastElevatedAt);
+        }
+
+        var confirmations = await _api.GetConfirmationsAsync();
+        if (confirmations is null)
+        {
+            // An older host without the route: say so instead of showing an empty list that reads as calm.
+            WaitingHint = "This bridge build has no confirmation endpoint; nothing can be approved here.";
+            return;
+        }
+
+        _confirmationsLoading = true;
+        try { ConfirmationsEnabled = confirmations.Enabled; }
+        finally { _confirmationsLoading = false; }
+
+        Replace(Waiting, (confirmations.Waiting ?? Array.Empty<ConfirmationWaitingDto>())
+            .Select(row => new WaitingConfirmation(row, AnswerConfirmationAsync))
+            .ToList());
+
+        WaitingHint = Waiting.Count switch
+        {
+            0 => "Nothing is waiting for you.",
+            1 => "One change is waiting for your answer. It stays refused until you answer or it expires.",
+            _ => Waiting.Count + " changes are waiting for your answer. Each one is refused until you answer it."
+        };
+    }
+
+    private async Task SetElevationAsync(bool enabled)
+    {
+        var result = await _api.SetElevationAsync(enabled);
+        if (result is null)
+        {
+            ErrorText = "Could not change the administrator switch: " + (_api.LastError ?? "no answer");
+            _elevationLoading = true;
+            try { ElevationEnabled = !enabled; }
+            finally { _elevationLoading = false; }
+            return;
+        }
+        ErrorText = "";
+    }
+
+    private async Task SetConfirmationSwitchAsync(bool enabled)
+    {
+        var result = await _api.SetConfirmationSwitchAsync(enabled);
+        if (result is null)
+        {
+            ErrorText = "Could not change the confirmation switch: " + (_api.LastError ?? "no answer");
+            _confirmationsLoading = true;
+            try { ConfirmationsEnabled = !enabled; }
+            finally { _confirmationsLoading = false; }
+        }
+    }
+
+    /// <summary>The owner's answer to one request. The row leaves the list the moment it is answered,
+    /// rather than lingering until the next tick and looking unclicked.</summary>
+    private async Task AnswerConfirmationAsync(WaitingConfirmation row, bool approve)
+    {
+        var answer = await _api.AnswerConfirmationAsync(row.Id, approve);
+        if (answer is null)
+        {
+            ErrorText = "Could not answer that request: " + (_api.LastError ?? "no answer")
+                + " - it may have expired; the list will refresh.";
+        }
+        else
+        {
+            ErrorText = "";
+            Waiting.Remove(row);
+        }
+        await RefreshGateAsync();
     }
 
     private async Task CreatePairingAsync()
