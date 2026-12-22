@@ -60,6 +60,31 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_page_lists_sessions_and_escapes_what_it_shows()
+    {
+        var view = new MobileView(
+            DeviceName: "this machine", Version: "1.0.0", UptimeSeconds: 90, ListeningOn: "127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 12, TunnelUp: false, TunnelUrl: "", OmniLine: "running", LastAudit: "just now",
+            Waiting: 0,
+            Sessions: new[]
+            {
+                new MobileSession("task-0123456789", "running", "filesystem.read_text", "3m ago", "<script>alert(1)</script>")
+            },
+            Devices: Array.Empty<MobileDevice>(),
+            Actions: Array.Empty<MobileAction>());
+
+        var html = MobilePage.Render(view);
+
+        Assert.Contains("Sessions", html);
+        Assert.Contains("filesystem.read_text", html);
+        Assert.Contains("3m ago", html);
+        Assert.Contains("task-01234", html);                       // the id is shortened, not dropped
+        // A tool name, a state or an error is text from somewhere else: it is shown, never executed.
+        Assert.DoesNotContain("<script>alert(1)</script>", html);
+        Assert.Contains("&lt;script&gt;", html);
+    }
+
+    [Fact]
     public void A_pairing_code_works_once_and_is_then_gone()
     {
         var now = DateTimeOffset.UtcNow;
@@ -142,6 +167,7 @@ public sealed class MobilePageTests : IDisposable
             Version: "0.7.2", UptimeSeconds: 3600, ListeningOn: "https://127.0.0.1:8787",
             Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
             OmniLine: "unavailable: the OmniLink sidecar is not installed", LastAudit: "never", Waiting: 2,
+            Sessions: new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "<i>x</i>") },
             Devices: new[] { new MobileDevice("<img src=x onerror=alert(1)>", "pair ok", "1.2.3.4", "now") },
             Actions: new[] { new MobileAction("10:00:00", "dashboard", "<b>pressed</b>", "shell.run", "allowed", "<script>") });
 

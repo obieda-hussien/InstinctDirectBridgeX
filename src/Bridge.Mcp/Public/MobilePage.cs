@@ -16,6 +16,9 @@ public sealed record MobileDevice(string Name, string Kind, string Remote, strin
 
 public sealed record MobileAction(string When, string Actor, string Action, string Tool, string Decision, string Detail);
 
+/// <summary>One session, as a phone needs it: what it is, where it got to, and how long ago that was.</summary>
+public sealed record MobileSession(string Id, string State, string Tool, string Age, string Note);
+
 /// <summary>Everything the page shows. Built from the live services, never from the admin API over HTTP.</summary>
 public sealed record MobileView(
     string DeviceName,
@@ -29,6 +32,7 @@ public sealed record MobileView(
     string OmniLine,
     string LastAudit,
     int Waiting,
+    IReadOnlyList<MobileSession> Sessions,
     IReadOnlyList<MobileDevice> Devices,
     IReadOnlyList<MobileAction> Actions);
 
@@ -120,6 +124,26 @@ public static class MobilePage
         int waiting = 0;
         try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
 
+        // Sessions are the tasks the bridge is running or has just run. The phone gets the state, the tool
+        // and how long ago it moved, because that is the difference between "working" and "stuck".
+        var sessions = new List<MobileSession>();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            sessions.AddRange(Sql.Query(db.Open(), """
+                SELECT id, state, tool_name, updated_at, error FROM task ORDER BY updated_at DESC LIMIT 12
+                """, r => new MobileSession(
+                    r.GetString(0),
+                    r.GetString(1),
+                    r.GetString(2),
+                    Ago(r.GetString(3), now),
+                    OneLine(r.GetStringOrNull("error") ?? ""))));
+        }
+        catch (Exception)
+        {
+            // Same rule as the other tables: a page that says less beats a page that fails.
+        }
+
         var state = omni.State;
         var omniLine = state.Status == "running"
             ? "listening on port " + state.Port + " as " + state.PeerId
@@ -137,9 +161,25 @@ public static class MobilePage
             OmniLine: omniLine,
             LastAudit: audit.LastTimestamp() ?? "never",
             Waiting: waiting,
+            Sessions: sessions,
             Devices: devices,
             Actions: actions);
     }
+
+    /// <summary>How long ago a stored timestamp was, in the units a phone screen has room for.</summary>
+    private static string Ago(string? timestamp, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(timestamp)) return "";
+        if (!DateTimeOffset.TryParse(timestamp, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at)) return "";
+        var delta = now - at;
+        if (delta < TimeSpan.Zero) delta = TimeSpan.Zero;
+        if (delta.TotalMinutes < 1) return "just now";
+        if (delta.TotalHours < 1) return (int)delta.TotalMinutes + "m ago";
+        if (delta.TotalDays < 1) return (int)delta.TotalHours + "h ago";
+        return (int)delta.TotalDays + "d ago";
+    }
+
+    private static string Short(string id) => id.Length <= 10 ? id : id[..10];
 
     private static string OneLine(string? detail)
     {
@@ -182,6 +222,24 @@ public static class MobilePage
         Row(html, "omnilink", view.OmniLine, view.OmniLine.StartsWith("running", StringComparison.Ordinal) ? "ok" : "warn");
         Row(html, "last action", view.LastAudit);
         Row(html, "waiting for you", view.Waiting == 0 ? "nothing" : view.Waiting + " request(s)", view.Waiting == 0 ? "" : "warn");
+        html.Append("</table>");
+
+        html.Append("<h2>Sessions</h2><table>");
+        if (view.Sessions.Count == 0) html.Append("<tr><td class=\"k\">nothing has run yet</td></tr>");
+        foreach (var session in view.Sessions)
+        {
+            var stateClass = session.State switch
+            {
+                "running" or "queued" or "pending" => "warn",
+                "failed" or "cancelled" or "timed_out" => "bad",
+                _ => "ok"
+            };
+            html.Append("<tr><td><span class=\"").Append(stateClass).Append("\">").Append(H(session.State)).Append("</span> <code>")
+                .Append(H(session.Tool)).Append("</code>");
+            if (session.Note.Length > 0)
+                html.Append("<br><span class=\"k\">").Append(H(session.Note)).Append("</span>");
+            html.Append("</td><td class=\"k\">").Append(H(session.Age)).Append("<br><code>").Append(H(Short(session.Id))).Append("</code></td></tr>");
+        }
         html.Append("</table>");
 
         html.Append("<h2>Devices</h2><table>");
