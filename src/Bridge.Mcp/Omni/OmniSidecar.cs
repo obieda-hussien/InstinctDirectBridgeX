@@ -117,12 +117,22 @@ public sealed class OmniSidecarHost : BackgroundService
     public static string JarPath() =>
         Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAR") is { Length: > 0 } configured
             ? configured
-            : Path.Combine(AppContext.BaseDirectory, "omni-sidecar.jar");
+            : Path.Combine(AppContext.BaseDirectory, "omni", "omni-sidecar.jar");
 
-    public static string JavaPath() =>
-        Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAVA") is { Length: > 0 } configured
-            ? configured
-            : Path.Combine(Environment.GetEnvironmentVariable("JAVA_HOME") ?? "", "bin", "java.exe");
+    /// <summary>
+    /// The bundled runtime first, then an explicit override, then JAVA_HOME. The order is deliberate: a
+    /// shipped runtime is a version we built and tested with this jar, and a Java the user happens to have
+    /// installed is not.
+    /// </summary>
+    public static string JavaPath()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "omni", "omni-runtime", "bin", "java.exe");
+        if (File.Exists(bundled)) return bundled;
+
+        if (Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAVA") is { Length: > 0 } configured) return configured;
+
+        return Path.Combine(Environment.GetEnvironmentVariable("JAVA_HOME") ?? "", "bin", "java.exe");
+    }
 
     public static string BindAddress() =>
         Environment.GetEnvironmentVariable("BRIDGE_OMNI_BIND") is { Length: > 0 } configured ? configured : "127.0.0.1";
@@ -146,7 +156,7 @@ public sealed class OmniSidecarHost : BackgroundService
         if (!File.Exists(java))
         {
             _state = OmniSidecarState.Unavailable(
-                "the OmniLink sidecar needs a Java 17 runtime and none was found at JAVA_HOME");
+                "the OmniLink sidecar needs a Java runtime and this install has none");
             _log.LogInformation("OmniLink: {Reason}", _state.Reason);
             return;
         }
