@@ -14,21 +14,20 @@
         <SolidColorBrush x:Key="WarnAmber" Color="#FBBF24" />
         <SolidColorBrush x:Key="BadRed" Color="#F87171" />
 
-        <!-- The permission dropdown was the only control in the window with no style, so it rendered as
-             default WPF chrome: a white box on a dark panel with the item text drawn in the theme's light
-             foreground, which reads as an empty selection even when one is set. -->
+        <!-- The permission dropdown: WPF's default ComboBox template draws its own white box and ignores
+             Background/BorderBrush setters, so a theme setter only ever produced white-on-white text - which
+             reads as an empty selection. The honest fix without shipping a hand-written template is to keep
+             the native box and give it text that is legible on it. -->
         <Style TargetType="ComboBox">
-            <Setter Property="Background" Value="{StaticResource PanelBackground}" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
+            <Setter Property="Foreground" Value="{StaticResource AppBackground}" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
         </Style>
 
         <Style TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="{StaticResource PanelBackground}" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Foreground" Value="{StaticResource AppBackground}" />
+            <Setter Property="Background" Value="White" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
