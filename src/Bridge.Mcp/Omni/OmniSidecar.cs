@@ -1,0 +1,270 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text.Json;
+using Bridge.Core.Configuration;
+using Bridge.Core.Domain;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Bridge.Mcp.Omni;
+
+/// <summary>The one line the sidecar prints on stdout once its listener is up.</summary>
+public sealed record OmniHello(
+    string PeerId,
+    string Fingerprint,
+    int Port,
+    int ProtocolVersion,
+    IReadOnlyList<string> Capabilities);
+
+/// <summary>
+/// Parses that line. Kept separate and pure so the contract can be tested without a JVM on the machine.
+/// Anything that is not a hello object returns null rather than throwing: a sidecar that prints garbage
+/// must leave the bridge running, not take it down.
+/// </summary>
+public static class OmniHelloParser
+{
+    public static OmniHello? TryParse(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String) return null;
+            if (!string.Equals(kind.GetString(), "hello", StringComparison.Ordinal)) return null;
+            if (!root.TryGetProperty("fingerprint", out var fingerprint) || fingerprint.ValueKind != JsonValueKind.String)
+                return null;
+
+            var capabilities = new List<string>();
+            if (root.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in caps.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name)
+                        capabilities.Add(name);
+                }
+            }
+
+            return new OmniHello(
+                PeerId: root.TryGetProperty("peerId", out var peer) && peer.ValueKind == JsonValueKind.String
+                    ? peer.GetString() ?? "" : "",
+                Fingerprint: fingerprint.GetString() ?? "",
+                Port: root.TryGetProperty("port", out var port) && port.TryGetInt32(out var portValue) ? portValue : 0,
+                ProtocolVersion: root.TryGetProperty("protocolVersion", out var version) && version.TryGetInt32(out var versionValue)
+                    ? versionValue : 0,
+                Capabilities: capabilities);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// What the dashboard shows about the OmniLink peer. "unavailable" is a normal state: the bridge works
+/// without OmniLink and says so, naming the reason, instead of hiding the feature or failing to start.
+/// </summary>
+public sealed record OmniSidecarState(
+    string Status,
+    string? PeerId,
+    string? Fingerprint,
+    int? Port,
+    int? ProtocolVersion,
+    IReadOnlyList<string> Capabilities,
+    string? Reason)
+{
+    public static OmniSidecarState Unavailable(string reason) =>
+        new("unavailable", null, null, null, null, Array.Empty<string>(), reason);
+
+    public static OmniSidecarState Starting() =>
+        new("starting", null, null, null, null, Array.Empty<string>(), null);
+
+    public static OmniSidecarState Running(OmniHello hello) =>
+        new("running", hello.PeerId, hello.Fingerprint, hello.Port, hello.ProtocolVersion, hello.Capabilities, null);
+}
+
+/// <summary>
+/// Owns the OmniLink sidecar process: starts it, reads the hello line, keeps the last state, and stops it.
+///
+/// Two rules this exists to enforce:
+///  - the bridge never fails to start because of OmniLink, so every failure here is a state, not an
+///    exception that reaches the host;
+///  - the sidecar listens on loopback unless the owner explicitly opens it, because a LAN listener is a
+///    new inbound port on his machine and that is his decision, not a default.
+/// </summary>
+public sealed class OmniSidecarHost : BackgroundService
+{
+    private const int HelloTimeoutSeconds = 30;
+
+    private readonly BridgeOptions _options;
+    private readonly ILogger<OmniSidecarHost> _log;
+    private Process? _process;
+    private volatile OmniSidecarState _state = OmniSidecarState.Starting();
+
+    public OmniSidecarHost(BridgeOptions options, ILogger<OmniSidecarHost> log)
+    {
+        _options = options;
+        _log = log;
+    }
+
+    public OmniSidecarState State => _state;
+
+    /// <summary>Where the sidecar jar is expected. Env override first so a test or a probe can point at it.</summary>
+    public static string JarPath() =>
+        Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAR") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(AppContext.BaseDirectory, "omni-sidecar.jar");
+
+    public static string JavaPath() =>
+        Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAVA") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Environment.GetEnvironmentVariable("JAVA_HOME") ?? "", "bin", "java.exe");
+
+    public static string BindAddress() =>
+        Environment.GetEnvironmentVariable("BRIDGE_OMNI_BIND") is { Length: > 0 } configured ? configured : "127.0.0.1";
+
+    public static int Port() =>
+        int.TryParse(Environment.GetEnvironmentVariable("BRIDGE_OMNI_PORT"), out var port) && port is > 0 and < 65536
+            ? port
+            : 49371;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var jar = JarPath();
+        if (!File.Exists(jar))
+        {
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar is not installed (" + jar + " is missing)");
+            _log.LogInformation("OmniLink: {Reason}", _state.Reason);
+            return;
+        }
+
+        var java = JavaPath();
+        if (!File.Exists(java))
+        {
+            _state = OmniSidecarState.Unavailable(
+                "the OmniLink sidecar needs a Java 17 runtime and none was found at JAVA_HOME");
+            _log.LogInformation("OmniLink: {Reason}", _state.Reason);
+            return;
+        }
+
+        var dataDirectory = Path.Combine(_options.DataDirectory, "omni");
+        Directory.CreateDirectory(dataDirectory);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = java,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("-jar");
+        startInfo.ArgumentList.Add(jar);
+        startInfo.ArgumentList.Add("--data");
+        startInfo.ArgumentList.Add(dataDirectory);
+        startInfo.ArgumentList.Add("--bind");
+        startInfo.ArgumentList.Add(BindAddress());
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(Port().ToString());
+
+        try
+        {
+            _process = Process.Start(startInfo);
+        }
+        catch (Win32Exception error)
+        {
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar could not start: " + error.Message);
+            _log.LogWarning("OmniLink: {Reason}", _state.Reason);
+            return;
+        }
+
+        if (_process is null)
+        {
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar process did not start");
+            return;
+        }
+
+        _log.LogInformation("OmniLink: sidecar started (pid {Pid})", _process.Id);
+        _ = Task.Run(() => DrainStandardError(_process), CancellationToken.None);
+
+        var helloLine = await ReadHelloLineAsync(_process, stoppingToken).ConfigureAwait(false);
+        var hello = OmniHelloParser.TryParse(helloLine);
+        if (hello is null)
+        {
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar started but never reported a usable identity");
+            _log.LogWarning("OmniLink: {Reason}", _state.Reason);
+            Stop();
+            return;
+        }
+
+        _state = OmniSidecarState.Running(hello);
+        _log.LogInformation("OmniLink: listening on {Bind}:{Port} as {Peer} (fingerprint {Fingerprint})",
+            BindAddress(), hello.Port, hello.PeerId, Shorten(hello.Fingerprint));
+
+        try
+        {
+            await _process.WaitForExitAsync(stoppingToken).ConfigureAwait(false);
+            _state = OmniSidecarState.Unavailable("the OmniLink sidecar stopped");
+            _log.LogWarning("OmniLink: sidecar exited with code {Code}", _process.ExitCode);
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down.
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Stop();
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void Stop()
+    {
+        try
+        {
+            if (_process is { HasExited: false }) _process.Kill(entireProcessTree: true);
+        }
+        catch (Exception error)
+        {
+            _log.LogDebug(error, "OmniLink: stopping the sidecar failed");
+        }
+        finally
+        {
+            _process?.Dispose();
+            _process = null;
+        }
+    }
+
+    private static async Task<string?> ReadHelloLineAsync(Process process, CancellationToken stoppingToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(HelloTimeoutSeconds));
+        try
+        {
+            return await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private void DrainStandardError(Process process)
+    {
+        try
+        {
+            while (process.StandardError.ReadLine() is { } line)
+                _log.LogDebug("OmniLink sidecar: {Line}", line);
+        }
+        catch (Exception)
+        {
+            // The pipe closes when the process dies; nothing to report.
+        }
+    }
+
+    private static string Shorten(string fingerprint) =>
+        fingerprint.Length <= 16 ? fingerprint : fingerprint.Substring(0, 16) + "...";
+}

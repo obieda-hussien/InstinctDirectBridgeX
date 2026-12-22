@@ -19,6 +19,19 @@ dependencies {
 
 application { mainClass.set("bridge.omni.SidecarKt") }
 
+// One jar the Windows build can copy next to the executable. The bridge starts it with `java -jar`.
+tasks.register<Jar>("fatJar") {
+    archiveBaseName.set("omni-sidecar")
+    archiveClassifier.set("all")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest { attributes["Main-Class"] = "bridge.omni.SidecarKt" }
+    from(sourceSets.main.get().output)
+    dependsOn(configurations.runtimeClasspath)
+    from({
+        configurations.runtimeClasspath.get().filter { it.name.endsWith("jar") }.map { zipTree(it) }
+    })
+}
+
 tasks.test {
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = true }
 }

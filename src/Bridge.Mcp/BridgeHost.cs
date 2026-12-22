@@ -14,6 +14,7 @@ using Bridge.Engines;
 using Bridge.Mcp.Admin;
 using Bridge.Mcp.Public;
 using Bridge.Mcp.Runtime;
+using Bridge.Mcp.Omni;
 using Bridge.Mcp.Security;
 using Bridge.Mcp.Tools;
 using ModelContextProtocol.Server;
@@ -116,6 +117,10 @@ public static class BridgeHost
             _ => Bridge.Mcp.Runtime.Tunnels.TunnelProviderFactory.Create(options));
         builder.Services.AddSingleton<TunnelService>();
         builder.Services.AddHostedService<TunnelSupervisor>();
+        // The OmniLink peer. A hosted service, so a sidecar that cannot start leaves the bridge running
+        // and shows up as a state in the dashboard instead of an exception here.
+        builder.Services.AddSingleton<OmniSidecarHost>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<OmniSidecarHost>());
         builder.Services.AddSingleton(new RateLimiter());
         builder.Services.AddSingleton(options.RateLimits);
         // One diagnosis shortly after start, so the dashboard's network panel is not blank.

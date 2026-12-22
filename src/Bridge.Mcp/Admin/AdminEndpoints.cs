@@ -9,6 +9,7 @@ using Bridge.Core.Data;
 using Bridge.Core.Domain;
 using Bridge.Core.Logging;
 using Bridge.Core.Security;
+using Bridge.Mcp.Omni;
 using Bridge.Mcp.Runtime;
 using Bridge.Mcp.Security;
 
@@ -33,6 +34,10 @@ public static class AdminEndpoints
                 return Results.Json(new { error = "admin token missing or invalid" }, statusCode: StatusCodes.Status401Unauthorized);
             return await next(context);
         });
+
+        // The OmniLink peer, as a state rather than a feature switch: unavailable carries the reason, so
+        // the dashboard can say why instead of showing an empty panel.
+        group.MapGet("/omni/status", (OmniSidecarHost omni) => Results.Json(omni.State));
 
         group.MapGet("/status", () =>
         {
