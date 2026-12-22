@@ -417,6 +417,10 @@ jobs:
           if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
           Check (-not (Test-Path $install)) "the uninstaller removed the install directory"
           $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+          # curl exits 7 when nothing is listening, which is exactly the answer this check wants. pwsh
+          # would inherit that as the step's exit code and fail a step whose every check printed ok -
+          # which is what run 51113705493 did after the uninstall gate had already gone green.
+          $global:LASTEXITCODE = 0
           Check (($code -eq "000") -or (-not $code)) "nothing answers on the loopback port after uninstall (got '$code')"
       - name: the version check refuses a deliberately wrong version
         shell: pwsh
