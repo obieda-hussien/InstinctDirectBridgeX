@@ -28,6 +28,14 @@ ${StrStr}
   !define ASSEMBLYVERSION "0.0.0"
 !endif
 
+; The OmniLink sidecar and the Java runtime it runs on, built by scripts/build-omni-runtime.ps1.
+; Empty means "no OmniLink in this build", which keeps the installer buildable without a JDK on the
+; build machine - but a release is always built with it, so the feature is never a thing the user has
+; to install himself.
+!ifndef OMNI_DIR
+  !define OMNI_DIR ""
+!endif
+
 ; Stop a process and prove it stopped. taskkill returns 128 when the process was not running, which
 ; is the normal case on a first install; anything else, or a process still listed afterwards, means
 ; the copy would silently leave the old binary in place, so the install stops before touching
@@ -129,6 +137,16 @@ Section "Bridge" SecBridge
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
 
+  ; OmniLink: the sidecar jar and the runtime it needs. Copied as a directory so the runtime's own layout
+  ; is preserved; the bridge looks for it under omni\ before it looks for a Java on the machine.
+  !if "${OMNI_DIR}" != ""
+    SetOutPath "$INSTDIR\omni"
+    File "${OMNI_DIR}\omni-sidecar.jar"
+    SetOutPath "$INSTDIR\omni\omni-runtime"
+    File /r "${OMNI_DIR}\omni-runtime\*.*"
+    SetOutPath "$INSTDIR"
+  !endif
+
   ; Prove the copy, file by file, before anything is registered or a shortcut points at it.
   Push "InstinctBridgeX.exe"
   Call VerifyShippedBinary
@@ -169,6 +187,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Bridge.Elevated.exe"
   Delete "$INSTDIR\INSTALL.md"
   Delete "$INSTDIR\Uninstall.exe"
+  RMDir /r "$INSTDIR\omni"
   RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\Instinct Direct Bridge X\Start bridge.lnk"

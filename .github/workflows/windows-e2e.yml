@@ -104,6 +104,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Java 17, for the sidecar runtime
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: install NSIS
         run: choco install nsis --no-progress -y
       - name: publish the three binaries
@@ -127,6 +132,12 @@ jobs:
           foreach ($needed in @((Join-Path $server "InstinctBridgeX.exe"), (Join-Path $dashboard "InstinctBridgeXDashboard.exe"), (Join-Path $elevated "Bridge.Elevated.exe"))) {
             if (-not (Test-Path $needed)) { throw "expected publish output is missing: $needed" }
           }
+      - name: build the OmniLink sidecar and its runtime
+        shell: pwsh
+        run: |
+          # A JDK on the runner, a jlink image built from it, and a smoke run that proves the image can
+          # start the jar. The runtime ships with the installer so the user never installs Java.
+          ./scripts/build-omni-runtime.ps1 -OutDir "$env:RUNNER_TEMP\omni"
       - name: build the installer
         shell: pwsh
         run: |
@@ -150,7 +161,7 @@ jobs:
           $assemblyVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           if ([string]::IsNullOrWhiteSpace($assemblyVersion)) { throw "no Version in Directory.Build.props" }
           Write-Host ("installer version: " + $version + ", assembly version: " + $assemblyVersion)
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: install, verify, start, uninstall, verify, reinstall
@@ -168,6 +179,13 @@ jobs:
           Start-Process -FilePath $setup -ArgumentList "/S" -Wait
           Say ("installed dir exists: " + (Test-Path $install))
           Get-ChildItem $install -ErrorAction SilentlyContinue | ForEach-Object { Say ("  file: " + $_.Name + " " + $_.Length) }
+          # The sidecar and its runtime must be in the install, and the runtime must be the one we built.
+          $omniJar = Join-Path $install "omni\omni-sidecar.jar"
+          $omniJava = Join-Path $install "omni\omni-runtime\bin\java.exe"
+          if (-not (Test-Path $omniJar)) { throw "the OmniLink sidecar jar is missing from the install" }
+          if (-not (Test-Path $omniJava)) { throw "the bundled Java runtime is missing from the install" }
+          Say ("  omni: jar " + [math]::Round((Get-Item $omniJar).Length / 1KB, 1) + " KB, runtime java present")
+
           # Every shipped binary must report the release version. A half-updated install - a new host
           # with an old dashboard - is the defect this assertion exists for, so it is checked here and
           # not only inside the installer.
