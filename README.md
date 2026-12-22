@@ -106,8 +106,24 @@ dialog would hang an unattended run. A silent installer that half-updates is wor
 ### OmniLink, and what the listener is allowed to do
 
 OmniLink lets a paired phone talk to this machine. It is **off by default and bound to loopback**: the
-bridge starts a small sidecar (Java 17, `omni-sidecar.jar` next to the executable) that owns the transport,
-and that sidecar listens on `127.0.0.1` until you deliberately open it.
+bridge starts a small sidecar that owns the transport, and that sidecar listens on `127.0.0.1` until you
+deliberately open it.
+
+The sidecar needs a Java runtime, and **the installer ships one**: `omni\omni-runtime` is a 27 MB image
+built from the same JDK as the jar, so there is nothing for you to install and no Java update on your
+machine can change what the bridge runs on. The bridge looks there first, then at `BRIDGE_OMNI_JAVA`, then
+at `JAVA_HOME`.
+
+**To let a phone reach this machine**, set the bind address to the private address of the adapter on your
+network and restart the bridge:
+
+```powershell
+[Environment]::SetEnvironmentVariable("BRIDGE_OMNI_BIND", "192.168.1.20", "User")
+```
+
+Then in OmniDev on the phone, pair with `desktop_link`: the host is that address, port 49371, and the
+fingerprint is the one shown on the Pairing & Access tab. Nothing answers before that pairing, and the
+fingerprint is the thing to check if a pairing fails.
 
 `BRIDGE_OMNI_BIND` is the only switch that opens it, and it is deliberately narrow:
 
