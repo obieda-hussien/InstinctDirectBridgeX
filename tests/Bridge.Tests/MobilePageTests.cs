@@ -60,6 +60,49 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void A_pairing_code_works_once_and_is_then_gone()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var minted = MobilePairingCodeStore.Mint(_directory, now);
+        Assert.Equal(MobilePairingCodeStore.Length, minted.Code.Length);
+
+        // Typed lower case on a phone keyboard, accepted all the same.
+        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code.ToLowerInvariant(), now));
+        Assert.Null(MobilePairingCodeStore.Read(_directory));
+
+        // The same code a second time is not a second session.
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now));
+    }
+
+    [Fact]
+    public void A_pairing_code_expires_and_a_wrong_one_does_not_burn_it()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var minted = MobilePairingCodeStore.Mint(_directory, now);
+
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, "AAAAAAAA", now));
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, null, now));
+        Assert.NotNull(MobilePairingCodeStore.Read(_directory));           // a typo leaves the code usable
+
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now.AddMinutes(11)));
+        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code, now.AddMinutes(9)));
+    }
+
+    [Fact]
+    public void The_pairing_route_is_only_on_the_public_origin_when_the_page_is_on()
+    {
+        var off = BridgeOptions.CreateDefault();
+        Assert.False(TunnelOriginAllowList.Allows(off, MobilePage.PairPath + "/ABCDEFGH"));
+
+        var on = BridgeOptions.CreateDefault();
+        on.Mobile.Enabled = true;
+        Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.PairPath + "/ABCDEFGH"));
+
+        // The code route is under the page path, so one allow-list entry covers the page and its pairing.
+        Assert.StartsWith(MobilePage.Path, MobilePage.PairPath);
+    }
+
+    [Fact]
     public void A_token_expires_on_its_own_and_regenerating_replaces_it()
     {
         var now = DateTimeOffset.UtcNow;

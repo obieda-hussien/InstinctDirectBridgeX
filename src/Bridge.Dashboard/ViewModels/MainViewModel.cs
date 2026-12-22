@@ -869,10 +869,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
             ? "on"
-            : "on, this link expires " + mobile.ExpiresAt;
+            : "on, this phone session expires " + mobile.ExpiresAt;
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
-        MobileHint = "Open it once on the phone: it becomes a cookie and the address bar is cleared. Anyone with the "
-            + "link can read the page until it expires or you replace it here.";
+        MobileHint = string.IsNullOrWhiteSpace(mobile.PairingCode)
+            ? "Press New code for a code to type on the phone."
+            : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
+              + "expires " + (mobile.PairingExpiresAt ?? "shortly") + ". The phone then keeps its own session, "
+              + "which New code here revokes.";
     }
 
     private async Task CopyMobileLinkAsync()

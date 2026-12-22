@@ -16,7 +16,7 @@ on port 8788 that exists only as the tunnel's origin:
 | Listener | Serves | Reachable from the internet |
 | --- | --- | --- |
 | `127.0.0.1:8787` | everything, including the admin API the dashboard uses | no |
-| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/pair`, `/health`, and `/oauth/token` for the `refresh_token` grant only | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
+| `127.0.0.1:8788` (tunnel origin) | `/mcp`, `/tools/call`, `/pair`, `/health`, `/install.md`, `/oauth/token` for the `refresh_token` grant only, and `/m` only when `mobile.enabled` is on | yes, while the tunnel is on (ngrok terminates TLS for the public side) |
 
 A request to the public address is classified before it is believed: only the bridge's own
 `{"status":"ok"}` counts as the machine being reachable. ngrok's edge answering with an `ERR_NGROK_...`
@@ -39,6 +39,7 @@ asserts this against a running host: `/admin/status` on the origin port returns 
 | `POST /oauth/revoke` | **no** | Not mounted on the tunnel origin; on loopback it requires a valid token to revoke. |
 | `POST /oauth/register` | **no** | Not mounted on the tunnel origin. On loopback it is free and stateless by design, so the only protection is the flood limit: 10/minute per source. |
 | `POST /pair` | yes | A 72-bit single-use code that expires in 5 minutes and can only be issued from the dashboard (loopback + admin token). 5 attempts/minute per source; 10 failed redemptions locks that source out for 15 minutes. |
+| `GET /m`, `GET /m/pair/{code}` | **only when `mobile.enabled` is on**; 404 when it is off | The read-only page a phone opens. `mobile.enabled` defaults to false, and while it is off the path is not mounted at all. The page is opened by an 8-character one-time code (10 minute life, single use, minted only from the dashboard) which is exchanged for an HttpOnly, SameSite=Strict cookie scoped to `/m`; the session token never appears in a URL, so it never reaches the tunnel provider's request log. The page has no POST route: it reads bridge state, paired devices and the last actions, and cannot approve, stop or change anything. Its token expires on its own and every phone session is revoked from the dashboard in one press. |
 | `POST /tools/call` | yes | A plain-HTTP way to call one tool, for agents that cannot speak MCP. It is a proxy, not a second dispatcher: the body becomes the same JSON-RPC that `/mcp` would receive and is forwarded there in-process with the caller's own bearer token, so the token check, the permission profile, the elevation switch, the confirmation gate and the journal are one path. A denial here is the same denial, for the same reason. Bearer access token required; rate limited with `/mcp`. `tests/http_tools_e2e.py` asserts that a call refused over `/mcp` is refused here for the same reason. |
 | `GET /.well-known/oauth-*` | **no** | Not mounted on the tunnel origin. On loopback they describe where to authenticate; no secrets. |
 | `/admin/*` (status, connections, permissions, tasks, log, network, pairing, profile, elevation, confirmations, confirmation-switch, tunnel, tunnel/start, tunnel/stop, tunnel/token, tunnel/token/clear, tunnel/hostname, tunnel/hostname/clear, tunnel/agent/download, health) | **no** | Not mounted on the tunnel origin port at all (404). On the loopback port: `X-Bridge-Admin-Token`, a 64-hex per-install secret in a user-only file, plus 120 requests/minute per source. The tunnel controls and the owner's answers to the confirmation gate are here, so only something running as the owner on this machine can switch the tunnel on or approve a delete. |
@@ -51,6 +52,7 @@ Set in `src/Bridge.Mcp/Security/RateLimiter.cs` and configurable under `RateLimi
 | Bucket | Limit | Lockout | Reasoning |
 | --- | --- | --- | --- |
 | `/pair` | 5/minute | 10 failures → 15 minutes | A person pairs once per client. Ten failed redemptions in a row is a script, not a typo, and 15 minutes makes guessing a 72-bit code hopeless while a real user just waits. |
+| `/m/pair/{code}` | 20/minute | none (an 8-character code from a 32-symbol alphabet is 40 bits, and it dies on first use or in 10 minutes) | A phone types it once; 20 a minute leaves room for a typo and a reload, and the code's own life bounds the guessing far more than the rate does. |
 | `/oauth/register` | 10/minute | none | Registration is free and stateless. The limit exists to stop a flood filling the database, not to protect a secret. |
 | `/oauth/authorize` | 10/minute | 5 minutes after 10 failures | Loopback only, but a page that issues codes should not be free to hammer. |
 | `/oauth/token` | 20/minute | 30 failures → 5 minutes | A client refreshes once an hour. 20 a minute leaves room for several clients and a reconnect storm, while a refresh loop per second is a bug or an attack. |

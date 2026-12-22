@@ -50,17 +50,24 @@ public sealed record MobileView(
 public static class MobilePage
 {
     public const string Path = "/m";
+    /// <summary>Where a pairing code is redeemed. Under Path, so the allow-list covers it with one entry.</summary>
+    public const string PairPath = Path + "/pair";
     public const string CookieName = "bridge_mobile";
 
     public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
         BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
     {
-        // The link the dashboard hands over: the token arrives once in the path, becomes a cookie, and
-        // leaves the address bar, so it does not end up in a screenshot or a shared tab.
-        app.MapGet(Path + "/{token}", (HttpContext context, string token) =>
+        // The link the dashboard hands over carries a short one-time code, never the session token: a URL
+        // ends up in the tunnel provider's request log, in a screenshot and in a chat, and the token in it
+        // would be good for its whole lifetime. A code that dies on first use costs nothing when it leaks.
+        app.MapGet(PairPath + "/{code}", (HttpContext context, string code) =>
         {
-            var state = MobileTokenStore.Read(options.DataDirectory);
-            if (!MobileTokenStore.Matches(token, state, DateTimeOffset.UtcNow)) return Results.NotFound();
+            var now = DateTimeOffset.UtcNow;
+            if (!MobilePairingCodeStore.Redeem(options.DataDirectory, code, now))
+                return Results.Text("That code has expired or was already used. Ask the dashboard for a new one.",
+                    "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
+
+            var state = MobileTokenStore.Ensure(options.DataDirectory, options.Mobile.TokenLifetimeDays, now);
             context.Response.Cookies.Append(CookieName, state!.Token, new CookieOptions
             {
                 HttpOnly = true,
@@ -76,7 +83,7 @@ public static class MobilePage
         {
             var state = MobileTokenStore.Read(options.DataDirectory);
             if (!MobileTokenStore.Matches(context.Request.Cookies[CookieName], state, DateTimeOffset.UtcNow))
-                return Results.Text("Open the link the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             context.Response.Headers.CacheControl = "no-store";
             return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations)), "text/html; charset=utf-8");
         });

@@ -26,19 +26,27 @@ public static class AdminEndpoints
         var state = options.Mobile.Enabled
             ? MobileTokenStore.Read(options.DataDirectory)
             : null;
+
+        // The dashboard never shows the session token, only a one-time code: the token is what a phone
+        // keeps for its whole lifetime, and this window is the one place it could be copied out of.
+        var code = options.Mobile.Enabled ? MobilePairingCodeStore.Read(options.DataDirectory) : null;
+        if (code is not null && code.IsExpired(DateTimeOffset.UtcNow)) code = null;
+
         string? url = null;
-        if (state is not null)
+        if (code is not null)
         {
             var origin = tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl)
                 ? tunnel.PublicUrl.TrimEnd('/')
                 : "http://127.0.0.1:" + options.Server.Port;
-            url = origin + Bridge.Mcp.Public.MobilePage.Path + "/" + state.Token;
+            url = origin + Bridge.Mcp.Public.MobilePage.PairPath + "/" + code.Code;
         }
         return new
         {
             enabled = options.Mobile.Enabled,
             lifetimeDays = options.Mobile.TokenLifetimeDays,
             expiresAt = state?.ExpiresAt.ToString("O"),
+            pairingCode = code?.Code,
+            pairingExpiresAt = code?.ExpiresAt.ToString("O"),
             url
         };
     }
@@ -142,10 +150,20 @@ public static class AdminEndpoints
         // the page itself is mounted on the tunnel origin. Regenerating kills the old link at once.
         group.MapGet("/mobile", (TunnelState tunnel) => Results.Json(MobileStatus(options, tunnel)));
 
+        // A code for the phone to type once. Short-lived and single use; asking for a new one replaces
+        // whatever was there, so a code read out over someone's shoulder stops working the moment the
+        // owner presses the button again.
+        group.MapPost("/mobile/pairing", (TunnelState tunnel) =>
+        {
+            var code = MobilePairingCodeStore.Mint(options.DataDirectory, DateTimeOffset.UtcNow);
+            audit.Record("dashboard", "mobile.pairing", "issued", detail: "a one-time pairing code was issued for the mobile page");
+            return Results.Json(MobileStatus(options, tunnel));
+        });
+
         group.MapPost("/mobile/token", (TunnelState tunnel) =>
         {
             MobileTokenStore.Regenerate(options.DataDirectory, options.Mobile.TokenLifetimeDays, DateTimeOffset.UtcNow);
-            audit.Record("dashboard", "mobile.token", "regenerated", detail: "the mobile page link was replaced; the previous one no longer opens it");
+            audit.Record("dashboard", "mobile.token", "regenerated", detail: "every phone session was revoked; a phone needs a new pairing code");
             return Results.Json(MobileStatus(options, tunnel));
         });
 

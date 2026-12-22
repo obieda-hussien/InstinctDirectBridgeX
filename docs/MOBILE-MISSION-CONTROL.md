@@ -94,6 +94,11 @@ A note is not a tool call and cannot become one.
 **Phase 3 - approve.** `POST /m/approve/{id}` with the nonce, plus `POST /m/deny/{id}`. The capability
 is off unless the owner turned it on when pairing.
 
+**Phase 3a - the dashboard says who is connected from a phone.** One line in the mobile card: the session
+label, when it was paired, and when it was last used, with a Revoke button next to it. The owner asked for
+this so a phone that is not in his hand can be cut off in one press, and it is also the only way he can
+tell a real session from one he does not remember creating.
+
 **Phase 4 - a native Android app**, only if the web surface proves it needs to exist: install to the home
 screen, a notification when something is waiting (which needs a push path - a real decision, not a
 detail), and a stored session instead of a cookie.
