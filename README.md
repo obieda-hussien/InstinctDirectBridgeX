@@ -4,8 +4,8 @@ A Windows bridge that lets an Instinct drive the machine over MCP: shell, filesy
 desktop, installed applications, the network, and durable multi-step tasks. Loopback only, HTTPS,
 OAuth 2.1 with PKCE, per-tool permissions, and an audit journal for everything.
 
-**Status: pre-release, v0.2.3-pre.** Everything below has been run, not just compiled, with one
-exception named at the end.
+**Status: pre-release, v0.7.0-pre.** Everything below has been run, not just compiled, with the gaps
+named at the end.
 
 - The shipping host and the dashboard have run on a Windows machine, in CI, on every push. 42 of the
   70 tools were called against the real host there; the evidence is committed in
@@ -21,7 +21,9 @@ exception named at the end.
   | --- | --- |
   | v0.2.0-pre | Dashboard rendered and the host ran, but every admin call returned 401: the window sat at BRIDGE OFFLINE with empty lists. He captured the host console showing the 401s. |
   | v0.2.2-pre | Dashboard came up BRIDGE ONLINE and read live data off his machine - endpoint, HTTPS, OAuth 2.1 PKCE, Standard profile, 70 tools, device and user identity - and the Permissions tab listed all 70 tools. Pairing still returned 401 and the network panel was empty. He captured both. |
-  | v0.2.3-pre | Not installed by him yet. It is the build that fixes the pairing 401 and fills the network panel. |
+  | v0.2.3-pre | Not installed by him. It is the build that fixes the pairing 401 and fills the network panel. |
+  | v0.2.4-pre | Installed and running for hours: 70 tools, schema 5, elevated, paired clients working, the tunnel up. |
+  | v0.7.0-pre | Upgraded in place over 0.2.4 with the data directory and the paired client preserved, the tunnel reconnected by itself on first start, `bridge.status` reporting 0.7.0 with 71 tools, and `/install.md` served on the public origin. A remote client then refreshed its own token from the internet and kept working. |
 
   That is a real test log from the machine that matters, and it found two defects CI had missed.
 
@@ -45,6 +47,46 @@ exception named at the end.
 The installer is per-user: it needs no administrator rights and installs to
 `%LOCALAPPDATA%\InstinctDirectBridgeX`. The elevated helper raises its own UAC prompt only when an
 elevated tool is actually used.
+
+### Windows will warn you, and that is expected
+
+**The installer is not code-signed.** Signing it needs a certificate this project does not have yet, so
+Windows shows one of these:
+
+- **"Windows protected your PC"** (blue box, *More info* -> *Run anyway*), or
+- **"The publisher could not be verified. Are you sure you want to run this software?"** (yellow box,
+  *Run*).
+
+That is SmartScreen saying it has no reputation for an unsigned binary from an unknown publisher. It is
+not saying it found anything. There are three honest ways forward, and the third is the one to use if the
+first two make you uneasy:
+
+1. **Run it anyway**, after checking the download.
+2. **Unblock the file first**, which is what the warning is really asking about when the file came from a
+   browser:
+   ```powershell
+   Unblock-File .\InstinctDirectBridgeX-<version>-setup.exe
+   ```
+   then run it. Right-click -> Properties -> *Unblock* does the same thing.
+3. **Check the file against the published hash before running it.** Every release publishes
+   `SHA256SUMS.txt` next to the installer:
+   ```powershell
+   Get-FileHash .\InstinctDirectBridgeX-<version>-setup.exe -Algorithm SHA256
+   ```
+   Compare that against the hash in the release notes and in `docs/SHA256SUMS.txt` in the repository. If
+   they match, the file is the one this repository built. If they do not, do not run it.
+
+The same hash is recorded in the release notes for every version, so you can check a build you downloaded
+weeks ago against the repository without trusting the download at all.
+
+**What the warning does not mean:** it is not a malware report, and it does not distinguish this project
+from any other unsigned program. Treat it as "nobody has vouched for this binary to Windows yet", which is
+accurate, and use the hash when you want a real answer.
+
+**Why not sign it:** the options that fit a project like this (Azure Trusted Signing, an OV or EV
+certificate) cost money per month and, for an individual, need a verified identity and a jurisdiction the
+provider accepts. Until that is settled, the hash is the verification path, and this README says so rather
+than pretending the warning is not there.
 
 **It upgrades in place.** If an earlier version is already installed, the installer reads its location
 from `HKCU\Software\InstinctDirectBridgeX\InstallDir` and installs over that same directory. It does
