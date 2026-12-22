@@ -908,15 +908,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         MobileHint = "That phone is cut off. It has to pair again with a new code.";
     }
 
-    /// <summary>A timestamp in the form a person reads, or a dash: the bridge sends ISO-8601.</summary>
-    private static string ShortTime(string? iso)
-    {
-        if (string.IsNullOrWhiteSpace(iso)) return "-";
-        return DateTimeOffset.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
-            ? at.ToLocalTime().ToString("d MMM HH:mm")
-            : iso!;
-    }
-
     private async Task CopyMobileLinkAsync()
     {
         var mobile = await _api.GetMobileAsync();
