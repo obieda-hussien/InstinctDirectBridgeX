@@ -78,6 +78,21 @@ jobs:
           RC=$?
           kill -9 $HOST_PID 2>/dev/null || true
           exit $RC
+      - name: MCP resources and prompts (linux)
+        # The real Python MCP client, so this exercises the protocol the way a client does: initialize,
+        # resources/list, resources/read, prompts/list, prompts/get. Three properties matter and none of
+        # them is visible from a unit test: a resource and its tool twin answer the same thing, every tool
+        # a prompt names actually exists, and every resource read leaves an audit row.
+        run: |
+          python3 -m pip install --quiet "mcp==2.3.0" "httpx2==2.14.0"
+          DATA="$(mktemp -d /tmp/bridge-rp-XXXXXX)"
+          dotnet src/Bridge.TestHost/bin/Release/net10.0/Bridge.TestHost.dll --data="$DATA" --port=8858 &
+          HOST_PID=$!
+          for i in $(seq 1 40); do sleep 0.5; curl -s -m 2 http://127.0.0.1:8858/health > /dev/null && break; done
+          python3 tests/resources_prompts_e2e.py http://127.0.0.1:8858/mcp "$DATA"
+          RC=$?
+          kill -9 $HOST_PID 2>/dev/null || true
+          exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:

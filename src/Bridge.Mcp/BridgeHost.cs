@@ -15,6 +15,7 @@ using Bridge.Mcp.Admin;
 using Bridge.Mcp.Public;
 using Bridge.Mcp.Runtime;
 using Bridge.Mcp.Security;
+using Bridge.Mcp.Tools;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp;
@@ -126,9 +127,15 @@ public static class BridgeHost
 
         configurePlatformEngines?.Invoke(builder.Services);
 
+        // The resource classes return their tool twin's own output, so the tool has to be resolvable
+        // from the container rather than only through the MCP tool dispatcher.
+        builder.Services.AddTransient<BridgeTools>();
+
         builder.Services.AddMcpServer()
             .WithHttpTransport()
-            .WithToolsFromAssembly();
+            .WithToolsFromAssembly()
+            .WithResourcesFromAssembly()
+            .WithPromptsFromAssembly();
 
         var app = builder.Build();
 

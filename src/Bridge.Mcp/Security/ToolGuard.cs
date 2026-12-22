@@ -13,6 +13,12 @@ namespace Bridge.Mcp.Security;
 /// The gate in front of the MCP endpoint. One pass over the JSON-RPC body does three things:
 /// authorize every tools/call against the active permission profile, refuse the request outright
 /// when it is not allowed, and write the audit row for whatever actually ran.
+///
+/// It also journals the two other reads a client can make: resources/read and prompts/get. Those
+/// are not authorized against a profile - a resource here carries nothing the tool surface does not
+/// already answer, and a prompt is text that names tools rather than calling them - but they are
+/// still reads of this machine, and the journal is what answers "who looked at this machine". A
+/// resource read that left no row would be a hole in the one record the owner has.
 /// </summary>
 public static class ToolGuard
 {
@@ -60,10 +66,12 @@ public static class ToolGuard
 
         foreach (var call in calls)
         {
-            var result = authorizer.Authorize(call.Tool, runtime.ActiveProfile);
+            if (call.Action != "tool_call") continue;
+
+            var result = authorizer.Authorize(call.Name, runtime.ActiveProfile);
             if (result.IsAllowed) continue;
 
-            journal.Record(actor, "authorization", "denied", call.Tool, target: null,
+            journal.Record(actor, "authorization", "denied", call.Name, target: null,
                 detail: result.Reason + " (profile " + runtime.ActiveProfile + ", " + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
 
             context.Response.StatusCode = StatusCodes.Status200OK;
@@ -89,7 +97,7 @@ public static class ToolGuard
             stopwatch.Stop();
             foreach (var call in calls)
             {
-                journal.Record(actor, "tool_call", outcome, call.Tool, target: null,
+                journal.Record(actor, call.Action, outcome, call.ToolName, target: call.Target,
                     detail: stopwatch.ElapsedMilliseconds + "ms, " + who, correlationId: call.Id, argsHash: call.ArgsHash);
             }
         }
@@ -105,7 +113,7 @@ public static class ToolGuard
         var envelope = JsonSerializer.Serialize(new
         {
             ok = false,
-            error = new { code = "authorization.denied", message = "tool not authorized: " + call.Tool, detail = reason }
+            error = new { code = "authorization.denied", message = "tool not authorized: " + call.Name, detail = reason }
         });
 
         var payload = new
@@ -121,7 +129,12 @@ public static class ToolGuard
         return JsonSerializer.Serialize(payload);
     }
 
-    private sealed record JsonRpcCall(string Tool, string? Id, string? ArgsHash, JsonElement IdElement);
+    /// <summary>
+    /// One journal-able read. Name is the tool name, the resource URI or the prompt name; Action is the
+    /// journal action it maps to; ToolName and Target are the two columns the journal already had.
+    /// </summary>
+    private sealed record JsonRpcCall(string Action, string Name, string? ToolName, string? Target,
+        string? Id, string? ArgsHash, JsonElement IdElement);
 
     private static List<JsonRpcCall> Parse(string body)
     {
@@ -154,11 +167,22 @@ public static class ToolGuard
     {
         if (element.ValueKind != JsonValueKind.Object) return null;
         if (!element.TryGetProperty("method", out var method) || method.ValueKind != JsonValueKind.String) return null;
-        if (!string.Equals(method.GetString(), "tools/call", StringComparison.Ordinal)) return null;
-        if (!element.TryGetProperty("params", out var parameters) || !parameters.TryGetProperty("name", out var name)) return null;
 
-        var tool = name.GetString();
-        if (string.IsNullOrWhiteSpace(tool)) return null;
+        var name = method.GetString();
+        var (action, parameterName) = name switch
+        {
+            "tools/call" => ("tool_call", "name"),
+            "resources/read" => ("resource_read", "uri"),
+            "prompts/get" => ("prompt_get", "name"),
+            _ => (null, null)
+        };
+        if (action is null) return null;
+
+        if (!element.TryGetProperty("params", out var parameters)) return null;
+        if (!parameters.TryGetProperty(parameterName!, out var subject) || subject.ValueKind != JsonValueKind.String) return null;
+
+        var target = subject.GetString();
+        if (string.IsNullOrWhiteSpace(target)) return null;
 
         string? hash = null;
         if (parameters.TryGetProperty("arguments", out var arguments))
@@ -175,6 +199,10 @@ public static class ToolGuard
             id = idProperty.ValueKind == JsonValueKind.String ? idProperty.GetString() : idProperty.GetRawText();
         }
 
-        return new JsonRpcCall(tool!, id, hash, idElement);
+        // tools keep their name in tool_name so every existing query and the dashboard's own tables read
+        // the same rows they always did; a resource URI or a prompt name is a target, not a tool.
+        var toolName = action == "tool_call" ? target : null;
+        var targetColumn = action == "tool_call" ? null : target;
+        return new JsonRpcCall(action, target!, toolName, targetColumn, id, hash, idElement);
     }
 }

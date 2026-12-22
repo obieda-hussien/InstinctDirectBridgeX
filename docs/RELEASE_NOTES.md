@@ -1,3 +1,66 @@
+# Release notes - v0.5.0-pre
+
+Pre-release. The bridge speaks more of MCP than tools now: four read-only resources and three prompts.
+
+## Resources: the facts an agent should be able to read without spending a call
+
+- `bridge://status` - version, uptime, profile, counters, device facts.
+- `bridge://capabilities` - every tool with its category and elevation requirement.
+- `bridge://permissions` - the active profile and, for every tool, whether that profile allows it and
+  why not.
+- `bridge://audit/tail` - the most recent audit entries.
+
+Every resource that has a tool twin returns that tool's own output: the resource method calls the tool
+method rather than rebuilding the payload. Two code paths would eventually answer two different things,
+and an agent reading one answer while another calls a tool that gives a different one is worse than
+having no resource at all.
+
+`bridge://permissions` is new information rather than a copy. It resolves each tool through the same
+authorizer the MCP endpoint uses, so an agent can read what it may do instead of finding out by being
+refused.
+
+Nothing readable here is not already answerable through the tools: no token, no secret, no path outside
+the data directory, and no machine identity beyond what `bridge.status` already prints to a paired
+client.
+
+## Prompts: the order to ask things in
+
+`bridge.diagnose` (optional `symptom`), `bridge.run-long-command` (optional `command`) and
+`bridge.summarise-audit` (optional `limit`). Each is text that names tools; none of them calls anything.
+Every argument is optional, so a client that gets a prompt with no arguments still receives something
+usable. A test asserts that every tool a prompt names exists in the catalog, because a prompt that sends
+an agent to a tool this bridge does not have is a support ticket written in advance.
+
+## Reads are journalled
+
+`resources/read` and `prompts/get` now leave audit rows - action `resource_read` and `prompt_get` - with
+the client id, the token fingerprint, and the resource URI or prompt name in the target column. Before
+this the journal only saw `tools/call`, which meant a client could read this machine's facts without
+leaving a trace, in the one record the owner has. `tools/call` rows are unchanged: same action, same
+`tool_name` column, so the dashboard and every existing query read exactly the rows they always did.
+
+## Verified
+
+`tests/resources_prompts_e2e.py`, 20 checks against a started host with the real Python MCP client, in
+the linux CI job:
+
+- `initialize` advertises both capabilities; `resources/list` returns exactly the four URIs.
+- `bridge://status` and `bridge://capabilities` return the same version and the same tool count as their
+  tool twins (70 tools).
+- `bridge://permissions` resolves all 70 against the Standard profile: 67 allowed, 3 denied, every
+  denial carrying its reason.
+- The three prompts return text, work with no arguments, honour their arguments, and name 11 tools that
+  all exist.
+- The journal shows 4 `resource_read` and 4 `prompt_get` rows, attributed to the client with a token
+  fingerprint.
+- No resource body contains the dashboard token.
+
+## Still not proven
+
+- Resource subscriptions. The bridge does not push updates; a client reads again when it wants to.
+- Any client other than the Python one. Discovery is the SDK's, so a client that lists resources should
+  see them, but that is inference from the protocol rather than something that was run.
+
 # Release notes - v0.4.1-pre
 
 Pre-release. One defect fix over v0.4.0-pre, and it is a visible one.
