@@ -30,7 +30,7 @@ public sealed class ElevationGate
             using var conn = _db.Open();
             var rows = Sql.Query(conn,
                 "SELECT value FROM settings WHERE key = $key LIMIT 1",
-                r => r.GetString("value"), ("$key", SettingKey));
+                r => r.GetString(0), ("$key", SettingKey));
             if (rows.Count == 0) return true;
             return !string.Equals(rows[0], "false", StringComparison.OrdinalIgnoreCase);
         }

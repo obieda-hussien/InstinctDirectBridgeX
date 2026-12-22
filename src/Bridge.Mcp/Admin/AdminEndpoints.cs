@@ -142,7 +142,7 @@ public static class AdminEndpoints
                     SELECT ts, tool_name FROM audit_event
                     WHERE decision = 'ok' AND tool_name IS NOT NULL
                     ORDER BY id DESC LIMIT 200
-                    """, r => (Ts: r.GetString("ts"), Tool: r.GetString("tool_name")));
+                    """, r => (Ts: r.GetString(0), Tool: r.GetString(1)));
                 var match = rows.FirstOrDefault(r => governed.Contains(r.Tool));
                 if (match.Tool is not null) { lastAt = match.Ts; lastTool = match.Tool; }
             }
