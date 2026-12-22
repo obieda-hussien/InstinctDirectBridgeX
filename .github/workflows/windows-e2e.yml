@@ -87,28 +87,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dash | Out-Null
           python tests/dashboard_coldstart.py "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll" $dash
           if ($LASTEXITCODE -ne 0) { throw "the dashboard did not recover when the host started after it (exit $LASTEXITCODE)" }
-      - name: the version check refuses a deliberately wrong version
-        shell: pwsh
-        run: |
-          # Build the same installer claiming an assembly version the binaries do not carry. The
-          # post-copy check must refuse, exit non-zero and leave a message naming the file. A gate
-          # that has never failed is not a gate, and this is the only way to see it fail on purpose.
-          $pub = Join-Path $env:RUNNER_TEMP "pub"
-          $server = Join-Path $pub "server\InstinctBridgeX.exe"
-          $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
-          $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
-          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
-          $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
-          $errorFile = Join-Path $env:TEMP "InstinctDirectBridgeX-install-error.txt"
-          if (Test-Path $errorFile) { Remove-Item $errorFile -Force }
-          $process = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
-          Write-Host ("exit code: " + $process.ExitCode)
-          if ($process.ExitCode -eq 0) { throw "the installer reported success while the binaries carried a different version" }
-          if (-not (Test-Path $errorFile)) { throw "the installer failed without a message" }
-          "installer refused as designed:" | Write-Host
-          Get-Content $errorFile | Write-Host
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -311,6 +289,28 @@ jobs:
           $uninstaller = Join-Path $install "Uninstall.exe"
           if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
           Say ("  cleaned up: " + (-not (Test-Path $install)))
+      - name: the version check refuses a deliberately wrong version
+        shell: pwsh
+        run: |
+          # Build the same installer claiming an assembly version the binaries do not carry. The
+          # post-copy check must refuse, exit non-zero and leave a message naming the file. A gate
+          # that has never failed is not a gate, and this is the only way to see it fail on purpose.
+          $pub = Join-Path $env:RUNNER_TEMP "pub"
+          $server = Join-Path $pub "server\InstinctBridgeX.exe"
+          $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
+          $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          $errorFile = Join-Path $env:TEMP "InstinctDirectBridgeX-install-error.txt"
+          if (Test-Path $errorFile) { Remove-Item $errorFile -Force }
+          $process = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+          Write-Host ("exit code: " + $process.ExitCode)
+          if ($process.ExitCode -eq 0) { throw "the installer reported success while the binaries carried a different version" }
+          if (-not (Test-Path $errorFile)) { throw "the installer failed without a message" }
+          "installer refused as designed:" | Write-Host
+          Get-Content $errorFile | Write-Host
       - uses: actions/upload-artifact@v4
         if: always()
         with:
