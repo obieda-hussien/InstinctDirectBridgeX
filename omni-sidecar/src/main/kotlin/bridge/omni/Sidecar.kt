@@ -66,7 +66,7 @@ fun main(args: Array<String>) {
                 val message = session.receive()
                 val answer = Capabilities.answer(message)
                 session.sendUtf8(
-                    capability = message.capability + ".result",
+                    capability = Capabilities.ANSWER,
                     text = answer,
                     type = TransportMessageType.RESPONSE,
                     correlationId = message.correlationId
@@ -108,12 +108,18 @@ object Capabilities {
     val INBOUND = setOf("desktop.status", "desktop.tools", "desktop.ping")
 
     /**
-     * What this machine may send to the phone: the answers to its own questions, and nothing else.
-     * The transport enforces the ACL per message, so a reply that is not listed here is refused and the
-     * session dies with an EOF on the caller's side - which is exactly what the first green-attempt run
-     * showed.
+     * The only capability name the shipped app accepts on the way back.
+     *
+     * SecureTransportSession.receive() enforces the capability ACL on every message, responses included
+     * (SecureTransportSession.kt:131), and the only names that bypass it are the transport's own
+     * ping/pong (PeerTrust.kt:64-65). The app admits a desktop with exactly one inbound capability,
+     * desktop.notify (DesktopLinkPolicy.kt:29), so that - not "desktop.status.result" - is the name an
+     * answer has to carry, and the question it answers travels in the correlation id.
      */
-    val OUTBOUND = setOf("desktop.status.result", "desktop.tools.result", "desktop.ping.result", "desktop.notify")
+    const val ANSWER = "desktop.notify"
+
+    /** What this machine may send to the phone: the answers to its own questions, and nothing else. */
+    val OUTBOUND = setOf(ANSWER)
 
     fun answer(message: TransportMessage): String = when (message.capability) {
         "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""

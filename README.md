@@ -92,10 +92,49 @@ than pretending the warning is not there.
 from `HKCU\Software\InstinctDirectBridgeX\InstallDir` and installs over that same directory. It does
 not create a second copy, and it does not ask you to uninstall first.
 
-Before it replaces any file it stops what is running - `InstinctBridgeX.exe` and
-`InstinctBridgeXDashboard.exe` are killed with `taskkill`, followed by a short settle so Windows
-releases the handles. The uninstall entry and the install location are rewritten in place, so you end
-up with one entry, not two.
+Before it replaces any file it stops what is running - `InstinctBridgeX.exe`, `InstinctBridgeXDashboard.exe`
+and `Bridge.Elevated.exe` are killed with `taskkill` - and then **checks that they actually stopped**. If one
+of them survives the kill, the install stops before touching anything and names the process, because copying
+over a running executable is how an install ends up half-updated. The uninstall entry and the install
+location are rewritten in place, so you end up with one entry, not two.
+
+After the copy it reads back the file version of all three binaries and refuses to finish if any of them is
+not the version this installer ships. In a normal install that is a dialog naming the file; in a silent
+install (`/S`) it writes `%TEMP%\InstinctDirectBridgeX-install-error.txt` and exits non-zero, because a
+dialog would hang an unattended run. A silent installer that half-updates is worse than one that refuses.
+
+### If the dashboard is an older version than the bridge
+
+You upgraded, the bridge reports the new version, and the dashboard still shows the old one. That is a
+half-updated install: one of the executables was still running when the files were copied, so the new one
+never replaced it.
+
+**Fix: close the dashboard, close the bridge, and run the same installer again.** Do not uninstall first.
+The install directory is rewritten in place and your pairing, tasks and audit log live outside it in
+`%LOCALAPPDATA%\InstinctBridgeX`, which no install, upgrade or uninstall touches.
+
+Check the three binaries rather than the registry:
+
+```powershell
+Get-Item "$env:LOCALAPPDATA\InstinctDirectBridgeX\*.exe" |
+  ForEach-Object { "{0} {1}" -f $_.Name, $_.VersionInfo.FileVersion }
+```
+
+All three should report the same version. **The uninstall entry is not evidence**: its `DisplayVersion` is
+written on every install, so after a half-update it reads the new version while the dashboard on disk is
+the old one. The files are the only thing that tells the truth here.
+
+If closing the dashboard normally does not work - it is running elevated, so a normal close or `taskkill` is
+refused - run this from an elevated prompt and then the installer:
+
+```powershell
+taskkill /f /im InstinctBridgeXDashboard.exe
+```
+
+**Builds before this check shipped** (anything up to and including 0.7.0) cannot detect the problem
+themselves: they kill the processes without checking the result and copy without verifying the versions. On
+those builds the manual close-and-re-run above is the whole fix, and it is safe - it is exactly what the
+installer now does for you.
 
 The data directory, `%LOCALAPPDATA%\InstinctBridgeX`, is **never touched** by install, upgrade or
 uninstall. That is where the config, the admin token, the pairing and OAuth state, the task history,

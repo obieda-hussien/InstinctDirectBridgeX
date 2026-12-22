@@ -50,7 +50,7 @@ class PeerLoopTest {
             try {
                 val message = session.receive()
                 session.sendUtf8(
-                    capability = message.capability + ".result",
+                    capability = Capabilities.ANSWER,
                     text = Capabilities.answer(message),
                     type = TransportMessageType.RESPONSE,
                     correlationId = message.correlationId
@@ -78,7 +78,9 @@ class PeerLoopTest {
         try {
             session.sendUtf8("desktop.status", "{}")
             val reply = withTimeout(15_000) { session.receive() }
-            assertEquals("desktop.status.result", reply.capability)
+            // The phone's own inbound list is the contract: an answer that arrives under any other
+            // name is refused by SecureTransportSession.receive() before the app ever sees it.
+            assertEquals(Capabilities.ANSWER, reply.capability)
             assertTrue(String(reply.payload), String(reply.payload).contains("\"windows\""))
         } finally {
             session.close()
