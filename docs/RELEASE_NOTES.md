@@ -49,6 +49,14 @@ An abandoned session - initialized and then dropped - does not block the next cl
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.6.0-pre-setup.exe`, 191,793,824 bytes, SHA-256
+`9db15ddfa5d19471789bd48882d0f687717d1c6e8cabee4764884ad00015ba1a`. Unsigned, built by the windows e2e
+job from `224e2e5`, uninstall entry reads 0.6.0-pre. Windows e2e run 50944940575, both jobs green on that
+commit - the installer job (silent install, health from the installed host, uninstall keeping user data,
+reinstall, upgrade over 0.5.0-pre with the data marker intact) and the dashboard job, which now also runs
+the dashboard-first cold start against the stateful endpoint. The linux job on the same commit ran the 157
+unit tests and every e2e, green.
+
 - `tests/task_notifications_e2e.py`, 9 checks against a started host with the real Python MCP client, in
   the linux CI job: `tasks.start_async` returns in 0.06s for a command that runs for 4s; the notification
   arrives after that request has ended, naming the task, the tool and `Completed`, at `info` level;
