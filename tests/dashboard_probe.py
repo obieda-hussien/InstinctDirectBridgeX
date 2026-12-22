@@ -299,17 +299,6 @@ def main():
             print("back on the first tab after %d tabs" % index)
             break
 
-    # The permission dropdown renders as a white box with nothing in it. Either the selection is missing
-    # or it is drawn invisibly, and those need different fixes - so ask UI Automation what the control
-    # actually holds instead of guessing from pixels.
-    ok_combo, combo = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "ComboBox", "max": 10})
-    if ok_combo:
-        combos = (combo.get("data") or {}).get("elements", [])
-        print("combo boxes :: " + json.dumps(combos)[:600])
-        selected = [c for c in combos if str(c.get("value", "")).strip() or str(c.get("name", "")).strip()]
-        print(("PASS " if selected else "FAIL ") + "the permission dropdown reports a selected value :: "
-              + json.dumps(selected)[:300])
-
     # Pairing: the call that issues a code is a POST, and it is the one that broke on his machine.
     # Walk to the last tab, press its button, and read the result out of the window.
     pairing = {"attempted": False, "ok": False, "texts": []}
@@ -350,6 +339,18 @@ def main():
                 break
     report.append(pairing)
     print(("PASS " if pairing["ok"] else "FAIL ") + "pairing code issued from the dashboard :: " + json.dumps(pairing)[:300])
+
+    # The permission dropdown renders as a white box with nothing in it. Measured on the wrong tab the
+    # first time: an unselected TabItem's content is not in the automation tree, so the answer was an empty
+    # list. This runs after the pairing step, which leaves the window on the tab where the control is.
+    ok_combo, combo = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "ComboBox", "max": 10})
+    if ok_combo:
+        combos = (combo.get("data") or {}).get("elements", [])
+        print("combo boxes :: " + json.dumps(combos)[:600])
+        selected = [c for c in combos if str(c.get("value", "")).strip() or str(c.get("name", "")).strip()]
+        print(("PASS " if selected else "FAIL ") + "the permission dropdown reports a selected value :: "
+              + json.dumps(selected)[:300])
+
 
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
