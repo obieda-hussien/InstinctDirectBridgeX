@@ -153,6 +153,25 @@ That is the plan for Phase 3: signed approvals, not bearer approvals. WebRTC sta
 later option for an owner who wants the provider out of the path entirely, with the TURN question
 answered first.
 
+## 5b. Open question: TURN, if WebRTC is ever revisited
+
+Recorded as a decision to make, not work to start: a data channel between a phone on a carrier network and
+a laptop at home needs a relay for the symmetric-NAT case, and that relay would be ours to run. Until
+someone answers "who operates it, what does it cost, and what does it see", WebRTC is not on the table.
+
+## 5c. The page stops being script-free, so it gets a policy in the same commit
+
+Signed approvals need WebCrypto, which means the page carries JavaScript for the first time. That trade is
+only acceptable with the policy written down and enforced:
+
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`.
+- No inline script and no `eval`: the WebCrypto code is served as its own file from the bridge, which means
+  a new route on the public origin, added to `TunnelOriginAllowList` and pinned by `MobilePageTests` in the
+  same commit as the policy.
+- A test asserts the header is on every mobile response, that it carries `script-src 'self'` and no
+  `unsafe-inline` or `unsafe-eval`, and that the page's own markup contains no inline `<script>` and no
+  `on*=` attribute. A policy nobody tests is a comment.
+
 ## 6. Not in this plan
 
 No remote start or stop of the bridge, no tunnel switch from the phone, no shell, no new task creation, no

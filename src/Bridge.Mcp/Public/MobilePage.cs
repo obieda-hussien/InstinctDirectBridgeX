@@ -85,6 +85,19 @@ public static class MobilePage
             return Results.Redirect(Path);
         });
 
+        // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
+        // watch. Read-only, same cookie, same rule - no token in the URL, and nothing here can act.
+        app.MapGet(Path + "/state.json", (HttpContext context) =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var token = context.Request.Cookies[CookieName];
+            if (MobileSessionStore.Find(options.DataDirectory, token, now) is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+            MobileSessionStore.Touch(options.DataDirectory, token, now);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(Build(options, db, runtime, audit, omni, tunnel, confirmations));
+        });
+
         app.MapGet(Path, (HttpContext context) =>
         {
             var now = DateTimeOffset.UtcNow;

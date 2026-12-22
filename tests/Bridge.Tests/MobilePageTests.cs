@@ -109,6 +109,24 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_state_a_machine_reads_carries_no_secret()
+    {
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, true,
+            "https://example.invalid", "running", "just now", 1,
+            new[] { new MobileSession("task-1", "running", "filesystem.read_text", "3m ago", "") },
+            new[] { new MobileDevice("1.2.3.4", "pair ok", "1.2.3.4", "now") },
+            new[] { new MobileAction("10:00:00", "dashboard", "tool", "shell.run", "allowed", "") });
+
+        var json = System.Text.Json.JsonSerializer.Serialize(view);
+
+        Assert.Contains("filesystem.read_text", json);
+        Assert.Contains("Sessions", json);
+        // Nothing a phone needs to authenticate with is in here: no token, no cookie, no admin secret.
+        Assert.DoesNotContain("token", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("cookie", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void The_page_lists_sessions_and_escapes_what_it_shows()
     {
         var view = new MobileView(
