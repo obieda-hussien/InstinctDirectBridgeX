@@ -87,9 +87,11 @@ capability, no secret in a URL, no token in ngrok's log. Small, self-contained, 
 dashboard reads from `/admin/status` minus everything the phone does not need (no tokens, no paths, no
 certificate thumbprint). Polling first, server-sent events only if the poll proves too heavy.
 
-**Phase 2 - steer.** `POST /m/note` with the session id and one line of text. The bridge appends it to
-that session's note queue; the session's next tool call returns the notes, and the dashboard shows them.
-A note is not a tool call and cannot become one.
+**Phase 2 - steer.** `POST /m/note` with the session id and one line of text. Done: the note goes into a queue
+(`MobileNoteStore`), the page renders a plain form under each session so it works with no script, and the
+queue is drained by `MobileNoteStore.Pending` / `MarkRead`. Still open: the tool a session calls to read its
+notes - that is a new tool on the MCP surface, so it needs a catalog entry and an authorization decision
+before it exists.
 
 **Phase 3 - approve.** `POST /m/approve/{id}` with the nonce, plus `POST /m/deny/{id}`. The capability
 is off unless the owner turned it on when pairing.

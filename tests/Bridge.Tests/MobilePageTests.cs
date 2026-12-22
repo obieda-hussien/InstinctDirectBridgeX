@@ -109,10 +109,33 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void A_note_is_text_a_session_can_read_and_nothing_else()
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        Assert.Null(MobileNoteStore.Add(_directory, "task-1", "   ", now));      // an empty note is not a note
+        var note = MobileNoteStore.Add(_directory, "task-1", "look at the log first", now);
+        Assert.NotNull(note);
+
+        // Long text is cut, not refused: a note is a line, not a document.
+        var longNote = MobileNoteStore.Add(_directory, "task-2", new string('x', 900), now);
+        Assert.Equal(500, longNote!.Text.Length);
+
+        Assert.Single(MobileNoteStore.Pending(_directory, "task-1"));
+        Assert.Single(MobileNoteStore.Pending(_directory, "task-2"));
+        Assert.Equal(2, MobileNoteStore.Pending(_directory, null).Count);          // no task id means any session
+
+        Assert.True(MobileNoteStore.MarkRead(_directory, note.Id, now));
+        Assert.Empty(MobileNoteStore.Pending(_directory, "task-1"));               // read once, gone from the queue
+        Assert.False(MobileNoteStore.MarkRead(_directory, "note-nope", now));
+    }
+
+    [Fact]
     public void The_state_a_machine_reads_carries_no_secret()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, true,
             "https://example.invalid", "running", "just now", 1,
+            Array.Empty<MobileNote>(),
             new[] { new MobileSession("task-1", "running", "filesystem.read_text", "3m ago", "") },
             new[] { new MobileDevice("1.2.3.4", "pair ok", "1.2.3.4", "now") },
             new[] { new MobileAction("10:00:00", "dashboard", "tool", "shell.run", "allowed", "") });
@@ -133,6 +156,7 @@ public sealed class MobilePageTests : IDisposable
             DeviceName: "this machine", Version: "1.0.0", UptimeSeconds: 90, ListeningOn: "127.0.0.1:8787",
             Profile: "Standard", ToolsTotal: 12, TunnelUp: false, TunnelUrl: "", OmniLine: "running", LastAudit: "just now",
             Waiting: 0,
+            Notes: new[] { new MobileNote("note-1", "task-0123456789", "look at the log first", DateTimeOffset.UtcNow, null) },
             Sessions: new[]
             {
                 new MobileSession("task-0123456789", "running", "filesystem.read_text", "3m ago", "<script>alert(1)</script>")
@@ -234,6 +258,7 @@ public sealed class MobilePageTests : IDisposable
             Version: "0.7.2", UptimeSeconds: 3600, ListeningOn: "https://127.0.0.1:8787",
             Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
             OmniLine: "unavailable: the OmniLink sidecar is not installed", LastAudit: "never", Waiting: 2,
+            Notes: new[] { new MobileNote("note-1", "task-1", "<b>note</b>", DateTimeOffset.UtcNow, null) },
             Sessions: new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "<i>x</i>") },
             Devices: new[] { new MobileDevice("<img src=x onerror=alert(1)>", "pair ok", "1.2.3.4", "now") },
             Actions: new[] { new MobileAction("10:00:00", "dashboard", "<b>pressed</b>", "shell.run", "allowed", "<script>") });

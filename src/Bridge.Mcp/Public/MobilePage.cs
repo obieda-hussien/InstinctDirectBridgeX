@@ -32,6 +32,7 @@ public sealed record MobileView(
     string OmniLine,
     string LastAudit,
     int Waiting,
+    IReadOnlyList<MobileNote> Notes,
     IReadOnlyList<MobileSession> Sessions,
     IReadOnlyList<MobileDevice> Devices,
     IReadOnlyList<MobileAction> Actions);
@@ -98,6 +99,34 @@ public static class MobilePage
             return Results.Json(Build(options, db, runtime, audit, omni, tunnel, confirmations));
         });
 
+        // The page's one write: a line for a running session. It cannot start work, change a switch or
+        // approve anything - it appends text a session may read on its next step.
+        //
+        // Two guards beyond the session cookie: SameSite=Strict keeps the cookie off cross-site requests,
+        // and an Origin header that names another site is refused outright, so a form on some other page
+        // cannot leave a note here even if a browser decides to send the cookie.
+        app.MapPost(Path + "/note", async (HttpContext context) =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            if (session is null)
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+
+            var form = await context.Request.ReadFormAsync();
+            var note = MobileNoteStore.Add(options.DataDirectory, form["task"], form["text"], now);
+            if (note is null)
+                return Results.Redirect(Path, permanent: false);
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            audit.Record("mobile", "mobile.note", "queued",
+                detail: "a note from " + session.Label + " for " + (note.TaskId.Length == 0 ? "any session" : note.TaskId));
+            return Results.Redirect(Path, permanent: false);
+        });
+
         app.MapGet(Path, (HttpContext context) =>
         {
             var now = DateTimeOffset.UtcNow;
@@ -142,6 +171,18 @@ public static class MobilePage
         int waiting = 0;
         try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
 
+        // Notes the owner left from this page, newest first: what he said to a session, and whether it
+        // has been picked up yet.
+        var notes = new List<MobileNote>();
+        try
+        {
+            notes.AddRange(MobileNoteStore.ReadAll(options.DataDirectory)
+                .Where(n => n.ReadAt is null)
+                .OrderByDescending(n => n.CreatedAt)
+                .Take(10));
+        }
+        catch (Exception) { }
+
         // Sessions are the tasks the bridge is running or has just run. The phone gets the state, the tool
         // and how long ago it moved, because that is the difference between "working" and "stuck".
         var sessions = new List<MobileSession>();
@@ -179,6 +220,7 @@ public static class MobilePage
             OmniLine: omniLine,
             LastAudit: audit.LastTimestamp() ?? "never",
             Waiting: waiting,
+            Notes: notes,
             Sessions: sessions,
             Devices: devices,
             Actions: actions);
@@ -253,6 +295,16 @@ public static class MobilePage
         Row(html, "waiting for you", view.Waiting == 0 ? "nothing" : view.Waiting + " request(s)", view.Waiting == 0 ? "" : "warn");
         html.Append("</table>");
 
+        if (view.Notes.Count > 0)
+        {
+            html.Append("<h2>Your notes</h2><table>");
+            foreach (var note in view.Notes)
+                html.Append("<tr><td>").Append(H(note.Text)).Append("<br><span class=\"k\">")
+                    .Append(note.TaskId.Length == 0 ? "for any session" : "for " + H(Short(note.TaskId)))
+                    .Append(" &middot; ").Append(H(note.CreatedAt.ToLocalTime().ToString("HH:mm"))).Append("</span></td></tr>");
+            html.Append("</table>");
+        }
+
         html.Append("<h2>Sessions</h2><table>");
         if (view.Sessions.Count == 0) html.Append("<tr><td class=\"k\">nothing has run yet</td></tr>");
         foreach (var session in view.Sessions)
@@ -267,7 +319,14 @@ public static class MobilePage
                 .Append(H(session.Tool)).Append("</code>");
             if (session.Note.Length > 0)
                 html.Append("<br><span class=\"k\">").Append(H(session.Note)).Append("</span>");
-            html.Append("</td><td class=\"k\">").Append(H(session.Age)).Append("<br><code>").Append(H(Short(session.Id))).Append("</code></td></tr>");
+            html.Append("</td><td class=\"k\">").Append(H(session.Age)).Append("<br><code>").Append(H(Short(session.Id))).Append("</code>");
+            // A plain form: no script, so this works on any phone browser with nothing to allow.
+            html.Append("<form method=\"post\" action=\"").Append(Path).Append("/note\" style=\"margin:6px 0 0\">")
+                .Append("<input type=\"hidden\" name=\"task\" value=\"").Append(H(session.Id)).Append("\">")
+                .Append("<input name=\"text\" maxlength=\"500\" placeholder=\"a line for this session\" ")
+                .Append("style=\"width:100%;padding:6px;background:#0e1828;color:#e8e8e8;border:1px solid #2a2a2a;border-radius:4px\">")
+                .Append("<button type=\"submit\" style=\"margin-top:4px;padding:6px 10px\">Send</button></form>");
+            html.Append("</td></tr>");
         }
         html.Append("</table>");
 
