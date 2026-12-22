@@ -60,6 +60,55 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void Each_phone_gets_its_own_session_and_one_can_be_cut_off_alone()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var first = MobileSessionStore.Create(_directory, "Android", 30, now);
+        var second = MobileSessionStore.Create(_directory, "iPhone", 30, now);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.NotEqual(first.Token, second.Token);
+        Assert.NotNull(MobileSessionStore.Find(_directory, first.Token, now));
+
+        Assert.True(MobileSessionStore.Revoke(_directory, first.Id));
+        Assert.Null(MobileSessionStore.Find(_directory, first.Token, now));
+        // The phone in his hand keeps working: that is the point of one session per phone.
+        Assert.NotNull(MobileSessionStore.Find(_directory, second.Token, now));
+        Assert.False(MobileSessionStore.Revoke(_directory, first.Id));
+    }
+
+    [Fact]
+    public void A_session_expires_and_a_wrong_token_is_not_a_session()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var session = MobileSessionStore.Create(_directory, null, 1, now);
+        Assert.Equal("a phone", session.Label);
+
+        Assert.Null(MobileSessionStore.Find(_directory, "not-the-token", now));
+        Assert.Null(MobileSessionStore.Find(_directory, null, now));
+        Assert.Null(MobileSessionStore.Find(_directory, session.Token, now.AddDays(2)));
+
+        Assert.Equal(1, MobileSessionStore.RevokeAll(_directory));
+        Assert.Null(MobileSessionStore.Find(_directory, session.Token, now));
+    }
+
+    [Fact]
+    public void Using_a_session_records_the_time_but_not_on_every_refresh()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var session = MobileSessionStore.Create(_directory, "Android", 30, now);
+
+        MobileSessionStore.Touch(_directory, session.Token, now.AddSeconds(10));
+        Assert.Equal(session.LastUsedAt, MobileSessionStore.ReadAll(_directory)[0].LastUsedAt);
+
+        MobileSessionStore.Touch(_directory, session.Token, now.AddMinutes(5));
+        Assert.True(MobileSessionStore.ReadAll(_directory)[0].LastUsedAt > session.LastUsedAt);
+
+        // A token that is not a session writes nothing.
+        MobileSessionStore.Touch(_directory, "not-the-token", now.AddMinutes(10));
+        Assert.Equal(1, MobileSessionStore.ReadAll(_directory).Count);
+    }
+
+    [Fact]
     public void The_page_lists_sessions_and_escapes_what_it_shows()
     {
         var view = new MobileView(

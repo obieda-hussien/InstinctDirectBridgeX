@@ -23,14 +23,15 @@ public static class AdminEndpoints
 {
     private static object MobileStatus(BridgeOptions options, TunnelState tunnel)
     {
-        var state = options.Mobile.Enabled
-            ? MobileTokenStore.Read(options.DataDirectory)
-            : null;
+        var now = DateTimeOffset.UtcNow;
+        var sessions = options.Mobile.Enabled
+            ? MobileSessionStore.ReadAll(options.DataDirectory).Where(s => !s.IsExpired(now)).ToList()
+            : new List<MobileSessionState>();
 
         // The dashboard never shows the session token, only a one-time code: the token is what a phone
         // keeps for its whole lifetime, and this window is the one place it could be copied out of.
         var code = options.Mobile.Enabled ? MobilePairingCodeStore.Read(options.DataDirectory) : null;
-        if (code is not null && code.IsExpired(DateTimeOffset.UtcNow)) code = null;
+        if (code is not null && code.IsExpired(now)) code = null;
 
         string? url = null;
         if (code is not null)
@@ -44,9 +45,17 @@ public static class AdminEndpoints
         {
             enabled = options.Mobile.Enabled,
             lifetimeDays = options.Mobile.TokenLifetimeDays,
-            expiresAt = state?.ExpiresAt.ToString("O"),
+            expiresAt = sessions.Count == 0 ? null : sessions.Min(s => s.ExpiresAt).ToString("O"),
             pairingCode = code?.Code,
             pairingExpiresAt = code?.ExpiresAt.ToString("O"),
+            sessions = sessions.Select(s => new
+            {
+                id = s.Id,
+                label = s.Label,
+                createdAt = s.CreatedAt.ToString("O"),
+                lastUsedAt = s.LastUsedAt.ToString("O"),
+                expiresAt = s.ExpiresAt.ToString("O")
+            }),
             url
         };
     }
@@ -160,10 +169,21 @@ public static class AdminEndpoints
             return Results.Json(MobileStatus(options, tunnel));
         });
 
+        // One press per phone: the owner sees a label and a time, and cuts off the one he does not recognise
+        // without logging out the phone in his hand.
+        group.MapPost("/mobile/session/{id}/revoke", (string id, TunnelState tunnel) =>
+        {
+            var revoked = MobileSessionStore.Revoke(options.DataDirectory, id);
+            audit.Record("dashboard", "mobile.session", revoked ? "revoked" : "not found",
+                detail: revoked ? "one phone session was revoked" : "no session had that id");
+            return Results.Json(MobileStatus(options, tunnel), statusCode: revoked ? 200 : 404);
+        });
+
         group.MapPost("/mobile/token", (TunnelState tunnel) =>
         {
-            MobileTokenStore.Regenerate(options.DataDirectory, options.Mobile.TokenLifetimeDays, DateTimeOffset.UtcNow);
-            audit.Record("dashboard", "mobile.token", "regenerated", detail: "every phone session was revoked; a phone needs a new pairing code");
+            var count = MobileSessionStore.RevokeAll(options.DataDirectory);
+            audit.Record("dashboard", "mobile.token", "regenerated",
+                detail: count + " phone session(s) revoked; a phone needs a new pairing code");
             return Results.Json(MobileStatus(options, tunnel));
         });
 

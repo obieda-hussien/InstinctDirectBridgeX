@@ -1,0 +1,156 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Bridge.Core.Security;
+
+/// <summary>
+/// One phone that paired, and what it is allowed to be: a label the owner can recognise, when it paired,
+/// when it was last used, and when it stops working on its own.
+/// </summary>
+public sealed record MobileSessionState(
+    string Id, string Token, string Label, DateTimeOffset CreatedAt, DateTimeOffset LastUsedAt, DateTimeOffset ExpiresAt)
+{
+    public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
+}
+
+/// <summary>
+/// The phones that may open the mobile page.
+///
+/// It is a list rather than one token because the owner asked for one thing above all: a line that says
+/// who is connected from a phone and when, with a way to cut a session off in one press. A single shared
+/// token cannot answer "which phone", and revoking it would log out the phone in his hand to get rid of
+/// the one he does not recognise.
+///
+/// The token itself never leaves the cookie it was set in. Nothing here is logged.
+/// </summary>
+public static class MobileSessionStore
+{
+    private static readonly object Gate = new();
+
+    public static string PathFor(string dataDirectory) => Path.Combine(dataDirectory, "mobile.sessions.json");
+
+    public static IReadOnlyList<MobileSessionState> ReadAll(string dataDirectory)
+    {
+        lock (Gate)
+        {
+            var path = PathFor(dataDirectory);
+            if (!File.Exists(path)) return Array.Empty<MobileSessionState>();
+            try
+            {
+                var list = JsonSerializer.Deserialize<List<MobileSessionState>>(File.ReadAllText(path));
+                return list is null ? Array.Empty<MobileSessionState>() : list;
+            }
+            catch (Exception)
+            {
+                // An unreadable file is treated as no sessions: the owner pairs the phone again, which is
+                // recoverable, while serving a session from a half-written file is not.
+                return Array.Empty<MobileSessionState>();
+            }
+        }
+    }
+
+    public static MobileSessionState Create(string dataDirectory, string? label, int lifetimeDays, DateTimeOffset now)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        var session = new MobileSessionState(
+            Id: "ms-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(),
+            Token: token,
+            Label: Clean(label),
+            CreatedAt: now,
+            LastUsedAt: now,
+            ExpiresAt: now.AddDays(Math.Clamp(lifetimeDays, 1, 365)));
+
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).Where(s => !s.IsExpired(now)).ToList();
+            all.Add(session);
+            Write(dataDirectory, all);
+        }
+        return session;
+    }
+
+    /// <summary>The live session that owns this token, or null when the token is wrong, expired or revoked.</summary>
+    public static MobileSessionState? Find(string dataDirectory, string? token, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        foreach (var session in ReadAll(dataDirectory))
+            if (!session.IsExpired(now) && FixedTimeEquals(session.Token, token)) return session;
+        return null;
+    }
+
+    /// <summary>
+    /// Records that a session was used, at most once per interval: the page refreshes itself every five
+    /// seconds, and a disk write per refresh would be a lot of writing for one line in the dashboard.
+    /// </summary>
+    public static void Touch(string dataDirectory, string? token, DateTimeOffset now, TimeSpan? minimumInterval = null)
+    {
+        var interval = minimumInterval ?? TimeSpan.FromMinutes(1);
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).ToList();
+            var index = all.FindIndex(s => s.Token == token);
+            if (index < 0) return;
+            if (now - all[index].LastUsedAt < interval) return;
+            all[index] = all[index] with { LastUsedAt = now };
+            Write(dataDirectory, all);
+        }
+    }
+
+    /// <summary>Cuts one phone off. Returns false when there was no such session, so the caller can say so.</summary>
+    public static bool Revoke(string dataDirectory, string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).ToList();
+            var removed = all.RemoveAll(s => string.Equals(s.Id, id, StringComparison.Ordinal)) > 0;
+            if (removed) Write(dataDirectory, all);
+            return removed;
+        }
+    }
+
+    /// <summary>Every phone, gone. What the dashboard does when it cannot tell which one to blame.</summary>
+    public static int RevokeAll(string dataDirectory)
+    {
+        lock (Gate)
+        {
+            var count = ReadAll(dataDirectory).Count;
+            Write(dataDirectory, new List<MobileSessionState>());
+            return count;
+        }
+    }
+
+    private static void Write(string dataDirectory, List<MobileSessionState> sessions)
+    {
+        Directory.CreateDirectory(dataDirectory);
+        var path = PathFor(dataDirectory);
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(sessions));
+        File.Move(temporary, path, overwrite: true);
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (Exception)
+        {
+            // Same rule as the token file: a mode that cannot be set does not stop the page.
+        }
+    }
+
+    private static string Clean(string? label)
+    {
+        var text = (label ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (text.Length == 0) return "a phone";
+        return text.Length > 40 ? text[..40] : text;
+    }
+
+    private static bool FixedTimeEquals(string expected, string provided)
+    {
+        if (expected.Length != provided.Length) return false;
+        var difference = 0;
+        for (var i = 0; i < expected.Length; i++) difference |= expected[i] ^ provided[i];
+        return difference == 0;
+    }
+}

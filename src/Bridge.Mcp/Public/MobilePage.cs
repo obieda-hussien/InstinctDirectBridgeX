@@ -71,23 +71,28 @@ public static class MobilePage
                 return Results.Text("That code has expired or was already used. Ask the dashboard for a new one.",
                     "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
 
-            var state = MobileTokenStore.Ensure(options.DataDirectory, options.Mobile.TokenLifetimeDays, now);
-            context.Response.Cookies.Append(CookieName, state!.Token, new CookieOptions
+            // Each phone gets its own session, so the dashboard can name it and cut it off without
+            // touching the phone in the owner's hand.
+            var session = MobileSessionStore.Create(options.DataDirectory, LabelFrom(context), options.Mobile.TokenLifetimeDays, now);
+            context.Response.Cookies.Append(CookieName, session.Token, new CookieOptions
             {
                 HttpOnly = true,
                 SameSite = SameSiteMode.Strict,
                 Secure = context.Request.IsHttps,
                 Path = Path,
-                Expires = state.ExpiresAt
+                Expires = session.ExpiresAt
             });
             return Results.Redirect(Path);
         });
 
         app.MapGet(Path, (HttpContext context) =>
         {
-            var state = MobileTokenStore.Read(options.DataDirectory);
-            if (!MobileTokenStore.Matches(context.Request.Cookies[CookieName], state, DateTimeOffset.UtcNow))
+            var now = DateTimeOffset.UtcNow;
+            var token = context.Request.Cookies[CookieName];
+            var session = MobileSessionStore.Find(options.DataDirectory, token, now);
+            if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+            MobileSessionStore.Touch(options.DataDirectory, token, now);
             context.Response.Headers.CacheControl = "no-store";
             return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations)), "text/html; charset=utf-8");
         });
@@ -177,6 +182,17 @@ public static class MobilePage
         if (delta.TotalHours < 1) return (int)delta.TotalMinutes + "m ago";
         if (delta.TotalDays < 1) return (int)delta.TotalHours + "h ago";
         return (int)delta.TotalDays + "d ago";
+    }
+
+    /// <summary>A label the owner will recognise in the dashboard, taken from what the phone says it is.</summary>
+    private static string LabelFrom(HttpContext context)
+    {
+        var agent = context.Request.Headers.UserAgent.ToString();
+        if (agent.Contains("iPhone", StringComparison.OrdinalIgnoreCase)) return "iPhone";
+        if (agent.Contains("iPad", StringComparison.OrdinalIgnoreCase)) return "iPad";
+        if (agent.Contains("Android", StringComparison.OrdinalIgnoreCase)) return "Android";
+        if (agent.Length == 0) return "a phone";
+        return agent.Length > 24 ? agent[..24] : agent;
     }
 
     private static string Short(string id) => id.Length <= 10 ? id : id[..10];

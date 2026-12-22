@@ -139,6 +139,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _mobileLink = "-";
     public string MobileLink { get => _mobileLink; private set => Set(ref _mobileLink, value); }
 
+    /// <summary>The phones that may open the page. One row per phone, each with its own Revoke: cutting off
+    /// the one he does not recognise must not log out the one in his hand.</summary>
+    public ObservableCollection<MobileSessionRow> MobileSessions { get; } = new();
+
     private string _mobileHint = "";
     public string MobileHint { get => _mobileHint; private set => Set(ref _mobileHint, value); }
 
@@ -871,6 +875,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? "on"
             : "on, this phone session expires " + mobile.ExpiresAt;
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
+
+        MobileSessions.Clear();
+        foreach (var session in mobile.Sessions ?? new List<MobileSessionDto>())
+        {
+            var id = session.Id;
+            MobileSessions.Add(new MobileSessionRow(
+                id,
+                session.Label,
+                "paired " + ShortTime(session.CreatedAt) + " · last used " + ShortTime(session.LastUsedAt),
+                new RelayCommand(() => _ = RevokeMobileSessionAsync(id))));
+        }
+        if (MobileSessions.Count == 0) MobileSessions.Add(new MobileSessionRow("", "No phone is paired.", "", new RelayCommand(() => { })));
         // New code issues a fresh code; it does not touch a session a phone already holds. Saying otherwise
         // in this line would be a claim about a button that does not do it.
         MobileHint = string.IsNullOrWhiteSpace(mobile.PairingCode)
@@ -878,6 +894,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
               + "expires " + (mobile.PairingExpiresAt ?? "shortly") + ". The phone then keeps its own session "
               + "until it expires.";
+    }
+
+    private async Task RevokeMobileSessionAsync(string id)
+    {
+        var result = await _api.RevokeMobileSessionAsync(id);
+        if (result is null)
+        {
+            MobileHint = "Could not revoke that session: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        ApplyMobile(result);
+        MobileHint = "That phone is cut off. It has to pair again with a new code.";
+    }
+
+    /// <summary>A timestamp in the form a person reads, or a dash: the bridge sends ISO-8601.</summary>
+    private static string ShortTime(string? iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso)) return "-";
+        return DateTimeOffset.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
+            ? at.ToLocalTime().ToString("d MMM HH:mm")
+            : iso!;
     }
 
     private async Task CopyMobileLinkAsync()

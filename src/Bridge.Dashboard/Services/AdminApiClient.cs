@@ -106,6 +106,9 @@ public sealed class AdminApiClient : IDisposable
         => GetAsync<MobileStatusDto>("/mobile", ct);
 
     /// <summary>Issues a new link and kills the previous one at the same moment.</summary>
+    public Task<MobileStatusDto?> RevokeMobileSessionAsync(string id, CancellationToken ct = default)
+        => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/session/" + Uri.EscapeDataString(id) + "/revoke", JsonContent.Create(new { }), ct);
+
     public Task<MobileStatusDto?> RegenerateMobileAsync(CancellationToken ct = default)
         => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/pairing", JsonContent.Create(new { }), ct);
 
