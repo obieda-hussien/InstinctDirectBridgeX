@@ -435,7 +435,12 @@ public static class BearerAuth
     public static async Task InvokeAsync(HttpContext context, RequestDelegate next, BridgeOptions options,
         OAuthService oauth, AuditJournal audit, BridgeRuntime runtime)
     {
-        if (!options.Security.RequireOAuth || !context.Request.Path.StartsWithSegments(options.Server.McpPath))
+        // The plain HTTP tool path is authenticated exactly like the MCP path. It is named here on purpose:
+        // a route that skipped this would be an unauthenticated proxy into the tool surface.
+        var needsToken = context.Request.Path.StartsWithSegments(options.Server.McpPath)
+                         || context.Request.Path.StartsWithSegments(Public.ToolCallEndpoint.Path);
+
+        if (!options.Security.RequireOAuth || !needsToken)
         {
             await next(context);
             return;

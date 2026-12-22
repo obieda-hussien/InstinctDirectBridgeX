@@ -195,6 +195,7 @@ public static class BridgeHost
             {
                 var path = context.Request.Path;
                 var allowed = path.StartsWithSegments(options.Server.McpPath)
+                              || path.StartsWithSegments(Bridge.Mcp.Public.ToolCallEndpoint.Path)
                               || path.StartsWithSegments("/pair")
                               || path.StartsWithSegments("/health")
                               || path.StartsWithSegments("/oauth/token")
@@ -260,7 +261,8 @@ public static class BridgeHost
         app.MapOAuth(options, db, audit);
 
         if (options.Server.EnableDashboardApi)
-            app.MapBridgeAdmin(options, adminToken, db, runtime, audit);
+            app.MapToolCall(options);
+        app.MapBridgeAdmin(options, adminToken, db, runtime, audit);
 
         return new BridgeHostResult
         {
