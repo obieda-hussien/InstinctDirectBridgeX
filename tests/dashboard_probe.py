@@ -184,9 +184,26 @@ def main():
     # rendering bug. Put it at the top-left corner of the screen first and say so, so nobody chases the
     # position again. The opaque tab background is the actual fix for the defect; this removes the
     # condition that made it visible.
-    call(token, "desktop.move_window", {"handle": handle, "x": 0, "y": 0})
+    # Fit it inside the screen as well as moving it: this window is 1030x781 and the runner's screen is
+    # 1024x768, so "move to 0,0" alone leaves a band of the capture outside the display and the pixel
+    # check then measures the desktop rather than the tab.
+    screen_width, screen_height = 1024, 768
+    ok_screens, screens = call(token, "desktop.list_screens", {})
+    if ok_screens:
+        # The tool returns { count, screens: [...] }; take the primary one's bounds.
+        for monitor in (screens.get("data") or {}).get("screens", []):
+            if monitor.get("primary") or monitor.get("isPrimary"):
+                bounds = monitor.get("bounds") or {}
+                screen_width = int(monitor.get("width") or bounds.get("width") or screen_width)
+                screen_height = int(monitor.get("height") or bounds.get("height") or screen_height)
+                break
+    fit_width = max(800, screen_width - 24)
+    fit_height = max(600, screen_height - 60)
+    call(token, "desktop.move_window", {"handle": handle, "x": 0, "y": 0,
+                                        "width": fit_width, "height": fit_height})
     time.sleep(1.5)
-    print("window moved to 0,0 for capture: " + json.dumps(window.get("bounds")))
+    print("window moved to 0,0 and fitted to %dx%d for capture (screen %dx%d)"
+          % (fit_width, fit_height, screen_width, screen_height))
     capture(token, handle, "dashboard-00-initial", report, {"window": window})
 
     # Walk the tabs. Ctrl+Tab is handled by the WPF TabControl itself.
