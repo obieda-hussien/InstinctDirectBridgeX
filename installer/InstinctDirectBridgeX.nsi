@@ -4,6 +4,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 ; Where the three published binaries live. Overridable so CI can build the same installer from
 ; a publish directory of its own: makensis /DPUBDIR="C:\...\pub" installer/InstinctDirectBridgeX.nsi
@@ -16,6 +17,65 @@ Unicode true
 !ifndef VERSION
   !define VERSION "0.1.0-pre"
 !endif
+
+; The assembly version the shipped binaries must carry after the copy, as three parts with no
+; pre-release suffix (FileVersion reads 0.7.1.0). CI passes it from <Version> in
+; Directory.Build.props. If it is wrong the install fails loudly instead of leaving a mixed build.
+!ifndef ASSEMBLYVERSION
+  !define ASSEMBLYVERSION "0.0.0"
+!endif
+
+; Stop a process and prove it stopped. taskkill returns 128 when the process was not running, which
+; is the normal case on a first install; anything else, or a process still listed afterwards, means
+; the copy would silently leave the old binary in place, so the install stops before touching
+; anything. That silent half-update is the defect this exists to prevent.
+!macro StopBridgeProcess IMAGENAME FRIENDLY
+  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /f /im "${IMAGENAME}"'
+  Pop $R9
+  Pop $R8
+  Sleep 400
+  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /fi "IMAGENAME eq ${IMAGENAME}" /nh'
+  Pop $R9
+  Pop $R8
+  ${StrStr} $R7 $R8 "${IMAGENAME}"
+  ${If} $R7 != ""
+    Push "${FRIENDLY} (${IMAGENAME}) is still running and could not be closed.$\r$\n$\r$\nClose it, then run this installer again. Nothing has been changed."
+    Call FailInstall
+  ${EndIf}
+!macroend
+
+
+; Fail the install loudly. In interactive mode the user gets a dialog; in silent mode a dialog would
+; hang an unattended run, so the message goes to a file and the process exits non-zero instead.
+Function FailInstall
+  Exch $0
+  IfSilent silent_failure
+    MessageBox MB_ICONSTOP|MB_OK "$0"
+    Abort
+  silent_failure:
+    FileOpen $1 "$TEMP\\InstinctDirectBridgeX-install-error.txt" w
+    FileWrite $1 "$0"
+    FileClose $1
+    SetErrorLevel 1
+    Quit
+FunctionEnd
+
+; Every shipped binary must report the release's file version. A locked file that could not be
+; replaced leaves the old version behind, and that is what made a 0.7.0 host run a 0.2.4 dashboard.
+Function VerifyShippedBinary
+  Exch $0
+  FileGetVersion $1 "$INSTDIR\$0"
+  ${If} $1 == ""
+    Push "Installation incomplete.$\r$\n$\r$\n$0 is missing from $INSTDIR.$\r$\n$\r$\nYour data directory and pairing are untouched."
+    Call FailInstall
+  ${EndIf}
+  ${If} $1 != "${ASSEMBLYVERSION}.0"
+  ${AndIf} $1 != "${ASSEMBLYVERSION}"
+    Push "Installation incomplete.$\r$\n$\r$\n$0 is version $1 but this installer ships ${ASSEMBLYVERSION}. The file could not be replaced, most likely because it was still running.$\r$\n$\r$\nClose the dashboard and the bridge, then run this installer again. Your data directory and pairing are untouched."
+    Call FailInstall
+  ${EndIf}
+  Pop $0
+FunctionEnd
 
 Name "Instinct Direct Bridge X"
 OutFile "InstinctDirectBridgeX-${VERSION}-setup.exe"
@@ -48,20 +108,30 @@ Section "Bridge" SecBridge
   ; The files cannot be replaced while they are running. Stop both, then give Windows a moment to
   ; release the file handles. The data directory is not touched: config, token, pairing state,
   ; tasks and logs stay exactly where they are.
-  nsExec::ExecToLog 'taskkill /f /im InstinctBridgeX.exe'
-  nsExec::ExecToLog 'taskkill /f /im InstinctBridgeXDashboard.exe'
+  !insertmacro StopBridgeProcess "InstinctBridgeXDashboard.exe" "The dashboard"
+  !insertmacro StopBridgeProcess "InstinctBridgeX.exe" "The bridge"
+  !insertmacro StopBridgeProcess "Bridge.Elevated.exe" "The elevated helper"
   ; The tunnel agent is not bundled (ngrok's terms require their written consent to redistribute it to
   ; people who keep their own account; the dashboard downloads and hash-checks it instead). It dies with
   ; the bridge through the Windows job object, so there is no blanket kill of ngrok.exe here: that would
   ; also kill any ngrok session the user runs for something else.
-  Sleep 1500
+  Sleep 800
 
   SetOutPath "$INSTDIR"
 
+  SetOverwrite on
   File "${SERVER_EXE}"
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
+
+  ; Prove the copy, file by file, before anything is registered or a shortcut points at it.
+  Push "InstinctBridgeX.exe"
+  Call VerifyShippedBinary
+  Push "InstinctBridgeXDashboard.exe"
+  Call VerifyShippedBinary
+  Push "Bridge.Elevated.exe"
+  Call VerifyShippedBinary
 
   ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.

@@ -87,6 +87,28 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dash | Out-Null
           python tests/dashboard_coldstart.py "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll" $dash
           if ($LASTEXITCODE -ne 0) { throw "the dashboard did not recover when the host started after it (exit $LASTEXITCODE)" }
+      - name: the version check refuses a deliberately wrong version
+        shell: pwsh
+        run: |
+          # Build the same installer claiming an assembly version the binaries do not carry. The
+          # post-copy check must refuse, exit non-zero and leave a message naming the file. A gate
+          # that has never failed is not a gate, and this is the only way to see it fail on purpose.
+          $pub = Join-Path $env:RUNNER_TEMP "pub"
+          $server = Join-Path $pub "server\InstinctBridgeX.exe"
+          $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
+          $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          $errorFile = Join-Path $env:TEMP "InstinctDirectBridgeX-install-error.txt"
+          if (Test-Path $errorFile) { Remove-Item $errorFile -Force }
+          $process = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+          Write-Host ("exit code: " + $process.ExitCode)
+          if ($process.ExitCode -eq 0) { throw "the installer reported success while the binaries carried a different version" }
+          if (-not (Test-Path $errorFile)) { throw "the installer failed without a message" }
+          "installer refused as designed:" | Write-Host
+          Get-Content $errorFile | Write-Host
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,8 +167,12 @@ jobs:
           # the installer cannot disagree with the dashboard footer about what this build is.
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
           if ([string]::IsNullOrWhiteSpace($version)) { throw "no BridgeInstallerVersion in Directory.Build.props" }
-          Write-Host ("installer version: " + $version)
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
+          # The numeric version the assemblies carry, which is what FileGetVersion reads back. The
+          # installer refuses to finish if any shipped binary does not report it.
+          $assemblyVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          if ([string]::IsNullOrWhiteSpace($assemblyVersion)) { throw "no Version in Directory.Build.props" }
+          Write-Host ("installer version: " + $version + ", assembly version: " + $assemblyVersion)
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: install, verify, start, uninstall, verify, reinstall
@@ -164,6 +190,19 @@ jobs:
           Start-Process -FilePath $setup -ArgumentList "/S" -Wait
           Say ("installed dir exists: " + (Test-Path $install))
           Get-ChildItem $install -ErrorAction SilentlyContinue | ForEach-Object { Say ("  file: " + $_.Name + " " + $_.Length) }
+          # Every shipped binary must report the release version. A half-updated install - a new host
+          # with an old dashboard - is the defect this assertion exists for, so it is checked here and
+          # not only inside the installer.
+          $expected = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          foreach ($name in @("InstinctBridgeX.exe", "InstinctBridgeXDashboard.exe", "Bridge.Elevated.exe")) {
+            $path = Join-Path $install $name
+            if (-not (Test-Path $path)) { throw "missing after install: $name" }
+            $fileVersion = (Get-Item $path).VersionInfo.FileVersion
+            Say ("  version: " + $name + " " + $fileVersion)
+            if ($fileVersion -ne "$expected.0" -and $fileVersion -ne $expected) {
+              throw ("stale binary after install: " + $name + " reports " + $fileVersion + ", expected " + $expected)
+            }
+          }
           Say ("  desktop shortcut: " + (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "Instinct Bridge.lnk")))
           $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
           Get-ChildItem $startMenu -Recurse -Filter "*Instinct*" -ErrorAction SilentlyContinue | ForEach-Object { Say ("  shortcut: " + $_.FullName) }
