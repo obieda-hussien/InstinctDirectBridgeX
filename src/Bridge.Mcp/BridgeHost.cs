@@ -128,6 +128,9 @@ public static class BridgeHost
         builder.Services.AddSingleton<IToolInvoker, ToolInvoker>();
         builder.Services.AddSingleton<TaskRunner>();
         builder.Services.AddSingleton<ToolAuthorizer>();
+        // One explicit switch for administrator operations, read on every call so a change takes effect
+        // without a restart.
+        builder.Services.AddSingleton<ElevationGate>();
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 
         configurePlatformEngines?.Invoke(builder.Services);
@@ -231,11 +234,12 @@ public static class BridgeHost
         });
 
         var authorizer = app.Services.GetRequiredService<ToolAuthorizer>();
+        var elevation = app.Services.GetRequiredService<ElevationGate>();
         var oauth = app.Services.GetRequiredService<OAuthService>();
         // Rate limiting runs before authentication: a flood should never reach the token check.
         app.UseMiddleware<Bridge.Mcp.Security.RateLimitMiddleware>();
         app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
-        app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime));
+        app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime, elevation));
 
         // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
         // and a tool count are free reconnaissance for anyone who finds the address.

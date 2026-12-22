@@ -25,7 +25,7 @@ public static class ToolGuard
     public const string Actor = "mcp-client";
 
     public static async Task InvokeAsync(HttpContext context, RequestDelegate next, ToolAuthorizer authorizer,
-        AuditJournal journal, BridgeRuntime runtime)
+        AuditJournal journal, BridgeRuntime runtime, ElevationGate? elevation = null)
     {
         var options = context.RequestServices.GetService(typeof(BridgeOptions)) as BridgeOptions;
         var mcpPath = options?.Server.McpPath ?? "/mcp";
@@ -69,6 +69,21 @@ public static class ToolGuard
             if (call.Action != "tool_call") continue;
 
             var result = authorizer.Authorize(call.Name, runtime.ActiveProfile);
+
+            // The explicit switch. An elevated tool is refused when the owner has switched administrator
+            // operations off, and the refusal is journalled with its reason: a silent no is the thing this
+            // switch exists to prevent.
+            if (result.IsAllowed && result.RequiresElevation && elevation is { } gate && !gate.IsEnabled())
+            {
+                var offReason = "elevated actions are switched off on this machine";
+                journal.Record(actor, "authorization", "denied", call.Name, target: null,
+                    detail: offReason + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(BuildDenial(call, offReason));
+                return;
+            }
+
             if (result.IsAllowed) continue;
 
             journal.Record(actor, "authorization", "denied", call.Name, target: null,

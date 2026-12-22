@@ -128,6 +128,46 @@ public static class AdminEndpoints
             });
         });
 
+        // The administrator switch, with the two facts that make it meaningful: how many tools it governs,
+        // and when one of them last ran. A switch with no evidence behind it is a promise, not a control.
+        group.MapGet("/elevation", (ElevationGate gate) =>
+        {
+            var governed = ToolCatalog.All.Where(t => t.RequiresElevation).Select(t => t.Name).ToArray();
+            string? lastAt = null;
+            string? lastTool = null;
+            try
+            {
+                using var conn = db.Open();
+                var rows = Sql.Query(conn, """
+                    SELECT ts, tool_name FROM audit_event
+                    WHERE decision = 'ok' AND tool_name IS NOT NULL
+                    ORDER BY id DESC LIMIT 200
+                    """, r => (Ts: r.GetString("ts"), Tool: r.GetString("tool_name")));
+                var match = rows.FirstOrDefault(r => governed.Contains(r.Tool));
+                if (match.Tool is not null) { lastAt = match.Ts; lastTool = match.Tool; }
+            }
+            catch
+            {
+                // An unreadable journal must not hide the switch itself.
+            }
+            return Results.Json(new
+            {
+                enabled = gate.IsEnabled(),
+                governedTools = governed,
+                lastElevatedAt = lastAt,
+                lastElevatedTool = lastTool
+            });
+        });
+
+        group.MapPost("/elevation", (ElevationGate gate, ElevationChange request) =>
+        {
+            var previous = gate.Set(request?.Enabled ?? true);
+            audit.Record("dashboard", "elevation.setting", "changed",
+                detail: "elevated actions " + (request?.Enabled == true ? "enabled" : "disabled") +
+                        " (was " + (previous ? "enabled" : "disabled") + ")");
+            return Results.Json(new { enabled = gate.IsEnabled(), previous });
+        });
+
         group.MapGet("/profile", () => Results.Json(new
         {
             active = runtime.ActiveProfile,
@@ -339,3 +379,6 @@ record StartupRequest(bool Enabled);
         catch { return null; }
     }
 }
+
+/// <summary>The body of POST /elevation. Absent means "turn it on", which matches the default.</summary>
+public sealed record ElevationChange(bool? Enabled);
