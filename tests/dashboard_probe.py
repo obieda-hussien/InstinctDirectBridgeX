@@ -310,13 +310,21 @@ def main():
             return []
         return [str(e.get("name", "")) for e in (found_now.get("data") or {}).get("elements", [])]
 
+    def find_named(fragment, max_elements=20):
+        # Ask the engine for the element by name instead of pulling the whole tree and searching it. The
+        # whole-tree call is capped, and a 71-row permission grid pushes the cards past the cap, which is
+        # how a tab that was on screen read as unreachable.
+        ok_find, found_now = call(token, "desktop.uia_find",
+                                  {"window_handle": handle, "name": fragment, "max": max_elements})
+        return bool(ok_find and int((found_now.get("data") or {}).get("count") or 0) > 0)
+
     def go_to_tab(marker, tries=9):
         for _ in range(tries):
-            if any(marker in text for text in texts_now()):
+            if find_named(marker):
                 return True
             call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
             time.sleep(1.2)
-        return any(marker in text for text in texts_now())
+        return find_named(marker)
 
     confirmation["reached"] = go_to_tab("WAITING FOR YOU")
     target = os.path.join(DATA_DIR, "smoke", "confirmation-probe.txt")
@@ -341,8 +349,7 @@ def main():
         time.sleep(1.5)
         waiting_frame = capture(token, handle, "confirmation-01-waiting", report,
                                 must_differ_from=empty_frame.get("sha256"))
-        seen = texts_now()
-        in_tree = any("confirmation-probe.txt" in text for text in seen)
+        in_tree = find_named("confirmation-probe.txt")
         confirmation["row_seen"] = bool(in_tree and waiting_frame.get("ok"))
         print(("PASS " if confirmation["row_seen"] else "FAIL ")
               + "the waiting request is on screen with its target :: in_tree=%s frame_changed=%s"
@@ -350,7 +357,7 @@ def main():
 
         approve_at = None
         ok_find, found_buttons = call(token, "desktop.uia_find",
-                                      {"window_handle": handle, "control_type": "Button", "max": 300})
+                                      {"window_handle": handle, "name": "Approve", "control_type": "Button", "max": 20})
         if ok_find:
             for index_now, button_now in enumerate((found_buttons.get("data") or {}).get("elements", [])):
                 if str(button_now.get("name", "")).strip().lower() == "approve":
@@ -366,7 +373,7 @@ def main():
             time.sleep(1.5)
             capture(token, handle, "confirmation-02-approved", report,
                     must_differ_from=waiting_frame.get("sha256"))
-            confirmation["row_left"] = not any("confirmation-probe.txt" in text for text in texts_now())
+            confirmation["row_left"] = not find_named("confirmation-probe.txt")
             print(("PASS " if confirmation["row_left"] else "FAIL ")
                   + "the answered request leaves the list")
         else:
