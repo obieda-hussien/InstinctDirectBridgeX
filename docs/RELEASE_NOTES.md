@@ -27,6 +27,11 @@ still answer 404 on the origin.
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.6.1-pre-setup.exe`, 191,793,954 bytes, SHA-256
+`ca3747b195e064c63bf93e21a6242f2ba66041e954f9f25566826de9e1dc5f2b`. Unsigned, built by the windows e2e
+job from `06fd266`, uninstall entry reads 0.6.1-pre. Windows e2e run 50954190539, both jobs green, and the
+linux job on the same commit green with the 157 unit tests and every e2e.
+
 `tests/oauth_origin_e2e.py`, 11 checks, every one of them on the tunnel-origin port rather than loopback:
 both discovery documents answer; the authorization-code grant is refused there; a refresh token renews the
 session and the renewed token initializes `/mcp`; a replayed refresh token is refused and takes the
