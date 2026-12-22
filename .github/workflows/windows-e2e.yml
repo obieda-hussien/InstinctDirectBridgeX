@@ -311,15 +311,15 @@ jobs:
           $tokenBefore = (Get-Content (Join-Path $data "dashboard.token") -Raw).Trim()
           Check ($tokenBefore.Length -eq 64) "the admin token is 64 hex characters"
 
-          # The two switches live in bridge.db's settings table, so surviving them is evidence the database
-          # survived - a stronger claim than "the folder still exists".
+          # What has to survive lives in bridge.db: the journal, the paired clients, the settings. The
+          # previous build predates both switches, so the evidence taken here is the journal - the rows
+          # written before the upgrade must still be there after it.
           $adminHeaders = @{ "X-Bridge-Admin-Token" = $tokenBefore }
-          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/elevation" -ContentType "application/json" -Body '{"enabled":false}' | Out-Null
-          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/confirmation-switch" -ContentType "application/json" -Body '{"decision":"off"}' | Out-Null
-          $elevationBefore = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/elevation").enabled
-          $confirmationBefore = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/confirmations").enabled
-          Check ($elevationBefore -eq $false) "the administrator switch is off before the upgrade"
-          Check ($confirmationBefore -eq $false) "the confirmation gate is off before the upgrade"
+          $logBefore = Invoke-RestMethod -Headers $adminHeaders -Uri "$base/log?limit=200"
+          Check ($logBefore.Count -gt 0) "the previous build has journal rows to preserve ($($logBefore.Count))"
+          $oldestTs = $logBefore[-1].ts
+          $oldestActor = $logBefore[-1].actor
+          Say ("  journal rows before: " + $logBefore.Count + ", oldest " + $oldestTs + " by " + $oldestActor)
           Say ("  host left running with pid " + $oldProcess.Id)
 
           Say "== upgrade over it with the new installer =="
@@ -335,7 +335,7 @@ jobs:
           Check ((Get-Content (Join-Path $data "dashboard.token") -Raw).Trim() -eq $tokenBefore) "the admin token survived the upgrade"
           Check (Test-Path (Join-Path $data "bridge.db")) "the database survived the upgrade"
 
-          # Start the upgraded host and read the two settings back through its own API.
+          # Start the upgraded host and read the journal back through its own API.
           $newProcess = Start-Process -FilePath $oldHost -PassThru
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Milliseconds 500
@@ -343,12 +343,29 @@ jobs:
             if ($code -and $code -ne "000") { break }
           }
           Check ($code -eq "200") "the upgraded build answers /health"
+          $logAfter = Invoke-RestMethod -Headers $adminHeaders -Uri "$base/log?limit=200"
+          Check ($logAfter.Count -ge $logBefore.Count) "the journal kept every row it had ($($logBefore.Count) -> $($logAfter.Count))"
+          $survived = @($logAfter | Where-Object { $_.ts -eq $oldestTs })
+          Check ($survived.Count -ge 1) "the oldest pre-upgrade journal row is still there"
+
+          # The two switches are new in this build, so what can be shown here is that they persist across a
+          # restart of the upgraded host: off, restart, still off.
+          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/elevation" -ContentType "application/json" -Body '{"enabled":false}' | Out-Null
+          Invoke-RestMethod -Method Post -Headers $adminHeaders -Uri "$base/confirmation-switch" -ContentType "application/json" -Body '{"decision":"off"}' | Out-Null
+          Stop-Process -Id $newProcess.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $newProcess = Start-Process -FilePath $oldHost -PassThru
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+            if ($code -and $code -ne "000") { break }
+          }
           $elevationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/elevation").enabled
           $confirmationAfter = (Invoke-RestMethod -Headers $adminHeaders -Uri "$base/confirmations").enabled
-          Say ("  administrator switch after upgrade: " + $elevationAfter)
-          Say ("  confirmation gate after upgrade: " + $confirmationAfter)
-          Check ($elevationAfter -eq $false) "the administrator switch kept its value across the upgrade"
-          Check ($confirmationAfter -eq $false) "the confirmation gate kept its value across the upgrade"
+          Say ("  administrator switch after a restart: " + $elevationAfter)
+          Say ("  confirmation gate after a restart: " + $confirmationAfter)
+          Check ($elevationAfter -eq $false) "the administrator switch survives a restart"
+          Check ($confirmationAfter -eq $false) "the confirmation gate survives a restart"
           Stop-Process -Id $newProcess.Id -Force -ErrorAction SilentlyContinue
 
           $dirs = Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object { $_.Name -like "*Instinct*" } | ForEach-Object { $_.Name }
