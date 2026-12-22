@@ -318,7 +318,24 @@ def main():
                                   {"window_handle": handle, "name": fragment, "max": max_elements})
         return bool(ok_find and int((found_now.get("data") or {}).get("count") or 0) > 0)
 
-    def go_to_tab(marker, tries=9):
+    def go_to_tab(marker, header=None, tries=9):
+        # Select the tab by name first, the same way the Internet Access check does. Cycling with ctrl+tab
+        # is a race: with seven tabs a nine-press walk can run out of presses before the tree catches up,
+        # and that reads in the log as "the tab was never reached" even though the tab is there. Cycling
+        # stays as the fallback, and what decides is the marker inside the tab, never the click itself.
+        if header:
+            ok_find, found_tabs = call(token, "desktop.uia_find",
+                                       {"window_handle": handle, "name": header,
+                                        "control_type": "TabItem", "max": 10})
+            if ok_find:
+                for position_now, _element in enumerate((found_tabs.get("data") or {}).get("elements") or []):
+                    ok_click, _result = call(token, "desktop.uia_action",
+                                             {"window_handle": handle, "index": position_now, "action": "click"})
+                    if ok_click and find_named(marker):
+                        return True
+                time.sleep(1.5)
+                if find_named(marker):
+                    return True
         for _ in range(tries):
             if find_named(marker):
                 return True
@@ -326,7 +343,7 @@ def main():
             time.sleep(1.2)
         return find_named(marker)
 
-    confirmation["reached"] = go_to_tab("WAITING FOR YOU")
+    confirmation["reached"] = go_to_tab("WAITING FOR YOU", "Permissions")
     target = os.path.join(DATA_DIR, "smoke", "confirmation-probe.txt")
     os.makedirs(os.path.dirname(target), exist_ok=True)
     if confirmation["reached"]:
