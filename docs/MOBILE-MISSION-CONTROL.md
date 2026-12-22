@@ -189,6 +189,39 @@ The eleven checks print `ok:` in that job's log, and the job fails on any of the
 Still open, on purpose: a native Android app (phase 4) and the TURN question (5b). Nothing else in this
 document is waiting on a decision.
 
+## 5e. What the tunnel provider can see on the mobile page, and the cheapest fix
+
+The approval itself is out of the provider's reach now: it is a signature over a nonce it never sees the
+key for. The **read** side is not. The provider terminates TLS for the public side, so everything the page
+displays passes through it in the clear:
+
+- the device name, bridge version, uptime, listening address and active profile;
+- every session: tool name, state, id and how long ago it moved;
+- every waiting request: the tool, and **the target it is pointed at** (a file path, a command line);
+- the notes the owner typed on the phone, which are his own words;
+- the recent connections table, including remote addresses;
+- the last actions, with their targets.
+
+None of it is a credential, and all of it is the owner's business rather than a stranger's. Ranked by what
+would actually hurt: the target of a waiting request and the text of a note are the two that say what he is
+doing; addresses and tool names say how he works.
+
+Three ways to narrow it, cheapest first:
+
+1. **Redact what the page shows when it is reached over the tunnel.** Drop remote addresses, shorten ids,
+   and show the target of a waiting request as a basename. Hours of work, no new cryptography, and it
+   keeps the page readable. It does not stop the provider seeing that something is waiting and which tool.
+2. **Encrypt the state payload to the phone.** The phone already has an ECDSA key; add an ECDH key at
+   pairing, and serve `/m/state.json` as an ECDH-ES + AES-GCM envelope the page decrypts in the browser.
+   The provider then sees ciphertext and sizes. Cost: a second key pair, an envelope format, decryption in
+   the page, and tests - a day, not an hour, and it makes the page depend on script for its data.
+3. **Do nothing and write it down.** Defensible only if the owner decides the read side is acceptable to
+   the provider, which is his call, not mine.
+
+Recommendation: 1 now (it is a real reduction for very little), then decide on 2 with the TURN question in
+front of us, since both are the same conversation about how much of this product should depend on a third
+party seeing the traffic.
+
 ## 6. Not in this plan
 
 No remote start or stop of the bridge, no tunnel switch from the phone, no shell, no new task creation, no
