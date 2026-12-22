@@ -76,7 +76,7 @@ public static class ToolGuard
                 if (named is null)
                 {
                     const string noTarget = "a destructive call must name its target";
-                    journal.Record(actor, "authorization", "denied", call.Name, target: null,
+                    journal.Record(actor, "authorization", "denied", call.Name, target: call.Target,
                         detail: noTarget + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
                     context.Response.StatusCode = StatusCodes.Status200OK;
                     context.Response.ContentType = "application/json";
@@ -94,7 +94,7 @@ public static class ToolGuard
             if (result.IsAllowed && result.RequiresElevation && elevation is { } gate && !gate.IsEnabled())
             {
                 var offReason = "elevated actions are switched off on this machine";
-                journal.Record(actor, "authorization", "denied", call.Name, target: null,
+                journal.Record(actor, "authorization", "denied", call.Name, target: call.Target,
                     detail: offReason + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
                 context.Response.StatusCode = StatusCodes.Status200OK;
                 context.Response.ContentType = "application/json";
@@ -104,7 +104,7 @@ public static class ToolGuard
 
             if (result.IsAllowed) continue;
 
-            journal.Record(actor, "authorization", "denied", call.Name, target: null,
+            journal.Record(actor, "authorization", "denied", call.Name, target: call.Target,
                 detail: result.Reason + " (profile " + runtime.ActiveProfile + ", " + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
 
             context.Response.StatusCode = StatusCodes.Status200OK;
@@ -237,7 +237,14 @@ public static class ToolGuard
         // tools keep their name in tool_name so every existing query and the dashboard's own tables read
         // the same rows they always did; a resource URI or a prompt name is a target, not a tool.
         var toolName = action == "tool_call" ? target : null;
-        var targetColumn = action == "tool_call" ? null : target;
+
+        // A destructive tool call also puts what it is pointed at in the target column, so a row that says
+        // filesystem.delete also says which path. Without this the journal answered "a delete ran" and not
+        // "this file went". Only destructive calls: the target column stays empty for reads, where the name
+        // is the whole story, and no argument that was not a target is copied in.
+        var targetColumn = action == "tool_call"
+            ? (DestructiveGate.IsDestructive(target!) ? DestructiveGate.NamedTarget(argumentsElement) : null)
+            : target;
         return new JsonRpcCall(action, target!, toolName, targetColumn, id, hash, idElement, argumentsElement);
     }
 }

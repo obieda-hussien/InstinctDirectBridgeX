@@ -28,12 +28,21 @@ public static class DestructiveGate
         "kill", "terminate", "revoke", "reset"
     };
 
+    /// <summary>
+    /// Compounds that contain a destructive verb but name a safety feature rather than a destruction.
+    /// The tunnel's kill switch is the off button; treating it as a delete would refuse the one call a
+    /// frightened owner is most likely to make.
+    /// </summary>
+    private static readonly string[] CompoundsThatAreNotDestruction = { "kill_switch", "killswitch" };
+
     /// <summary>True when the tool's name says it destroys something.</summary>
     public static bool IsDestructive(string toolName)
     {
         if (string.IsNullOrWhiteSpace(toolName)) return false;
         var lower = toolName.ToLowerInvariant();
         var lastSegment = lower.Contains('.') ? lower[(lower.LastIndexOf('.') + 1)..] : lower;
+        if (CompoundsThatAreNotDestruction.Any(word => lastSegment.Contains(word, StringComparison.Ordinal)))
+            return false;
         return DestructiveVerbs.Any(verb =>
             lastSegment == verb
             || lastSegment.StartsWith(verb + "_", StringComparison.Ordinal)
