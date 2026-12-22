@@ -23,6 +23,11 @@ so it does not get "fixed" into a service later.
 
 ## Verified
 
+Installer: `InstinctDirectBridgeX-0.7.0-pre-setup.exe`, 191,800,082 bytes, SHA-256
+`7a2e76fbc29c4713cd6bfc0d180e223723d38acf0c47582795a9b80570b6b8ad`. Unsigned, built by the windows e2e job
+from `9fe13ea`, uninstall entry reads 0.7.0-pre. Windows e2e run 50956584118, both jobs green, linux green on
+the same commit with 160 unit tests and every e2e.
+
 - 160 unit tests, including that the Run command quotes a path with spaces and adds no arguments, that the
   value name is the one the uninstaller deletes, and that a platform without a Run key reports unsupported
   instead of throwing.
