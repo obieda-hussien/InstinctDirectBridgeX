@@ -344,23 +344,6 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
-                            <StackPanel>
-                                <TextBlock Text="RESERVED DOMAIN (OPTIONAL)" Style="{StaticResource CardLabel}" />
-                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,8"
-                                           Text="If your tunnel account reserved a fixed domain, put it here and the next connect asks for that address instead of a new one. Leave it empty to use a fresh ngrok address each time. This is not a secret: it is the address you publish." />
-                                <TextBox Width="420" HorizontalAlignment="Left" Padding="8,6"
-                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
-                                         Text="{Binding TunnelHostnameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                    <Button Content="Save domain" Command="{Binding SaveTunnelHostnameCommand}" Margin="0,0,8,0" />
-                                    <Button Content="Clear domain" Command="{Binding ClearTunnelHostnameCommand}" />
-                                </StackPanel>
-                                <TextBlock Text="{Binding TunnelHostnameStatus}" Style="{StaticResource MutedText}"
-                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
-                            </StackPanel>
-                        </Border>
-
                         <TextBlock Text="NGROK ACCOUNT" Style="{StaticResource SectionTitle}" />
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
@@ -413,6 +396,23 @@
                                            Text="The tunnel points at a separate loopback port that serves only /mcp, /pair and /health. The admin API the dashboard uses and the browser OAuth flow are not mounted there, so the tunnel cannot reach them. A remote client pairs with a one-time code from the Pairing and Access tab. Requests on that port are rate limited and locked out per source address." />
                             </StackPanel>
                         </Border>
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="RESERVED DOMAIN (OPTIONAL)" Style="{StaticResource CardLabel}" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,8"
+                                           Text="If your tunnel account reserved a fixed domain, put it here and the next connect asks for that address instead of a new one. Leave it empty to use a fresh ngrok address each time. This is not a secret: it is the address you publish." />
+                                <TextBox Width="420" HorizontalAlignment="Left" Padding="8,6"
+                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         Text="{Binding TunnelHostnameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Content="Save domain" Command="{Binding SaveTunnelHostnameCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Clear domain" Command="{Binding ClearTunnelHostnameCommand}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding TunnelHostnameStatus}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
