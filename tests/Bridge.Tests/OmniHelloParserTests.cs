@@ -60,3 +60,37 @@ public sealed class OmniHelloParserTests
         Assert.Null(state.Fingerprint);
     }
 }
+
+/// <summary>
+/// The bind guard. A listener that answers on a public address, or on every interface, is the failure
+/// mode that matters, so it is a refusal with a reason rather than a warning in a log nobody reads.
+/// </summary>
+public sealed class OmniBindGuardTests
+{
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("10.1.2.3")]
+    [InlineData("172.16.0.9")]
+    [InlineData("172.31.255.1")]
+    [InlineData("192.168.1.20")]
+    [InlineData("169.254.10.1")]
+    public void Private_and_loopback_addresses_are_allowed(string bind)
+    {
+        Assert.True(OmniSidecarHost.TryValidateBind(bind, out _), bind + " should be allowed");
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("::")]
+    [InlineData("*")]
+    [InlineData("8.8.8.8")]
+    [InlineData("172.32.0.1")]
+    [InlineData("203.0.113.7")]
+    [InlineData("not-an-ip")]
+    [InlineData("")]
+    public void Wildcards_and_public_addresses_are_refused_with_a_reason(string bind)
+    {
+        Assert.False(OmniSidecarHost.TryValidateBind(bind, out var reason));
+        Assert.False(string.IsNullOrWhiteSpace(reason));
+    }
+}

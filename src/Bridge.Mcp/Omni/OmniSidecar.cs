@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Net;
+using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text.Json;
 using Bridge.Core.Configuration;
@@ -149,6 +151,16 @@ public sealed class OmniSidecarHost : BackgroundService
             return;
         }
 
+        // Opening a LAN listener is the owner's decision, so it is opt-in, and the interface it binds to
+        // is checked rather than trusted: never a wildcard, never a public address.
+        var bind = BindAddress();
+        if (!TryValidateBind(bind, out var bindError))
+        {
+            _state = OmniSidecarState.Unavailable(bindError);
+            _log.LogWarning("OmniLink: {Reason}", _state.Reason);
+            return;
+        }
+
         var dataDirectory = Path.Combine(_options.DataDirectory, "omni");
         Directory.CreateDirectory(dataDirectory);
 
@@ -165,7 +177,7 @@ public sealed class OmniSidecarHost : BackgroundService
         startInfo.ArgumentList.Add("--data");
         startInfo.ArgumentList.Add(dataDirectory);
         startInfo.ArgumentList.Add("--bind");
-        startInfo.ArgumentList.Add(BindAddress());
+        startInfo.ArgumentList.Add(bind);
         startInfo.ArgumentList.Add("--port");
         startInfo.ArgumentList.Add(Port().ToString());
 
@@ -263,6 +275,52 @@ public sealed class OmniSidecarHost : BackgroundService
         {
             // The pipe closes when the process dies; nothing to report.
         }
+    }
+
+    /// <summary>
+    /// A bind address is acceptable only if it is loopback or a private address on this machine.
+    /// Wildcards are refused outright, and so is any address that is public, because either one turns the
+    /// bridge into something reachable that the owner did not choose.
+    /// </summary>
+    public static bool TryValidateBind(string value, out string error)
+    {
+        error = "";
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            error = "no bind address was configured for OmniLink";
+            return false;
+        }
+
+        if (value is "0.0.0.0" or "::" or "*" or "+")
+        {
+            error = "OmniLink refuses to bind every interface; name the private address it should listen on";
+            return false;
+        }
+
+        if (!IPAddress.TryParse(value, out var address))
+        {
+            error = "OmniLink bind address '" + value + "' is not an IP address";
+            return false;
+        }
+
+        if (IPAddress.IsLoopback(address)) return true;
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var octets = address.GetAddressBytes();
+            var isPrivate = octets[0] == 10
+                || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31)
+                || (octets[0] == 192 && octets[1] == 168)
+                || (octets[0] == 169 && octets[1] == 254);
+            if (isPrivate) return true;
+        }
+        else if (address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal)
+        {
+            return true;
+        }
+
+        error = "OmniLink will not listen on " + value + ": that is not a private address on this machine";
+        return false;
     }
 
     private static string Shorten(string fingerprint) =>
