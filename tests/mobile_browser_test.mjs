@@ -75,7 +75,8 @@ check(!!asked, 'the gate holds the write and names a request', first.text.slice(
 if (!asked) { process.exit(1); }
 
 const browser = await chromium.launch();
-const context = await browser.newContext();
+// A phone, not a desktop: 360 CSS pixels wide is the screen this page is designed for.
+const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 const page = await context.newPage();
 
 try {
@@ -90,6 +91,21 @@ try {
   }, { timeout: 15000 });
   const keyState = await page.textContent('#key-state');
   check(/holds a signing key/.test(keyState || ''), 'the browser generated a key and the bridge accepted it', keyState);
+
+  // It installs on a home screen: the manifest has to be reachable, say where to start, and the page has
+  // to fit a 360 pixel screen without a sideways scroll.
+  const manifest = await page.evaluate(() => fetch('/m/manifest.webmanifest').then((r) => r.json()));
+  check(manifest.start_url === '/m' && manifest.display === 'standalone',
+    'the manifest is served and asks to start at /m as a standalone app', JSON.stringify(manifest).slice(0, 200));
+
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  check(fits, 'the page fits a 360 pixel screen without scrolling sideways');
+
+  const workers = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length));
+  check(workers >= 1, 'a service worker is registered, which is what makes the install prompt appear', String(workers));
+
+  const caches = await page.evaluate(() => (window.caches ? caches.keys().then((k) => k.length) : 0));
+  check(caches === 0, 'the worker cached nothing', String(caches));
 
   // Reload: the key has to survive, which means it really lives in IndexedDB and not in a variable.
   await page.reload({ waitUntil: 'domcontentloaded' });
