@@ -206,6 +206,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _pairingExpiry = "Press the button to issue a one-time code.";
     public string PairingExpiry { get => _pairingExpiry; private set => Set(ref _pairingExpiry, value); }
 
+    // The same code as a picture, so pairing does not depend on typing eight characters off a screen. It
+    // is drawn on this machine; the code travels in the link's fragment, which no server ever receives.
+    private System.Windows.Media.ImageSource? _pairingQr;
+    public System.Windows.Media.ImageSource? PairingQr
+    {
+        get => _pairingQr;
+        private set { Set(ref _pairingQr, value); Raise(nameof(HasPairingQr)); }
+    }
+    public bool HasPairingQr => _pairingQr is not null;
+
+    private string _pairingQrHint = "Scan this with a phone camera to pair without typing anything.";
+    public string PairingQrHint { get => _pairingQrHint; private set => Set(ref _pairingQrHint, value); }
+
     // ---- internet exposure ----
     // The dashboard owns the tunnel: it is the only place it can be switched on, and while it is on the
     // window says so in words, in colour, and with the address that is actually reachable.
@@ -550,6 +563,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : !string.IsNullOrWhiteSpace(tunnel.LastKnownAddress) ? tunnel.LastKnownAddress!.TrimEnd('/')
             : "";
         TunnelTokenConfigured = tunnel.TokenConfigured;
+        // The QR carries the address as well as the code: a new public address means a new picture.
+        RefreshPairingQr();
         // The reserved domain is shown from the bridge, but never over a value the owner is in the
         // middle of typing: that would eat the edit on the next refresh tick.
         _tunnelHostnameConfiguredValue = (tunnel.ConfiguredHostname ?? "").Trim();
@@ -843,12 +858,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             PairingCode = "-";
             PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
+            RefreshPairingQr();
             return;
         }
         PairingCode = pairing.Code;
         PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
             ? expiry.ToLocalTime().ToString("HH:mm:ss")
             : pairing.ExpiresAt) + " - paste it into the client once.";
+        RefreshPairingQr();
+    }
+
+    /// <summary>
+    /// Redraws the QR from the code on screen and the address the tunnel is on. No code, or no address,
+    /// means no picture: a QR for a link that goes nowhere is worse than none, because the owner would
+    /// scan it and get an error he cannot explain.
+    /// </summary>
+    private void RefreshPairingQr()
+    {
+        var link = Services.PairingQr.LinkFor(TunnelOrigin, PairingCode);
+        if (link.Length == 0)
+        {
+            PairingQr = null;
+            PairingQrHint = string.IsNullOrWhiteSpace(TunnelOrigin)
+                ? "The code above is typed on the phone. A QR appears once the tunnel has a public address."
+                : "Press Create pairing code for a code a phone can scan.";
+            return;
+        }
+
+        PairingQr = Services.PairingQr.ForLink(link);
+        PairingQrHint = HasPairingQr
+            ? "Scan this with a phone camera to pair without typing anything."
+            : "This build could not draw the code as a QR; the code above still pairs the phone.";
     }
 
     /// <summary>The public origin an agent outside this machine has to use. Empty when the tunnel has

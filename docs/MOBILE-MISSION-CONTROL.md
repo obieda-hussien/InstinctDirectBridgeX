@@ -189,6 +189,30 @@ The eleven checks print `ok:` in that job's log, and the job fails on any of the
 Still open, on purpose: a native Android app (phase 4) and the TURN question (5b). Nothing else in this
 document is waiting on a decision.
 
+## 5d-1. Pairing by scanning instead of typing
+
+The dashboard's mobile card now draws the pairing code as a QR, so the owner points a phone camera at the
+screen instead of typing eight characters off it. What the QR carries is:
+
+    <public origin>/m/pair#p=<code>
+
+Three things follow from that shape, and each one is the reason for it:
+
+- **The code is in the fragment, not the path.** A browser never sends the fragment anywhere, so the code
+  reaches neither this bridge's logs nor the tunnel provider's. `/m/pair/{code}` still exists for the link
+  people open by hand, but a scan does not use it.
+- **`/m/pair` is a page, not a code.** It renders, reads the fragment, clears it from the address bar with
+  `history.replaceState` before doing anything else, and posts the code once to `POST /m/pair`. After the
+  pairing the address bar holds `/m` and nothing else, so a stale code cannot be read off the screen or out
+  of the history entry.
+- **The picture is drawn here.** QRCoder is compiled into the dashboard; no image service, no network call,
+  and nothing about the code leaves the machine to become an image. The QR is black on white inside the dark
+  card because a camera reads it, not a person.
+
+The code's own rules did not change: eight characters, ten minutes, single use, and the same "New code"
+button. The new routes sit under `/m`, so the tunnel origin's allow-list still has exactly one mobile entry,
+and everything is still behind `mobile.enabled`.
+
 ## 5e. What the tunnel provider can see on the mobile page, and the cheapest fix
 
 The approval itself is out of the provider's reach now: it is a signature over a nonce it never sees the

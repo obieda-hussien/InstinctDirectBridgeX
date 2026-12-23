@@ -13,5 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Bridge.Core\Bridge.Core.csproj" />
+    <!-- The pairing link as a picture. Compiled into the dashboard: the code is drawn on this machine and
+         never sent anywhere to become a QR. -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 </Project>

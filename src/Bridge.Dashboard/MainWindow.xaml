@@ -459,6 +459,17 @@
                                            Margin="0,6,0,0" />
                                 <TextBlock Text="{Binding MobileHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                                            MaxWidth="620" Margin="0,4,0,0" />
+                                <!-- The code as a picture, drawn on this machine. Black on white on purpose: this
+                                     is read by a camera on a dark card, and a themed QR scans badly. -->
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
+                                            Visibility="{Binding HasPairingQr, Converter={StaticResource BoolToVis}}">
+                                    <Border Background="White" Padding="8" CornerRadius="4">
+                                        <Image Source="{Binding PairingQr}" Width="144" Height="144"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    </Border>
+                                    <TextBlock Text="{Binding PairingQrHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                                               MaxWidth="320" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                     <Button Content="Copy the link" Command="{Binding CopyMobileLinkCommand}" Margin="0,0,8,0" />
                                     <Button Content="New code" Command="{Binding RegenerateMobileLinkCommand}" />

@@ -199,6 +199,41 @@ try {
       }
     }
   }
+  // The QR path: the same code, but the link carries it in the fragment instead of the path, so no
+  // server ever sees it. A fresh browser with no cookie, exactly like a phone that just scanned.
+  const scanned = await adminPost('/admin/mobile/pairing', {});
+  const scanCode = scanned.body?.pairingCode;
+  check(!!scanCode, 'the bridge minted a code for the QR path', JSON.stringify(scanned.body).slice(0, 200));
+  if (scanCode) {
+    const freshContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+    const scanPage = await freshContext.newPage();
+    try {
+      // The address a QR would carry, followed exactly: the fragment never leaves this browser.
+      await scanPage.goto(baseUrl + '/m/pair#p=' + encodeURIComponent(scanCode), { waitUntil: 'domcontentloaded' });
+      await scanPage.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
+      const landed = scanPage.url();
+      check(new URL(landed).pathname === '/m', 'scanning the code pairs the phone and lands on the page', landed);
+      check(!landed.includes('#') && !landed.includes(scanCode),
+        'the code is gone from the address bar once it has been read', landed);
+
+      // And the session is real: the page renders as a paired phone, not the "open the pairing code" text.
+      const body = await scanPage.textContent('body');
+      check(/read-only/.test(body || '') && !/Open the pairing code/.test(body || ''),
+        'the scanned phone gets a real session', (body || '').slice(0, 200));
+    } finally {
+      await freshContext.close();
+    }
+  }
+
+  // A scanned code is spent the moment it is used: the same link again must not pair a second phone.
+  if (scanCode) {
+    const reuse = await fetch(baseUrl + '/m/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: scanCode })
+    });
+    check(reuse.status === 401, 'a used code cannot pair a second phone', String(reuse.status));
+  }
 } finally {
   await browser.close();
 }

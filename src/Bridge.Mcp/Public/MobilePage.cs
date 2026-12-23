@@ -69,6 +69,12 @@ public static class MobilePage
     /// <summary>Where a pairing code is redeemed. Under Path, so the allow-list covers it with one entry.</summary>
     public const string PairPath = Path + "/pair";
 
+    /// <summary>
+    /// The script behind the QR page. It is its own file for the same reason the page's script is: the
+    /// policy allows script from this origin and nothing else, and an inline block would be refused.
+    /// </summary>
+    public const string PairScanScriptPath = PairPath + ".js";
+
     /// <summary>The page's own script. Served from here so the policy can say 'self' and nothing else.</summary>
     public const string ScriptPath = Path + "/app.js";
 
@@ -116,6 +122,81 @@ public static class MobilePage
           // session that was allowed to see it.
         });
         """;
+    /// <summary>
+    /// The page a QR code opens. It carries no code in the path on purpose: the code rides in the URL
+    /// fragment, which a browser never sends to a server, so it is in no request log here and none at the
+    /// tunnel provider. The script reads it, strips it from the address bar, and posts it once.
+    /// </summary>
+    public const string PairScanPage = """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+        <meta name="theme-color" content="#111418">
+        <title>Pair this phone</title><style>
+        body{font:16px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:18px;background:#111;color:#e8e8e8;-webkit-text-size-adjust:100%}
+        h1{font-size:18px;margin:0 0 10px}p{color:#b9b9b9}
+        a{color:#8ab4f8;display:inline-block;min-height:44px;line-height:44px}
+        .bad{color:#e5645c}
+        </style></head><body>
+        <h1>Pairing this phone</h1>
+        <p id="state">Reading the code you scanned...</p>
+        <p><a id="retry" href="/m" hidden>Open the bridge page</a></p>
+        <script src="/m/pair.js" defer></script>
+        </body></html>
+        """;
+
+    /// <summary>
+    /// The whole script behind the QR page. It reads the code out of the fragment, clears the fragment from
+    /// the address bar before it does anything else, posts the code once, and leaves for the page. It reads
+    /// no other value and talks to nothing but this origin.
+    /// </summary>
+    public const string PairScanScript = """
+        (function () {
+          'use strict';
+          var state = document.getElementById('state');
+          var retry = document.getElementById('retry');
+          function say(text, bad) {
+            if (!state) { return; }
+            state.textContent = text;
+            if (bad) { state.className = 'bad'; }
+          }
+
+          // The code is in the fragment, which the browser never sends to a server. It is taken out of the
+          // address bar first, so it cannot be read off the screen afterwards and the history entry that
+          // keeps this page does not keep the code.
+          var hash = window.location.hash || '';
+          var match = /(?:^#|&)p=([A-Za-z0-9]+)/.exec(hash);
+          var code = match ? match[1].toUpperCase() : '';
+          if (hash) {
+            try { window.history.replaceState(null, '', window.location.pathname); }
+            catch (error) { window.location.hash = ''; }
+          }
+
+          if (!code) {
+            say('That link carried no code. Scan the code in the dashboard again.', true);
+            return;
+          }
+
+          say('Pairing...');
+          window.fetch('/m/pair', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ code: code })
+          }).then(function (response) {
+            return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+          }).then(function (result) {
+            if (!result.ok) {
+              say((result.body && result.body.error) || 'That code was not accepted.', true);
+              if (retry) { retry.hidden = false; }
+              return;
+            }
+            window.location.replace('/m');
+          }).catch(function () {
+            say('The bridge did not answer. Scan the code again.', true);
+          });
+        })();
+        """;
+
     public const string CookieName = "bridge_mobile";
 
     /// <summary>
@@ -155,16 +236,60 @@ public static class MobilePage
 
             // Each phone gets its own session, so the dashboard can name it and cut it off without
             // touching the phone in the owner's hand.
-            var session = MobileSessionStore.Create(options.DataDirectory, LabelFrom(context), options.Mobile.TokenLifetimeDays, now);
-            context.Response.Cookies.Append(CookieName, session.Token, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Strict,
-                Secure = context.Request.IsHttps,
-                Path = Path,
-                Expires = session.ExpiresAt
-            });
+            IssueSession(context, options, now);
             return Results.Redirect(Path);
+        });
+
+        // The page a QR code opens. No code in the path, so nothing here lands in a request log: the code
+        // is in the fragment the browser keeps to itself. The page is public because it has to be - a phone
+        // that has not paired yet has no session - and it says nothing about this bridge except that it can
+        // be paired with.
+        app.MapGet(PairPath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Content(PairScanPage, "text/html; charset=utf-8");
+        });
+
+        app.MapGet(PairScanScriptPath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Content(PairScanScript, "application/javascript; charset=utf-8");
+        });
+
+        // The one place a scanned code is redeemed. The code travels in the body, never in the path, and a
+        // redeemed code is deleted before this answers: a log line, a screenshot or a history entry that
+        // caught it later is worth nothing.
+        app.MapPost(PairPath, async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Json(new { error = "that body is too large" }, statusCode: 413);
+
+            string? code = null;
+            try
+            {
+                using var document = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+                if (document.RootElement.TryGetProperty("code", out var c)) code = c.GetString();
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.Json(new { error = "the code was not JSON" }, statusCode: 400);
+            }
+
+            if (!MobilePairingCodeStore.Redeem(options.DataDirectory, code, now))
+                return Results.Json(new { error = "That code has expired or was already used. Ask the dashboard for a new one." }, statusCode: 401);
+
+            IssueSession(context, options, now);
+            // The code is not in this line and never will be: an audit trail that records it is a log of a
+            // secret, and the whole point of a one-time code is that it leaves no usable trace.
+            audit.Record("mobile", "mobile.pair", "paired", detail: "a phone paired by scanning the code");
+            return Results.Json(new { ok = true });
         });
 
         // The page's script, served from this origin so the policy can name 'self' and refuse everything
@@ -465,6 +590,23 @@ public static class MobilePage
     }
 
     /// <summary>A label the owner will recognise in the dashboard, taken from what the phone says it is.</summary>
+    /// <summary>
+    /// Sets the session cookie for a phone that has just proved it holds a live code. One place, so the
+    /// typed link and the scanned code cannot issue sessions under different rules.
+    /// </summary>
+    private static void IssueSession(HttpContext context, BridgeOptions options, DateTimeOffset now)
+    {
+        var session = MobileSessionStore.Create(options.DataDirectory, LabelFrom(context), options.Mobile.TokenLifetimeDays, now);
+        context.Response.Cookies.Append(CookieName, session.Token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = context.Request.IsHttps,
+            Path = Path,
+            Expires = session.ExpiresAt
+        });
+    }
+
     private static string LabelFrom(HttpContext context)
     {
         var agent = context.Request.Headers.UserAgent.ToString();

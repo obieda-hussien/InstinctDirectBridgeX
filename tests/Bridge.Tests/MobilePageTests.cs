@@ -536,6 +536,55 @@ public sealed class MobilePageTests : IDisposable
         Assert.StartsWith(MobilePage.Path, MobilePage.PairPath);
     }
 
+
+    [Fact]
+    public void The_scan_page_keeps_the_code_out_of_the_url_and_out_of_the_path()
+    {
+        // The QR carries the code in the fragment, which a browser never sends to a server. So the code
+        // cannot land in this bridge's log or in the tunnel provider's, and the page that reads it needs no
+        // code segment in its path - the pairing route people open by hand is not what a scan uses.
+        Assert.Equal("/m/pair", MobilePage.PairPath);
+        Assert.Equal("/m/pair.js", MobilePage.PairScanScriptPath);
+        Assert.StartsWith(MobilePage.Path, MobilePage.PairScanScriptPath);
+
+        var page = MobilePage.PairScanPage;
+        Assert.Contains("src=\"/m/pair.js\"", page);
+        Assert.DoesNotContain("<script>", page);           // no inline script: the policy would refuse it
+        Assert.DoesNotContain("onclick", page);
+        Assert.DoesNotContain("onerror", page);
+        Assert.DoesNotContain("Code", page.Replace("carried no code", "").Replace("Reading the code", ""));
+
+        var script = MobilePage.PairScanScript;
+        Assert.Contains("location.hash", script);
+        Assert.Contains("history.replaceState", script);   // the code leaves the address bar at once
+        Assert.Contains("method: 'POST'", script);
+        Assert.Contains("/m/pair", script);
+        Assert.DoesNotContain("eval(", script);
+        Assert.DoesNotContain("innerHTML", script);
+        Assert.DoesNotContain("http://", script);
+        Assert.DoesNotContain("https://", script);
+        // Nothing in the script puts the code into a URL: the only thing that leaves is the POST body.
+        Assert.DoesNotContain("location.href", script);
+        Assert.DoesNotContain("location.assign", script);
+        Assert.DoesNotContain("fetch('/m/pair/' +", script);
+    }
+
+    [Fact]
+    public void A_redeemed_code_is_gone_before_the_answer_and_a_typo_keeps_it()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var minted = MobilePairingCodeStore.Mint(_directory, now, lifetimeMinutes: 10);
+
+        // A wrong code does not burn the one the owner is looking at.
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, "ZZZZZZZZ", now));
+        Assert.Equal(minted.Code, MobilePairingCodeStore.Read(_directory)!.Code);
+
+        // The right one works once, in either case, and is deleted before the caller is told yes.
+        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code.ToLowerInvariant(), now));
+        Assert.Null(MobilePairingCodeStore.Read(_directory));
+        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now));
+    }
+
     [Fact]
     public void The_page_escapes_everything_it_prints()
     {
