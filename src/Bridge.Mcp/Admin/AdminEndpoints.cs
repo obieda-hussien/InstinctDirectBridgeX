@@ -152,6 +152,14 @@ public static class AdminEndpoints
             return Results.Json(rows);
         });
 
+        // What the tasks are doing right now: their steps and the last lines they wrote, sanitized for a
+        // screen that is not the owner's own desk. Read-only, and loopback-only like the rest of this group.
+        group.MapGet("/progress", () =>
+        {
+            var rows = ProgressProjection.Recent(db, audit);
+            return Results.Json(rows);
+        });
+
         group.MapGet("/network", () => Results.Json(LastNetwork(db)));
 
         // The read-only page a phone can open. The link carries its own token, and this is the one place

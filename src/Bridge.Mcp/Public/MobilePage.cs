@@ -42,7 +42,11 @@ public sealed record MobileView(
     IReadOnlyList<MobileApprovalRow> Approvals,
     IReadOnlyList<MobileSession> Sessions,
     IReadOnlyList<MobileDevice> Devices,
-    IReadOnlyList<MobileAction> Actions);
+    IReadOnlyList<MobileAction> Actions,
+    /// <summary>What the tasks are actually doing: their steps and the last lines they wrote, sanitized.
+    /// Null means the caller did not ask for it, which keeps the record usable from a test that only cares
+    /// about the rest of the page.</summary>
+    IReadOnlyList<Bridge.Mcp.Admin.TaskProgress>? Progress = null);
 
 /// <summary>
 /// The page a phone can open: bridge state, paired devices, the last actions, and how many requests are
@@ -558,6 +562,11 @@ public static class MobilePage
         int waiting = 0;
         try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
 
+        // What the tasks are doing, read from the task's own steps and the journal, and sanitized on the
+        // way out. Read-only: nothing here can start, stop or change a task.
+        IReadOnlyList<Bridge.Mcp.Admin.TaskProgress> progress = Array.Empty<Bridge.Mcp.Admin.TaskProgress>();
+        try { progress = Bridge.Mcp.Admin.ProgressProjection.Recent(db, audit); } catch (Exception) { }
+
         // The calls waiting for an answer. The nonce travels with them because the phone has to sign over
         // it: it is not a secret from this page, it is what makes the signature belong to this one request.
         var approvals = new List<MobileApprovalRow>();
@@ -624,7 +633,8 @@ public static class MobilePage
             Approvals: approvals,
             Sessions: sessions,
             Devices: devices,
-            Actions: actions);
+            Actions: actions,
+            Progress: progress);
     }
 
     /// <summary>How long ago a stored timestamp was, in the units a phone screen has room for.</summary>
@@ -1090,6 +1100,46 @@ public static class MobilePage
                     .Append("</td></tr>");
             }
             html.Append("</table>");
+        }
+
+        if (view.Progress is { Count: > 0 })
+        {
+            html.Append("<h2>What it is doing</h2>");
+            foreach (var task in view.Progress)
+            {
+                var stateClass = task.State switch
+                {
+                    "running" or "queued" or "pending" => "warn",
+                    "failed" or "cancelled" or "timed_out" => "bad",
+                    _ => "ok"
+                };
+                html.Append("<table><tr><td><span class=\"").Append(stateClass).Append("\">").Append(H(task.State))
+                    .Append("</span> <code>").Append(H(task.Tool)).Append("</code> <span class=\"k\">")
+                    .Append(H(task.Age)).Append("</span>");
+                if (task.Steps.Count > 0)
+                {
+                    html.Append("<br><span class=\"k\">steps</span>");
+                    foreach (var step in task.Steps)
+                    {
+                        var stepClass = step.State switch
+                        {
+                            "running" or "pending" => "warn",
+                            "failed" or "cancelled" => "bad",
+                            _ => "ok"
+                        };
+                        html.Append("<br><span class=\"").Append(stepClass).Append("\">").Append(H(step.State))
+                            .Append("</span> ").Append(H(step.Name));
+                        if (step.When.Length > 0) html.Append(" <span class=\"k\">").Append(H(step.When)).Append("</span>");
+                    }
+                }
+                if (task.Log.Count > 0)
+                {
+                    html.Append("<br><span class=\"k\">last lines</span>");
+                    foreach (var line in task.Log)
+                        html.Append("<br><span class=\"k\">").Append(H(line)).Append("</span>");
+                }
+                html.Append("</td></tr></table>");
+            }
         }
 
         html.Append("<h2>Sessions</h2><table>");

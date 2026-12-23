@@ -167,6 +167,13 @@ try {
   check(answered, 'the bridge accepted the signed answer',
     answered ? '' : stateText.slice(0, 400));
 
+  // What the phone is allowed to read, whatever it shows: no full path and no token-shaped string. The
+  // page is sealed in transit since 1.3.0, which protects the wire; this protects the screen.
+  const shown = await page.textContent('body');
+  check(!/[A-Za-z]:\\/.test(shown || ''), 'no Windows path is shown on the phone', (shown || '').slice(0, 200));
+  check(!/\/(home|tmp|users)\/[^\s]+/i.test(shown || ''), 'no unix path is shown on the phone', (shown || '').slice(0, 200));
+  check(!/[A-Fa-f0-9]{32,}/.test(shown || ''), 'no token-shaped string is shown on the phone', (shown || '').slice(0, 200));
+
   // The journal is the authority on whether the request was answered, not the page.
   const waiting = await (await fetch(baseUrl + '/admin/confirmations', { headers: admin })).json();
   const stillWaiting = JSON.stringify(waiting).includes(asked[1]);
