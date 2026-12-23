@@ -1,3 +1,47 @@
+# Release notes - v1.9.0
+
+Published 2026-12-23 as tag `v1.9.0`, cut from `main`. `Directory.Build.props` says 1.9.0 / 1.9.0.
+
+## Pairing is two steps, and a pin says how much
+
+Pairing used to be one decision: approve a fingerprint and the peer is trusted. That answered "who" and
+never "how much", and it left the SDK's derived code - the one thing that proves both ends are looking at
+the same two keys - unread.
+
+**Verification** is now visible. The sidecar records the SDK's six-digit code with the pending peer, and the
+dashboard shows it beside the device: "code 482913 - it must match the phone". The owner compares it with
+what his phone displays before he approves anything. The code cannot approve; a peer that presents the right
+code and the wrong key is still refused.
+
+**Consent** writes a tier. `pinned-fingerprints.txt` holds `fingerprint` (a pin from before tiers, read as
+`paired`) or `fingerprint<TAB>tier`:
+
+| Tier | What it buys | How it is reached |
+| --- | --- | --- |
+| `paired` | the read-only `desktop.*` trio | **Approve key** |
+| `trusted_partner` | the same today; where a named extra capability is added, one line at a time | **Approve as partner** |
+
+`Capabilities.forTier` is the mapping, and it is a `when` over two names rather than a wildcard: a new
+capability is a decision, not something that appears because a tier exists. The SDK's `chatSandbox` ceiling
+still applies underneath, so a mislabelled record cannot widen anything.
+
+## A finished task rings the phone too
+
+The notification channel had one event - a request waiting for an answer. It now has two: a top-level task
+that reached `Completed`, `Failed` or `Canceled` and was not final at the previous sweep is news as well.
+Keyed by id and state, so a failure retried into a success is news twice, and a batch's steps are not
+separate news. Same doorbell: no payload, the page fetches the sealed state and says what happened.
+
+## Also in this release
+
+- 460 tests pass on this build.
+- `docs/OMNI-PAIRING.md` and `docs/MOBILE-NOTIFICATIONS.md` describe both changes; `OMNI-O2-DECISIONS.md`
+  marks decisions 2 and 4 as shipped.
+- mDNS discovery stays designed and **off**: `BRIDGE_OMNI_ANNOUNCE=1` is still the only way it would turn on,
+  and nothing turns it on today.
+
+---
+
 # Release notes - v1.8.0
 
 Published 2026-12-23 as tag `v1.8.0`, cut from `main`. `Directory.Build.props` says 1.8.0 / 1.8.0.

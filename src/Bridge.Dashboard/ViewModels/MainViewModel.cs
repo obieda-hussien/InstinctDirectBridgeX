@@ -898,9 +898,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         await RefreshGateAsync();
     }
 
-    private async Task AnswerOmniPeerAsync(OmniPendingPeerRow row, bool approve)
+    private async Task AnswerOmniPeerAsync(OmniPendingPeerRow row, bool approve, string? tier = null)
     {
-        var answer = await _api.AnswerOmniPeerAsync(row.Fingerprint, approve, approve ? null : null);
+        var answer = await _api.AnswerOmniPeerAsync(row.Fingerprint, approve, tier);
         if (answer is null)
         {
             ErrorText = "Could not answer about that device: " + (_api.LastError ?? "no answer")

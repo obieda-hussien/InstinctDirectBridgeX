@@ -10,7 +10,7 @@ namespace Bridge.Dashboard.ViewModels;
 /// </summary>
 public sealed class OmniPendingPeerRow
 {
-    public OmniPendingPeerRow(OmniPeerDto row, Func<OmniPendingPeerRow, bool, Task> answer)
+    public OmniPendingPeerRow(OmniPeerDto row, Func<OmniPendingPeerRow, bool, string?, Task> answer)
     {
         Fingerprint = row.Fingerprint;
         PeerId = string.IsNullOrWhiteSpace(row.PeerId) ? "a device with no name" : row.PeerId!;
@@ -19,8 +19,11 @@ public sealed class OmniPendingPeerRow
         // The six digits are what makes pairing two steps: the owner compares this with what the phone shows
         // before he approves anything. Empty when the peer did not present one.
         Code = string.IsNullOrWhiteSpace(row.PairingCode) ? "" : "code " + row.PairingCode + " - it must match the phone";
-        ApproveCommand = new RelayCommand(() => _ = answer(this, true));
-        RejectCommand = new RelayCommand(() => _ = answer(this, false));
+        ApproveCommand = new RelayCommand(() => _ = answer(this, true, null));
+        // The second tier is a second decision, not a checkbox on the first: a partner is approved on its own
+        // press, so nobody promotes a device by clicking the ordinary button twice.
+        ApproveAsPartnerCommand = new RelayCommand(() => _ = answer(this, true, "trusted_partner"));
+        RejectCommand = new RelayCommand(() => _ = answer(this, false, null));
     }
 
     public string Fingerprint { get; }
@@ -29,6 +32,7 @@ public sealed class OmniPendingPeerRow
     public string When { get; }
     public string Code { get; }
     public RelayCommand ApproveCommand { get; }
+    public RelayCommand ApproveAsPartnerCommand { get; }
     public RelayCommand RejectCommand { get; }
 
     private static string Describe(string? lastSeen, int attempts)
