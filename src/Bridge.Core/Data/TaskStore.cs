@@ -1,3 +1,4 @@
+using System.IO;
 using Bridge.Core.Domain;
 
 namespace Bridge.Core.Data;
@@ -13,6 +14,13 @@ public sealed class TaskStore
     private readonly BridgeDatabase _db;
 
     public TaskStore(BridgeDatabase db) => _db = db;
+
+    /// <summary>
+    /// The data directory the store writes to. The run loop needs it for the queues that live beside the
+    /// database - steering from the phone is one - and threading a second copy of the options through
+    /// every caller to reach the same string is how two of them end up disagreeing.
+    /// </summary>
+    public string DataDirectory => Path.GetDirectoryName(_db.DatabasePath) ?? ".";
 
     public TaskRecord Create(string toolName, string argumentsJson, string? idempotencyKey, int timeoutSeconds,
         string? parentId = null, int maxAttempts = 3, TaskState state = TaskState.Pending)

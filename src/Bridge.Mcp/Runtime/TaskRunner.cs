@@ -4,6 +4,7 @@ using Bridge.Core.Configuration;
 using Bridge.Core.Data;
 using Bridge.Core.Domain;
 using Bridge.Core.Logging;
+using Bridge.Core.Security;
 using Bridge.Engines;
 using Microsoft.Extensions.Logging;
 
@@ -137,6 +138,18 @@ public sealed class TaskRunner
         {
             index++;
             if (cancellationToken.IsCancellationRequested) break;
+
+            // Between steps is exactly where a person can still change the outcome: what the next step is
+            // asked to do, or whether it runs at all. A stop ends the batch here; a redirect is handed to
+            // the step as its instruction; a note is carried with it. Nothing in this queue can start work,
+            // approve a request or reach a tool.
+            var steering = MobileSteerStore.TakeFor(_store.DataDirectory, parent.Id, DateTimeOffset.UtcNow);
+            if (steering.Any(s => s.Action == MobileSteerStore.Stop))
+            {
+                _store.Fail(parent.Id, "stopped from the phone before step " + index + " (" + step.Tool + ")", TaskState.Canceled);
+                return (_store.Get(parent.Id)!, children);
+            }
+            var redirect = steering.LastOrDefault(s => s.Action == MobileSteerStore.Redirect);
 
             var child = _store.Create(step.Tool, step.Arguments.GetRawText(), null, timeoutSeconds ?? _options.DefaultTimeoutSeconds, parent.Id);
             var finished = await RunAsync(child, cancellationToken).ConfigureAwait(false);

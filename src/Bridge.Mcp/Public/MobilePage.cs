@@ -600,6 +600,40 @@ public static class MobilePage
             return Results.Redirect(Path, permanent: false);
         });
 
+        // Steering a session that is already running: a note, a redirect of the next step, or a stop. The
+        // schema is fixed - task id, one of three words, 500 characters - and nothing here reaches a tool,
+        // starts work or answers a request. Every entry is journalled with what it said and to which task.
+        app.MapPost(Path + "/steer", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+
+            var form = await context.Request.ReadFormAsync();
+            var action = form["action"].ToString();
+            if (!MobileSteerStore.IsAction(action))
+                return Results.Text("That is not a steering action.", "text/plain; charset=utf-8", statusCode: 400);
+
+            var taskId = form["task"].ToString().Trim();
+            if (taskId.Length == 0)
+                return Results.Text("A steering action names the session it is for.", "text/plain; charset=utf-8", statusCode: 400);
+
+            var steer = MobileSteerStore.Add(options.DataDirectory, taskId, action, form["text"], now);
+            if (steer is null)
+                return Results.Redirect(Path, permanent: false);
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            audit.Record("mobile", "mobile.steer", steer.Action, target: steer.TaskId,
+                detail: "from " + session.Label + ": " + steer.Action + " for " + Short(steer.TaskId));
+            return Results.Redirect(Path, permanent: false);
+        });
+
         app.MapGet(Path, (HttpContext context) =>
         {
             Harden(context.Response);
@@ -1391,7 +1425,16 @@ public static class MobilePage
             html.Append("<form method=\"post\" action=\"").Append(Path).Append("/note\" class=\"noteform\">")
                 .Append("<input type=\"hidden\" name=\"task\" value=\"").Append(H(session.Id)).Append("\">")
                 .Append("<input name=\"text\" maxlength=\"500\" placeholder=\"a line for this session\" autocomplete=\"off\">")
-                .Append("<button type=\"submit\">Send</button></form></div>");
+                .Append("<button type=\"submit\">Send</button></form>");
+            // Steering: the same 500 characters, two more verbs. A stop is a form of its own so it is one
+            // tap and cannot be typed into by accident, and a redirect is a note that changes the next step.
+            html.Append("<form method=\"post\" action=\"").Append(Path).Append("/steer\" class=\"noteform\">")
+                .Append("<input type=\"hidden\" name=\"task\" value=\"").Append(H(session.Id)).Append("\">")
+                .Append("<input name=\"text\" maxlength=\"500\" placeholder=\"redirect the next step\" autocomplete=\"off\">")
+                .Append("<button type=\"submit\" name=\"action\" value=\"").Append(MobileSteerStore.Redirect)
+                .Append("\">Redirect</button>")
+                .Append("<button type=\"submit\" name=\"action\" value=\"").Append(MobileSteerStore.Stop)
+                .Append("\" formnovalidate>Stop</button></form></div>");
         }
         html.Append("</section>");
 
