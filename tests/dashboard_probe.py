@@ -241,7 +241,7 @@ def qr_text(path, region=None):
     if region is not None:
         x, y, width, height = region
         left = max(0, x - 80)
-        top = max(0, y - 300)
+        top = max(0, y - 340)
         right = min(image.shape[1], x + max(width, 80) + 420)
         bottom = min(image.shape[0], y + height + 10)
         if right > left and bottom > top:
@@ -562,10 +562,12 @@ def main():
         if qr["screenshot"] and os.path.exists(qr["screenshot"]):
             qr["decoded"] = qr_text(qr["screenshot"], qr.get("button_rect"))
         qr["attempts"].append(bool(qr["decoded"]))
+        # Scrolling to the very bottom of the tab is the wrong direction: the QR sits above the buttons,
+        # so the end of the page pushes it off the top. Nudge up one page at a time instead.
         for attempt in range(2, 5):
             if qr["decoded"]:
                 break
-            call(token, "desktop.send_keys", {"chord": "ctrl+end"})
+            call(token, "desktop.send_keys", {"chord": "pageup"})
             time.sleep(1.2)
             entry_qr2 = capture(token, handle, "pairing-%02d-qr-scrolled" % attempt, report)
             if entry_qr2.get("copied_to") and os.path.exists(entry_qr2.get("copied_to")):
