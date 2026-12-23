@@ -246,19 +246,17 @@ public static class BridgeHost
         // disclosure rule as /health - it says nothing about the machine beyond how to reach it.
         app.MapInstallDocument(options, app.Services.GetRequiredService<TunnelState>());
 
-        // The read-only page a phone can open. Mounted only when the owner turned it on: while it is off
-        // the path is not registered, so it answers 404 like any other unknown path.
-        if (options.Mobile.Enabled)
-        {
-            // No token is minted at startup any more: a phone pairs with a one-time code and gets its own
-            // session. The old single-token store is gone with it, so there is one source of truth for who
-            // may open this page and one place that says when it stops.
-            logger.LogInformation("Mobile page {Path} is on (pairing code only, one session per phone)", Bridge.Mcp.Public.MobilePage.Path);
-            app.MapMobilePage(options, db, runtime, audit,
-                app.Services.GetRequiredService<OmniSidecarHost>(),
-                app.Services.GetRequiredService<TunnelState>(),
-                app.Services.GetRequiredService<ConfirmationGate>());
-        }
+        // The read-only page a phone can open. Mapped whether it is on or off, and gated per request: an
+        // off page answers 404 exactly like a path that was never mapped, but turning it on is a switch
+        // rather than a restart. No token is minted at startup any more: a phone pairs with a one-time
+        // code and gets its own session, so there is one source of truth for who may open this page and
+        // one place that says when it stops.
+        logger.LogInformation("Mobile page {Path} is {State}", Bridge.Mcp.Public.MobilePage.Path,
+            options.Mobile.Enabled ? "on (pairing code only, one session per phone)" : "off");
+        app.MapMobilePage(options, db, runtime, audit,
+            app.Services.GetRequiredService<OmniSidecarHost>(),
+            app.Services.GetRequiredService<TunnelState>(),
+            app.Services.GetRequiredService<ConfirmationGate>());
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();

@@ -105,6 +105,10 @@ public sealed class AdminApiClient : IDisposable
     public Task<MobileStatusDto?> GetMobileAsync(CancellationToken ct = default)
         => GetAsync<MobileStatusDto>("/mobile", ct);
 
+    /// <summary>Turns the phone page on or off. The host writes the setting and applies it at once.</summary>
+    public Task<MobileEnableResultDto?> SetMobileEnabledAsync(bool enabled, CancellationToken ct = default)
+        => SendAsync<MobileEnableResultDto>(HttpMethod.Post, "/mobile/enable", JsonContent.Create(new { enabled }), ct);
+
     /// <summary>Issues a new link and kills the previous one at the same moment.</summary>
     public Task<MobileStatusDto?> RevokeMobileSessionAsync(string id, CancellationToken ct = default)
         => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/session/" + Uri.EscapeDataString(id) + "/revoke", JsonContent.Create(new { }), ct);
@@ -347,6 +351,8 @@ public sealed record ConfirmationSwitchDto(bool Enabled, bool Previous);
 /// The OmniLink peer as the host reports it. "unavailable" carries a reason, so the dashboard can say why
 /// instead of showing an empty panel; the fingerprint is the value the owner types into the phone.
 /// </summary>
+public sealed record MobileEnableResultDto(bool Enabled, bool Previous, string? Config, string? Error);
+
 public sealed record OmniPeerDto(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts);
 
 public sealed record OmniPeersDto(

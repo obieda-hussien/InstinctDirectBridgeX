@@ -39,6 +39,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand CopyMobileLinkCommand { get; }
     public RelayCommand RegenerateMobileLinkCommand { get; }
     public RelayCommand SignOutEveryPhoneCommand { get; }
+
+    /// <summary>The switch that replaces a hand edit of bridge.config.json and a restart.</summary>
+    public RelayCommand EnablePhonePageCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -57,6 +60,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CopyMobileLinkCommand = new RelayCommand(() => _ = CopyMobileLinkAsync());
         RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
         SignOutEveryPhoneCommand = new RelayCommand(() => _ = SignOutEveryPhoneAsync());
+        EnablePhonePageCommand = new RelayCommand(() => _ = EnablePhonePageAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -903,6 +907,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         await RefreshAsync();
     }
 
+    private async Task EnablePhonePageAsync()
+    {
+        var result = await _api.SetMobileEnabledAsync(true);
+        if (result is null)
+        {
+            ErrorText = "Could not turn the phone page on: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        ErrorText = "";
+        await RefreshAsync();
+        // The page is on, so give him the thing he actually needs next: a code, and with it the link and
+        // the picture. One press, then a phone pointed at the screen.
+        if (string.IsNullOrWhiteSpace(MobilePairingCode)) await RegenerateMobileLinkAsync();
+    }
+
     private async Task CreatePairingAsync()
     {
         var pairing = await _api.CreatePairingAsync();
@@ -959,8 +978,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             MobileLink = "-";
             MobilePairingCode = "";
             RefreshPairingQr();
-            MobileHint = "The page is off. Set mobile.enabled to true in bridge.config.json (or BRIDGE_Mobile__Enabled=true) "
-                + "and restart the bridge to publish it. While it is off, nothing answers at its address.";
+            MobileHint = "The page is off, so nothing answers at its address. Press Enable phone page: it turns the page on "
+                + "now, without a restart, and gives you a code and a QR to pair with.";
             return;
         }
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)

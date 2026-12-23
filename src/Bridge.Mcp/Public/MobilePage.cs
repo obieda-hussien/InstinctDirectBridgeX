@@ -282,6 +282,21 @@ public static class MobilePage
     public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
         BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
     {
+        // The switch is read on every request, not once at startup. An off page answers 404 for everything
+        // under its path - the same answer a path that was never mapped gives - so nothing about it is
+        // reachable while it is off, and turning it on does not need the process restarted.
+        app.UseWhen(
+            context => context.Request.Path.StartsWithSegments(Path, StringComparison.OrdinalIgnoreCase),
+            branch => branch.Use(async (context, next) =>
+            {
+                if (!options.Mobile.Enabled)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+                await next();
+            }));
+
         // The link the dashboard hands over carries a short one-time code, never the session token: a URL
         // ends up in the tunnel provider's request log, in a screenshot and in a chat, and the token in it
         // would be good for its whole lifetime. A code that dies on first use costs nothing when it leaks.
@@ -430,6 +445,17 @@ public static class MobilePage
             catch (System.Text.Json.JsonException)
             {
                 return Results.Json(new { error = "the answer was not JSON" }, statusCode: 400);
+            }
+
+            // A phone answers what a phone should answer. This is checked here, before the signature, so
+            // the rule holds whatever the page renders and whoever holds a valid key.
+            if (!ConfirmationGate.PhoneAnswerable(pending.Tool))
+            {
+                audit.Record("mobile", "mobile.approval", "refused", toolName: pending.Tool, target: pending.Target,
+                    detail: "answered on the machine only: " + pending.Tool + " is not a phone decision");
+                return Results.Json(
+                    new { error = "this request has to be answered on the machine" },
+                    statusCode: 403);
             }
 
             if (!MobileApproval.Verify(session.PublicKey, pending.Id, pending.Nonce, decision, signature))
@@ -1269,8 +1295,15 @@ public static class MobilePage
             {
                 html.Append("<div class=\"req\" data-request=\"\"><p class=\"ask\" dir=\"rtl\">")
                     .Append(H(PlainWhat(approval.Tool, approval.Target))).Append("</p><div class=\"meta\">#")
-                    .Append(H(Short(approval.Id))).Append(" &middot; asked ").Append(H(approval.Age)).Append("</div>")
-                    .Append("<div class=\"actions\"><button data-id=\"").Append(H(approval.Id))
+                    .Append(H(Short(approval.Id))).Append(" &middot; asked ").Append(H(approval.Age)).Append("</div>");
+                if (!ConfirmationGate.PhoneAnswerable(approval.Tool))
+                {
+                    // The server refuses this one anyway; the page says so instead of offering a button
+                    // that could only fail.
+                    html.Append("<p class=\"meta\">This one is answered on the machine.</p></div>");
+                    continue;
+                }
+                html.Append("<div class=\"actions\"><button data-id=\"").Append(H(approval.Id))
                     .Append("\" data-nonce=\"").Append(H(approval.Nonce))
                     .Append("\" data-decision=\"approve\" class=\"ap\">Approve</button>")
                     .Append("<button data-id=\"").Append(H(approval.Id))

@@ -218,6 +218,44 @@ public sealed class ConfirmationGate
         return segments;
     }
 
+    /// <summary>
+    /// Requests a phone may not answer, whatever the page offers.
+    ///
+    /// The phone's approval is a signature over a nonce, and it is real authority. That is exactly why the
+    /// set of things it can authorise has to be a rule in this process and not a list of buttons in a
+    /// template: a phone is the device most likely to be lost, borrowed or looked over a shoulder, and the
+    /// answers it can give are the ones that are small, local and reversible. Starting a shell, opening or
+    /// closing the tunnel, changing a firewall rule or writing an environment variable is none of those -
+    /// those are answered on the machine, by someone sitting at it.
+    /// </summary>
+    private static readonly string[] MachineOnly =
+    {
+        "shell.run", "shell.run_elevated", "tasks.start",
+        "system.env_set", "system.env_set_machine",
+        "network.firewall", "network.port_map_add", "network.port_map_remove",
+        "ngrok.authtoken", "tunnel.start", "tunnel.stop",
+        "profile.set", "elevation.set"
+    };
+
+    /// <summary>
+    /// True when a request for this tool may be answered from a phone. Unknown or empty names are refused:
+    /// the answer to "may a phone authorise this" has to be a yes that somebody wrote down.
+    /// </summary>
+    public static bool PhoneAnswerable(string? toolName)
+    {
+        if (string.IsNullOrWhiteSpace(toolName)) return false;
+        var name = toolName.Trim().ToLowerInvariant();
+        if (MachineOnly.Contains(name)) return false;
+        // A name that carries one of these is a change to the machine's configuration or its credentials,
+        // not to a file the owner was already looking at.
+        foreach (var word in new[] { "credential", "secret", "token", "password", "elevation", "firewall", "tunnel" })
+            if (name.Contains(word, StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    /// <summary>The tools a phone can never answer, for the dashboard and for the tests.</summary>
+    public static string[] MachineOnlyTools() => MachineOnly;
+
     public static string[] CoveredTools() => AlwaysConfirm
         .Concat(new[] { "any tool whose name says delete, remove, kill, uninstall, wipe, purge, truncate, revoke, reset or terminate" })
         .ToArray();

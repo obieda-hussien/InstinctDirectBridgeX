@@ -510,6 +510,9 @@
                                                MaxWidth="320" Margin="12,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <!-- The first thing anybody does. It writes the setting and applies it, so the
+                                         page answers without a restart and without a config file being opened. -->
+                                    <Button Content="Enable phone page" Command="{Binding EnablePhonePageCommand}" Margin="0,0,8,0" />
                                     <Button Content="Copy the link" Command="{Binding CopyMobileLinkCommand}" Margin="0,0,8,0" />
                                     <Button Content="New code" Command="{Binding RegenerateMobileLinkCommand}" Margin="0,0,8,0" />
                                     <Button Content="Sign out every phone" Command="{Binding SignOutEveryPhoneCommand}" />

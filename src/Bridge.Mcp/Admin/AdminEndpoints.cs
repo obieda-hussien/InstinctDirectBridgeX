@@ -206,6 +206,20 @@ public static class AdminEndpoints
         // A code for the phone to type once. Short-lived and single use; asking for a new one replaces
         // whatever was there, so a code read out over someone's shoulder stops working the moment the
         // owner presses the button again.
+        // The switch that used to be a hand edit and a restart. It writes the file the next start reads
+        // and applies the value to the running options, so the page answers the moment it is pressed.
+        group.MapPost("/mobile/enable", (MobileEnable request) =>
+        {
+            var wanted = request?.Enabled ?? true;
+            var previous = options.Mobile.Enabled;
+            var path = BridgeConfigWriter.SetMobileEnabled(options.DataDirectory, wanted);
+            options.Mobile.Enabled = wanted;
+            audit.Record("dashboard", "mobile.setting", "changed",
+                detail: "the phone page was " + (wanted ? "enabled" : "disabled") +
+                        " (was " + (previous ? "enabled" : "disabled") + "); written to " + path);
+            return Results.Json(new { enabled = options.Mobile.Enabled, previous, config = path });
+        });
+
         group.MapPost("/mobile/pairing", (TunnelState tunnel) =>
         {
             var code = MobilePairingCodeStore.Mint(options.DataDirectory, DateTimeOffset.UtcNow);
@@ -587,3 +601,6 @@ public sealed record ConfirmationDecision(string? Decision);
 
 /// <summary>Which peer key the owner is answering about.</summary>
 public sealed record PeerDecision(string? Fingerprint);
+
+/// <summary>Whether the phone page should be on.</summary>
+public sealed record MobileEnable(bool? Enabled);

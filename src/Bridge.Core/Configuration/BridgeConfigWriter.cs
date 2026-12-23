@@ -34,6 +34,27 @@ public static class BridgeConfigWriter
         return path;
     }
 
+    /// <summary>
+    /// Sets Mobile:Enabled and returns the file written. The phone page used to be a hand edit and a
+    /// restart; this is the edit, and the host applies it to the running options so the restart is not
+    /// needed either.
+    /// </summary>
+    public static string SetMobileEnabled(string dataDirectory, bool enabled)
+    {
+        var path = BridgeConfigLoader.WriteDefaultConfigIfMissing(dataDirectory);
+        var root = Read(path);
+
+        if (root["Mobile"] is not JsonObject mobile)
+        {
+            mobile = new JsonObject();
+            root["Mobile"] = mobile;
+        }
+        mobile["Enabled"] = enabled;
+
+        Write(path, root);
+        return path;
+    }
+
     private static JsonObject Read(string path)
     {
         try
