@@ -601,11 +601,23 @@ public static class MobilePage
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Strict,
-            Secure = context.Request.IsHttps,
+            Secure = SecureCookie(context, options),
             Path = Path,
             Expires = session.ExpiresAt
         });
     }
+
+    /// <summary>
+    /// Whether the session cookie carries <c>Secure</c>.
+    ///
+    /// True when the browser reached us over TLS - and true when the request arrived on the tunnel origin
+    /// port, because there the provider terminates TLS for the public side and hands this process plain
+    /// loopback: <c>Request.IsHttps</c> is false while the phone is on https. Reading only IsHttps meant
+    /// every phone that paired through the tunnel got a cookie the browser would happily send over plain
+    /// http to the same host.
+    /// </summary>
+    internal static bool SecureCookie(HttpContext context, BridgeOptions options)
+        => context.Request.IsHttps || context.Connection.LocalPort == options.Tunnel.OriginPort;
 
     /// <summary>
     /// What the owner is being asked to allow, in one sentence, in the language he reads first.
