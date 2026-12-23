@@ -556,24 +556,22 @@ def main():
         # always repaint before the capture. So: scroll, then look up to three times, and keep the last
         # capture. A retry here is not a lowered standard - the QR is deterministic, and what is flaky is
         # whether the pixels of the card were in the frame when the shutter went.
+        # The card can be anywhere on this tab, and the window is one screen tall. So sweep the tab from
+        # the top, one page at a time, and decode the whole frame each time: guessing a scroll direction
+        # is what made this check flaky, and a sweep is the same cost with no guess in it.
         qr["attempts"] = []
-        entry_qr = capture(token, handle, "pairing-01-qr", report)
-        qr["screenshot"] = entry_qr.get("copied_to")
-        if qr["screenshot"] and os.path.exists(qr["screenshot"]):
-            qr["decoded"] = qr_text(qr["screenshot"], qr.get("button_rect"))
-        qr["attempts"].append(bool(qr["decoded"]))
-        # Scrolling to the very bottom of the tab is the wrong direction: the QR sits above the buttons,
-        # so the end of the page pushes it off the top. Nudge up one page at a time instead.
-        for attempt in range(2, 5):
+        call(token, "desktop.send_keys", {"chord": "ctrl+home"})
+        time.sleep(1.2)
+        for attempt in range(1, 5):
+            entry_qr = capture(token, handle, "pairing-%02d-qr" % attempt, report)
+            if entry_qr.get("copied_to") and os.path.exists(entry_qr["copied_to"]):
+                qr["decoded"] = qr_text(entry_qr["copied_to"])
+                qr["screenshot"] = entry_qr["copied_to"]
+            qr["attempts"].append(bool(qr["decoded"]))
             if qr["decoded"]:
                 break
-            call(token, "desktop.send_keys", {"chord": "pageup"})
+            call(token, "desktop.send_keys", {"chord": "pagedown"})
             time.sleep(1.2)
-            entry_qr2 = capture(token, handle, "pairing-%02d-qr-scrolled" % attempt, report)
-            if entry_qr2.get("copied_to") and os.path.exists(entry_qr2.get("copied_to")):
-                qr["decoded"] = qr_text(entry_qr2["copied_to"], qr.get("button_rect"))
-                qr["screenshot"] = entry_qr2["copied_to"]
-            qr["attempts"].append(bool(qr["decoded"]))
         qr["code"] = mobile_code_on_disk()
         expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
         qr["ok"] = bool(expected) and qr["decoded"] == expected
