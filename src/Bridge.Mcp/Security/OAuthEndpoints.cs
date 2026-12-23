@@ -302,7 +302,7 @@ public static class OAuthEndpoints
     /// spare. Without it the endpoint buffered whatever arrived, so an unauthenticated caller could make
     /// the bridge hold a body as large as the server's own limit for no reason.
     /// </summary>
-    private const long MaxJsonBytes = 16 * 1024;
+    internal const long MaxJsonBytes = 16 * 1024;
 
     private static async Task<System.Text.Json.JsonElement?> ReadJsonAsync(HttpRequest request)
     {

@@ -128,6 +128,19 @@ try {
   const approve = page.locator(`button[data-decision="approve"][data-id="${asked[1]}"]`);
   check(await approve.count() === 1, 'the waiting request is on the page with an Approve button');
 
+  // What the row says: a sentence about what is going to happen to the machine, in the language the
+  // owner reads first - not the tool's name and a full path. This is checked in a real browser because
+  // the sentence is the part a person actually reads before pressing a button.
+  const row = await page.evaluate((id) => {
+    const button = document.querySelector(`button[data-decision="approve"][data-id="${id}"]`);
+    const cell = button && button.closest('td');
+    return cell ? cell.innerText : '';
+  }, asked[1]);
+  check(/[\u0600-\u06FF]/.test(row), 'the waiting request is explained in Arabic, not in a tool name', row.slice(0, 160));
+  check(!row.includes('filesystem.write_text'), 'the tool name is not what the owner reads', row.slice(0, 160));
+  check(!row.includes(target), 'the full path is not on the page', row.slice(0, 200));
+  check(row.includes(target.split(/[\\/]/).pop()), 'the file is named, without its directory', row.slice(0, 160));
+
   await approve.first().click();
 
   // Success reloads the page and the request is no longer waiting, so the button disappears. Anything
