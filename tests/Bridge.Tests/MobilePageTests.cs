@@ -141,15 +141,20 @@ public sealed class MobilePageTests : IDisposable
             new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
             Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
 
+        var shell = MobilePage.Shell();
         var html = MobilePage.Render(view);
 
-        // The only script on the page is the file, loaded from this origin. No inline body, no handler
-        // attributes, no javascript: URL - those are what a policy cannot save you from.
-        Assert.Contains("<script src=\"" + MobilePage.ScriptPath + "\"", html);
-        Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(" onclick", html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(" onsubmit", html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+        // The only script on the page is the file, loaded from this origin - and it is in the shell,
+        // because the contents arrive sealed and are drawn by that script. Neither part carries an inline
+        // body, a handler attribute or a javascript: URL: those are what a policy cannot save you from.
+        Assert.Contains("<script src=\"" + MobilePage.ScriptPath + "\"", shell);
+        foreach (var part in new[] { shell, html })
+        {
+            Assert.DoesNotContain("<script>", part, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" onclick", part, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" onsubmit", part, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("javascript:", part, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]
@@ -215,7 +220,9 @@ public sealed class MobilePageTests : IDisposable
             "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
             Array.Empty<MobileSession>(), Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
 
-        var html = MobilePage.Render(view);
+        // The head lives in the shell now, and the shell is what a phone receives: the contents arrive
+        // sealed afterwards. What the home screen needs has to be in the shell or iOS never sees it.
+        var html = MobilePage.Shell();
         Assert.Contains("rel=\"manifest\" href=\"" + MobilePage.ManifestPath + "\"", html);
         Assert.Contains("apple-mobile-web-app-capable", html);
         Assert.Contains("apple-touch-icon", html);
@@ -223,6 +230,9 @@ public sealed class MobilePageTests : IDisposable
         // A finger is not a mouse, and 16px is the size below which iOS zooms the page on focus.
         Assert.Contains("min-height:44px", html);
         Assert.Contains("font-size:16px", html);
+        // The shell carries no state: no device name, no session, no request. It is the same bytes for
+        // every phone, which is what makes it safe to serve through a provider that terminates TLS.
+        Assert.DoesNotContain("this machine", html);
     }
 
     [Fact]
@@ -400,7 +410,12 @@ public sealed class MobilePageTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(script));
         Assert.DoesNotContain("eval(", script);
         Assert.DoesNotContain("new Function", script);
-        Assert.DoesNotContain("innerHTML", script);
+        // One innerHTML assignment, and it is the decrypted page the bridge rendered and escaped, not
+        // anything the phone built out of a response. The count is asserted so a second one cannot appear
+        // quietly: a page that starts writing markup from data is a page that has to be re-reviewed.
+        Assert.Equal(1, script.Split("innerHTML").Length - 1);
+        Assert.Contains("host.innerHTML = html;", script);
+        Assert.Contains("open(envelope, keys.state).then(draw)", script);
         // It talks to this origin only: no absolute URL, no protocol-relative one.
         Assert.DoesNotContain("http://", script);
         Assert.DoesNotContain("https://", script);

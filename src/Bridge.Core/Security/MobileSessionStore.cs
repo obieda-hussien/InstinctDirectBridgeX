@@ -9,7 +9,14 @@ namespace Bridge.Core.Security;
 /// </summary>
 public sealed record MobileSessionState(
     string Id, string Token, string Label, DateTimeOffset CreatedAt, DateTimeOffset LastUsedAt, DateTimeOffset ExpiresAt,
-    string? PublicKey = null)
+    string? PublicKey = null,
+    /// <summary>
+    /// The phone's ECDH public key, which the page registers at pairing. The bridge encrypts the page's
+    /// contents to it, so what travels through the tunnel provider is ciphertext: it can drop it, and it
+    /// can see how large it is, and that is all. A separate key from the signing one on purpose - an
+    /// ECDSA key signs and cannot derive a shared secret.
+    /// </summary>
+    string? StateKey = null)
 {
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 }
@@ -111,6 +118,21 @@ public static class MobileSessionStore
             var index = all.FindIndex(s => s.Token == token);
             if (index < 0) return false;
             all[index] = all[index] with { PublicKey = publicKey };
+            Write(dataDirectory, all);
+            return true;
+        }
+    }
+
+    /// <summary>Records the public half of the phone's key-agreement key, against that session only.</summary>
+    public static bool SetStateKey(string dataDirectory, string? token, string? stateKey)
+    {
+        if (string.IsNullOrWhiteSpace(stateKey)) return false;
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).ToList();
+            var index = all.FindIndex(s => s.Token == token);
+            if (index < 0) return false;
+            all[index] = all[index] with { StateKey = stateKey };
             Write(dataDirectory, all);
             return true;
         }

@@ -92,6 +92,18 @@ try {
   const keyState = await page.textContent('#key-state');
   check(/holds a signing key/.test(keyState || ''), 'the browser generated a key and the bridge accepted it', keyState);
 
+  // What the tunnel provider sees. The page arrives as a shell and its contents as a sealed envelope:
+  // this reads the envelope straight off the wire, the way a provider in the middle would, and asserts
+  // there is nothing readable in it.
+  const wire = await page.evaluate(async () => {
+    const response = await fetch('/m/state.json', { credentials: 'same-origin' });
+    return { status: response.status, text: await response.text() };
+  });
+  check(wire.status === 200 && wire.text.includes('ECDH-ES-256-GCM'),
+    'the page contents arrive sealed, not as readable HTML', wire.text.slice(0, 160));
+  check(!wire.text.includes('Waiting for you') && !wire.text.includes('filesystem'),
+    'the waiting request is not readable on the wire', wire.text.slice(0, 200));
+
   // It installs on a home screen: the manifest has to be reachable, say where to start, and the page has
   // to fit a 360 pixel screen without a sideways scroll.
   const manifest = await page.evaluate(() => fetch('/m/manifest.webmanifest').then((r) => r.json()));

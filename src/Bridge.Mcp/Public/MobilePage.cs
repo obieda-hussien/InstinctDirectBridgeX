@@ -77,6 +77,12 @@ public static class MobilePage
     /// </summary>
     public const string PairScanScriptPath = PairPath + ".js";
 
+    /// <summary>Where the page fetches its contents: sealed to the phone's key, never in the clear.</summary>
+    public const string StatePath = Path + "/state.json";
+
+    /// <summary>Where the phone registers the key its page is encrypted to. Under Path, so one allow-list entry.</summary>
+    public const string StateKeyPath = Path + "/statekey";
+
     /// <summary>The page's own script. Served from here so the policy can say 'self' and nothing else.</summary>
     public const string ScriptPath = Path + "/app.js";
 
@@ -420,18 +426,60 @@ public static class MobilePage
 
         // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
         // watch. Read-only, same cookie, same rule - no token in the URL, and nothing here can act.
-        app.MapGet(Path + "/state.json", (HttpContext context) =>
+        // What the page shows, sealed to the phone's key. There is no plaintext variant: a cookie that
+        // has not registered a key gets 409 and nothing else, because a fallback is exactly the door an
+        // attacker holding a stolen cookie would use to read the page the way it used to be served.
+        app.MapGet(StatePath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var token = context.Request.Cookies[CookieName];
+            var session = MobileSessionStore.Find(options.DataDirectory, token, now);
+            if (session is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+
+            if (!MobileStateEnvelope.TryReadPublicKey(session.StateKey, out var phoneKey))
+                return Results.Json(new { error = "register a state key first", key = StateKeyPath }, statusCode: 409);
+
+            MobileSessionStore.Touch(options.DataDirectory, token, now);
+            context.Response.Headers.CacheControl = "no-store";
+            var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
+            var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel);
+            var html = Render(view);
+            return Results.Content(MobileStateEnvelope.Seal(html, phoneKey), "application/json; charset=utf-8");
+        });
+
+        // The phone's key-agreement key, made in the browser and never exported. It cannot approve
+        // anything: it is what the page's own contents are encrypted to, and it is recorded against this
+        // session only, so one phone cannot read another phone's page.
+        app.MapPost(StateKeyPath, async (HttpContext context) =>
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
             if (MobileSessionStore.Find(options.DataDirectory, token, now) is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
-            MobileSessionStore.Touch(options.DataDirectory, token, now);
-            context.Response.Headers.CacheControl = "no-store";
-            var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
-            var state = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel);
-            return Results.Json(throughTunnel ? Redact(state) : state);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Json(new { error = "that body is too large" }, statusCode: 413);
+
+            string body;
+            using (var reader = new StreamReader(context.Request.Body))
+                body = await reader.ReadToEndAsync();
+
+            if (!MobileStateEnvelope.TryReadPublicKey(body, out _))
+                return Results.Json(new { error = "that is not a P-256 public key" }, statusCode: 400);
+
+            if (!MobileSessionStore.SetStateKey(options.DataDirectory, token, body))
+                return Results.Json(new { error = "no session to attach the key to" }, statusCode: 401);
+
+            audit.Record("mobile", "mobile.statekey", "registered",
+                detail: "a state key was registered by " + LabelFrom(context));
+            return Results.Json(new { ok = true });
         });
 
         // The page's one write: a line for a running session. It cannot start work, change a switch or
@@ -472,8 +520,9 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
-            var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
-            return Results.Content(Render(Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel)), "text/html; charset=utf-8");
+            // A shell, and only a shell: the contents arrive sealed on the next request. Serving them
+            // here would put them in the clear through a provider that terminates TLS.
+            return Results.Content(Shell(), "text/html; charset=utf-8");
         });
     }
 
@@ -698,8 +747,6 @@ public static class MobilePage
     public const string Script = """
         (function () {
           'use strict';
-          var status = document.getElementById('key-state');
-          function say(text) { if (status) { status.textContent = text; } }
 
           // Installing this page on a phone needs a service worker; the one served here caches nothing.
           if ('serviceWorker' in navigator) {
@@ -710,10 +757,18 @@ public static class MobilePage
             });
           }
 
+          function say(text) {
+            var status = document.getElementById('key-state');
+            if (status) { status.textContent = text; }
+          }
+
           if (!window.crypto || !window.crypto.subtle || !window.indexedDB) {
-            say('This browser cannot hold a signing key, so approvals cannot be signed here. Reading still works.');
+            var app = document.getElementById('app');
+            if (app) { app.textContent = 'This browser cannot decrypt this page, so it cannot show it. Use a current browser.'; }
             return;
           }
+
+          var INFO = new window.TextEncoder().encode('bridge-mobile-state-v1');
 
           function openDb() {
             return new Promise(function (resolve, reject) {
@@ -724,17 +779,17 @@ public static class MobilePage
             });
           }
 
-          function readKey(db) {
+          function readKey(db, name) {
             return new Promise(function (resolve, reject) {
-              var request = db.transaction('keys', 'readonly').objectStore('keys').get('signing');
+              var request = db.transaction('keys', 'readonly').objectStore('keys').get(name);
               request.onsuccess = function () { resolve(request.result || null); };
               request.onerror = function () { reject(request.error); };
             });
           }
 
-          function writeKey(db, value) {
+          function writeKey(db, name, value) {
             return new Promise(function (resolve, reject) {
-              var request = db.transaction('keys', 'readwrite').objectStore('keys').put(value, 'signing');
+              var request = db.transaction('keys', 'readwrite').objectStore('keys').put(value, name);
               request.onsuccess = function () { resolve(value); };
               request.onerror = function () { reject(request.error); };
             });
@@ -746,24 +801,57 @@ public static class MobilePage
             return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
           }
 
-          // The key is made once and kept here. extractable:false means the browser will not hand the
-          // private half back to this script or to anything else on the page.
-          function ensureKey(db) {
-            return readKey(db).then(function (stored) {
+          function fromBase64Url(text) {
+            var normal = String(text).replace(/-/g, '+').replace(/_/g, '/');
+            while (normal.length % 4) { normal += '='; }
+            var binary = window.atob(normal);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) { bytes[i] = binary.charCodeAt(i); }
+            return bytes;
+          }
+
+          // Two keys, on purpose. One signs approvals and is ECDSA; the other is what this page's own
+          // contents are encrypted to, and it is ECDH because a signing key cannot derive a secret. Both
+          // are made in this browser with extractable:false, so neither private half can leave it.
+          function ensureSigningKey(db) {
+            return readKey(db, 'signing').then(function (stored) {
               if (stored && stored.pair && stored.pair.privateKey) { return stored; }
               return window.crypto.subtle
                 .generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
                 .then(function (pair) {
                   return window.crypto.subtle.exportKey('jwk', pair.publicKey).then(function (jwk) {
                     var record = { pair: pair, jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } };
-                    return writeKey(db, record);
+                    return writeKey(db, 'signing', record);
                   });
                 });
             });
           }
 
-          function register(record) {
+          function ensureStateKey(db) {
+            return readKey(db, 'state').then(function (stored) {
+              if (stored && stored.pair && stored.pair.privateKey) { return stored; }
+              return window.crypto.subtle
+                .generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+                .then(function (pair) {
+                  return window.crypto.subtle.exportKey('jwk', pair.publicKey).then(function (jwk) {
+                    var record = { pair: pair, jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } };
+                    return writeKey(db, 'state', record);
+                  });
+                });
+            });
+          }
+
+          function registerSigningKey(record) {
             return window.fetch('/m/key', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify(record.jwk)
+            });
+          }
+
+          function registerStateKey(record) {
+            return window.fetch('/m/statekey', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
@@ -786,14 +874,78 @@ public static class MobilePage
               });
           }
 
-          var ready = openDb().then(ensureKey).then(function (record) {
-            return register(record).then(function () { return record; });
+          // The page arrives sealed: an ephemeral key from the bridge, a shared secret only this browser
+          // can derive, and AES-256-GCM over the contents. Nothing in it is readable in transit, and a
+          // modified envelope fails to decrypt instead of showing something false.
+          function open(envelope, record) {
+            if (!envelope || envelope.alg !== 'ECDH-ES-256-GCM' || !envelope.epk) {
+              throw new Error('unknown envelope');
+            }
+            var epk = { kty: envelope.epk.kty, crv: envelope.epk.crv, x: envelope.epk.x, y: envelope.epk.y, ext: true };
+            return window.crypto.subtle
+              .importKey('jwk', epk, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+              .then(function (publicKey) {
+                return window.crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, record.pair.privateKey, 256);
+              })
+              .then(function (shared) {
+                return window.crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+              })
+              .then(function (ikm) {
+                return window.crypto.subtle.deriveKey(
+                  { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: INFO },
+                  ikm, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+              })
+              .then(function (key) {
+                return window.crypto.subtle.decrypt(
+                  { name: 'AES-GCM', iv: fromBase64Url(envelope.iv) }, key, fromBase64Url(envelope.ct));
+              })
+              .then(function (plain) { return new window.TextDecoder().decode(plain); });
+          }
+
+          function draw(html) {
+            var host = document.getElementById('app');
+            if (!host) { return; }
+            // The contents are the server's own rendered and escaped output, sealed and authenticated on
+            // the way here; the phone never builds any of it. Assigning it is the one place this page
+            // writes markup, and what it writes was decrypted with a key only this browser holds.
+            host.innerHTML = html;
+          }
+
+          var db = openDb();
+          var signing = db.then(ensureSigningKey);
+          var state = db.then(ensureStateKey);
+
+          var ready = Promise.all([signing, state]).then(function (keys) {
+            return registerSigningKey(keys[0]).then(function () {
+              return registerStateKey(keys[1]);
+            }).then(function () {
+              return { signing: keys[0], state: keys[1] };
+            });
           });
 
-          ready.then(function () {
-            say('This browser holds a signing key. Approvals you give here are signed with it.');
-          }).catch(function () {
-            say('This browser could not make or register a key, so approvals cannot be signed here.');
+          function refresh(keys) {
+            return window.fetch('/m/state.json', { credentials: 'same-origin' }).then(function (response) {
+              if (response.status === 409) {
+                // This session has no state key yet (a fresh pairing, or the browser cleared storage).
+                return registerStateKey(keys.state).then(function () { return refresh(keys); });
+              }
+              if (!response.ok) { throw new Error('the bridge answered ' + response.status); }
+              return response.json().then(function (envelope) {
+                return open(envelope, keys.state).then(draw);
+              });
+            });
+          }
+
+          ready.then(function (keys) {
+            return refresh(keys).then(function () {
+              say('This browser holds a signing key. Approvals you give here are signed with it.');
+            });
+          }).catch(function (error) {
+            var host = document.getElementById('app');
+            if (host && host.textContent === 'opening...') {
+              host.textContent = 'The bridge did not send this page: ' + String(error && error.message ? error.message : error);
+            }
+            say('This browser could not make or register a key, so this page cannot be opened.');
           });
 
           document.addEventListener('click', function (event) {
@@ -804,19 +956,25 @@ public static class MobilePage
             var nonce = button.getAttribute('data-nonce');
             var decision = button.getAttribute('data-decision');
             button.disabled = true;
-            ready.then(function (record) { return answer(record, id, nonce, decision); })
-              .then(function (response) {
+            ready.then(function (keys) {
+              return answer(keys.signing, id, nonce, decision).then(function (response) {
                 return response.json().then(function (body) {
-                  if (response.ok) { window.location.reload(); return; }
+                  if (response.ok) { return refresh(keys); }
                   say('The bridge refused that answer: ' + (body && body.error ? body.error : response.status));
                   button.disabled = false;
                 });
-              })
-              .catch(function () {
-                say('That answer could not be signed or sent. Nothing was approved.');
-                button.disabled = false;
               });
+            }).catch(function () {
+              say('That answer could not be signed or sent. Nothing was approved.');
+              button.disabled = false;
+            });
           });
+
+          // The page refreshes itself: the contents are fetched again and redrawn, no reload, so the
+          // sealed payload is the only thing that ever carries state.
+          setInterval(function () {
+            ready.then(refresh).catch(function () { /* the next tick tries again */ });
+          }, 5000);
         })();
         """;
 
@@ -831,41 +989,55 @@ public static class MobilePage
     private static string H(string? value) => WebUtility.HtmlEncode(value ?? "");
 
     /// <summary>
-    /// Server-rendered, no script, no build step, refreshed by the browser itself. Every value is encoded:
-    /// a device name, a journal detail or a remote address is text from somewhere else, and one of them
-    /// will eventually contain an angle bracket.
+    /// The page's stylesheet. In one place because the shell and the fragment it receives are rendered at
+    /// different times: the shell is served, the fragment arrives encrypted.
+    /// </summary>
+    public const string Styles = """
+        body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#e8e8e8;-webkit-text-size-adjust:100%}
+        h1{font-size:17px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a8a8a;margin:22px 0 6px}
+        table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid #262626;font-size:13px;vertical-align:top}
+        th{color:#8a8a8a;font-weight:500}.k{color:#8a8a8a}.ok{color:#5ad46a}.bad{color:#e5645c}.warn{color:#e0b341}
+        code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}
+        button{min-height:44px;min-width:44px;padding:10px 14px;font-size:15px;border-radius:6px;border:1px solid #2a2a2a;background:#1b1f24;color:#e8e8e8}
+        input{min-height:44px;font-size:16px}
+        p.ask{font-size:16px;margin:0 0 4px;line-height:1.5;color:#f0f0f0}
+        @media (max-width:400px){td,th{padding:6px 4px;font-size:13px}table{table-layout:fixed;width:100%}td{word-break:break-word}}
+        """;
+
+    /// <summary>
+    /// The page a phone opens: a shell with no data in it, and the script that fetches the data encrypted
+    /// and puts it in. What is served here is the same bytes for every phone and every moment - the device
+    /// name, the sessions, the waiting request and the owner's notes are all in the sealed payload, which
+    /// the tunnel provider cannot read. A shell that carried the data would defeat the point of sealing it.
+    /// </summary>
+    public static string Shell() => """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+        <meta name="theme-color" content="#111418">
+        <link rel="manifest" href="/m/manifest.webmanifest">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+        <meta name="apple-mobile-web-app-title" content="Bridge">
+        <link rel="apple-touch-icon" href="/m/icon-192.png">
+        <title>Instinct Bridge</title><style>
+        """ + Styles + """
+        </style></head><body>
+        <div id="app"><p class="k">opening...</p></div>
+        <script src="/m/app.js" defer></script>
+        </body></html>
+        """;
+
+    /// <summary>
+    /// The page's contents, server-rendered and escaped, then sealed to the phone's key by the caller.
+    /// Every value is encoded here: a device name, a journal detail or a remote address is text from
+    /// somewhere else, and one of them will eventually contain an angle bracket. Nothing in it is built on
+    /// the phone, so the escaping stays in one place.
     /// </summary>
     public static string Render(MobileView view)
     {
         if (view.ThroughTunnel) view = Redact(view);
         var uptime = TimeSpan.FromSeconds(Math.Max(0, view.UptimeSeconds));
         var html = new StringBuilder();
-        html.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
-        html.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">");
-        html.Append("<meta name=\"theme-color\" content=\"#111418\">");
-        html.Append("<link rel=\"manifest\" href=\"").Append(ManifestPath).Append("\">");
-        // What iOS needs to put this on the home screen and open it without Safari's chrome. iOS ignores
-        // the manifest for installation, so these are not optional decoration.
-        html.Append("<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">");
-        html.Append("<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">");
-        html.Append("<meta name=\"apple-mobile-web-app-title\" content=\"Bridge\">");
-        html.Append("<link rel=\"apple-touch-icon\" href=\"").Append(Icon192Path).Append("\">");
-        html.Append("<meta http-equiv=\"refresh\" content=\"5\">");
-        html.Append("<title>Instinct Bridge</title><style>");
-        html.Append("body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#e8e8e8;-webkit-text-size-adjust:100%}");
-        html.Append("h1{font-size:17px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a8a8a;margin:22px 0 6px}");
-        html.Append("table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid #262626;font-size:13px;vertical-align:top}");
-        html.Append("th{color:#8a8a8a;font-weight:500}.k{color:#8a8a8a}.ok{color:#5ad46a}.bad{color:#e5645c}.warn{color:#e0b341}");
-        html.Append("code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}");
-        // A phone screen is 360 pixels wide and a finger is not a mouse: 44px is the smallest target that
-        // is comfortable to hit, and 16px is the size below which iOS zooms the page on focus.
-        html.Append("button{min-height:44px;min-width:44px;padding:10px 14px;font-size:15px;border-radius:6px;border:1px solid #2a2a2a;background:#1b1f24;color:#e8e8e8}");
-        html.Append("input{min-height:44px;font-size:16px}");
-        html.Append("p.ask{font-size:16px;margin:0 0 4px;line-height:1.5;color:#f0f0f0}");
-        html.Append("@media (max-width:400px){td,th{padding:6px 4px;font-size:13px}table{table-layout:fixed;width:100%}td{word-break:break-word}}");
-        html.Append("</style></head><body>");
-
-        html.Append("<script src=\"").Append(ScriptPath).Append("\" defer></script>");
         html.Append("<h1>").Append(H(view.DeviceName)).Append("</h1>");
         html.Append("<div class=\"k\">bridge ").Append(H(view.Version)).Append(" &middot; up ").Append(H(uptime.ToString(@"d\d\ hh\h\ mm\m"))).Append(" &middot; read and answer</div>");
         html.Append("<div class=\"k\" id=\"key-state\">checking this browser for a signing key...</div>");
