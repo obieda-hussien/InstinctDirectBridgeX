@@ -433,6 +433,53 @@
                                 <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
+                        <!-- The only way the phone can start work. Written here, on the machine, because a
+                             list the phone could edit would be the phone approving itself. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Stretch" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="TASKS THE PHONE MAY START" Style="{StaticResource CardLabel}" />
+                                <ItemsControl ItemsSource="{Binding SavedTasks}" Margin="0,8,0,0" MaxWidth="620" HorizontalAlignment="Left">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
+                                                        <TextBlock Text="{Binding Tool}" FontFamily="Consolas" FontSize="12"
+                                                                   Foreground="{StaticResource TextPrimary}" Margin="0,2,0,0" />
+                                                        <TextBlock Text="{Binding Arguments}" Style="{StaticResource MutedText}"
+                                                                   TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Remove" Command="{Binding RemoveCommand}"
+                                                            VerticalAlignment="Center" Margin="10,0,0,0" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Name" Style="{StaticResource MutedText}" Margin="0,10,0,2" />
+                                <TextBox Text="{Binding SavedTaskName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         MaxWidth="520" HorizontalAlignment="Left" />
+                                <TextBlock Text="Tool" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
+                                <TextBox Text="{Binding SavedTaskTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
+                                <TextBlock Text="Arguments (JSON object, optional)" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
+                                <TextBox Text="{Binding SavedTaskArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
+                                <Button Content="Save this task for the phone" Command="{Binding AddSavedTaskCommand}"
+                                        HorizontalAlignment="Left" Margin="0,10,0,0" />
+                                <TextBlock Text="{Binding SavedTaskHint}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="620" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
                         <!-- A key that is not approved is refused, so this list is the pairing step: the
                              device that asked is named, and the answer is per key. -->
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">

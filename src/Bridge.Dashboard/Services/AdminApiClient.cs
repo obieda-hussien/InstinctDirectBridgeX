@@ -120,6 +120,18 @@ public sealed class AdminApiClient : IDisposable
     public Task<MobileStatusDto?> SignOutEveryPhoneAsync(CancellationToken ct = default)
         => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/token", JsonContent.Create(new { }), ct);
 
+    /// <summary>What the owner has said his phone may start. Null on a host that predates the list.</summary>
+    public Task<SavedTasksDto?> GetSavedTasksAsync(CancellationToken ct = default)
+        => GetAsync<SavedTasksDto>("/saved-tasks", ct);
+
+    public Task<SavedTaskResultDto?> AddSavedTaskAsync(string name, string tool, string arguments, CancellationToken ct = default)
+        => SendAsync<SavedTaskResultDto>(HttpMethod.Post, "/saved-tasks",
+            JsonContent.Create(new { name, tool, arguments }), ct);
+
+    public Task<SavedTaskResultDto?> RemoveSavedTaskAsync(string id, CancellationToken ct = default)
+        => SendAsync<SavedTaskResultDto>(HttpMethod.Post, "/saved-tasks/" + Uri.EscapeDataString(id) + "/remove",
+            JsonContent.Create(new { }), ct);
+
     /// <summary>The OmniLink peer. Null on an older host that has no /omni/status route.</summary>
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);
@@ -351,6 +363,12 @@ public sealed record ConfirmationSwitchDto(bool Enabled, bool Previous);
 /// The OmniLink peer as the host reports it. "unavailable" carries a reason, so the dashboard can say why
 /// instead of showing an empty panel; the fingerprint is the value the owner types into the phone.
 /// </summary>
+public sealed record SavedTaskDto(string Id, string Name, string Tool, string ArgumentsJson, string? CreatedAt);
+
+public sealed record SavedTasksDto(IReadOnlyList<SavedTaskDto>? Tasks, int Limit);
+
+public sealed record SavedTaskResultDto(SavedTaskDto? Task, string? Removed, string? Error);
+
 public sealed record MobileEnableResultDto(bool Enabled, bool Previous, string? Config, string? Error);
 
 public sealed record OmniPeerDto(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts);

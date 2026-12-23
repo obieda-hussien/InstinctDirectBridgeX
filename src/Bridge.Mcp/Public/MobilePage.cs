@@ -46,7 +46,9 @@ public sealed record MobileView(
     /// <summary>What the tasks are actually doing: their steps and the last lines they wrote, sanitized.
     /// Null means the caller did not ask for it, which keeps the record usable from a test that only cares
     /// about the rest of the page.</summary>
-    IReadOnlyList<Bridge.Mcp.Admin.TaskProgress>? Progress = null);
+    IReadOnlyList<Bridge.Mcp.Admin.TaskProgress>? Progress = null,
+    /// <summary>What the owner has said his phone may start. Null means the caller did not ask for it.</summary>
+    IReadOnlyList<SavedTask>? SavedTasks = null);
 
 /// <summary>
 /// The page a phone can open: bridge state, paired devices, the last actions, and how many requests are
@@ -280,7 +282,8 @@ public static class MobilePage
     }
 
     public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
-        BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations)
+        BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations,
+        Bridge.Mcp.Runtime.TaskRunner runner)
     {
         // The switch is read on every request, not once at startup. An off page answers 404 for everything
         // under its path - the same answer a path that was never mapped gives - so nothing about it is
@@ -634,6 +637,41 @@ public static class MobilePage
             return Results.Redirect(Path, permanent: false);
         });
 
+        // Starting work, from a list the owner wrote on the machine. The phone chooses an entry; it never
+        // chooses a tool, never writes arguments, and cannot reach anything that is not on the list. The two
+        // refusals below are the whole safety story: an entry may not name a tool the phone cannot answer
+        // for, and it may not be one the gate would hold - because then the phone would be asking itself.
+        app.MapPost(Path + "/start", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+
+            var form = await context.Request.ReadFormAsync();
+            var saved = SavedTaskStore.Find(options.DataDirectory, form["saved"].ToString());
+            if (saved is null)
+                return Results.Text("That is not one of the tasks you saved.", "text/plain; charset=utf-8", statusCode: 404);
+            if (!ConfirmationGate.CanStartFromPhone(saved.Tool))
+            {
+                audit.Record("mobile", "mobile.start", "refused", toolName: saved.Tool, target: saved.Id,
+                    detail: "the saved entry is not something a phone may start");
+                return Results.Text("That saved task has to be started on the machine.", "text/plain; charset=utf-8", statusCode: 403);
+            }
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            var record = runner.Store.Create(saved.Tool, saved.ArgumentsJson, null, options.Execution.DefaultTimeoutSeconds);
+            audit.Record("mobile", "mobile.start", "started", toolName: saved.Tool, target: saved.Id,
+                detail: "from " + session.Label + ": " + saved.Name, correlationId: record.Id);
+            _ = Task.Run(() => runner.RunAsync(record, CancellationToken.None));
+            return Results.Redirect(Path, permanent: false);
+        });
+
         app.MapGet(Path, (HttpContext context) =>
         {
             Harden(context.Response);
@@ -748,6 +786,7 @@ public static class MobilePage
             LastAudit: audit.LastTimestamp() ?? "never",
             Waiting: waiting,
             ThroughTunnel: throughTunnel,
+            SavedTasks: SavedTaskStore.ReadAll(options.DataDirectory),
             Notes: notes,
             Approvals: approvals,
             Sessions: sessions,
@@ -1384,6 +1423,20 @@ public static class MobilePage
                     html.Append("</pre></details>");
                 }
                 html.Append("</div>");
+            }
+            html.Append("</section>");
+        }
+
+        if (view.SavedTasks is { Count: > 0 })
+        {
+            html.Append("<section class=\"card\"><h2>Start something</h2>");
+            foreach (var saved in view.SavedTasks)
+            {
+                html.Append("<div class=\"task\"><div class=\"head\"><b class=\"name\">").Append(H(saved.Name))
+                    .Append("</b><code>").Append(H(saved.Tool)).Append("</code></div>")
+                    .Append("<form method=\"post\" action=\"").Append(Path).Append("/start\" class=\"noteform\">")
+                    .Append("<input type=\"hidden\" name=\"saved\" value=\"").Append(H(saved.Id)).Append("\">")
+                    .Append("<button type=\"submit\">Start</button></form></div>");
             }
             html.Append("</section>");
         }

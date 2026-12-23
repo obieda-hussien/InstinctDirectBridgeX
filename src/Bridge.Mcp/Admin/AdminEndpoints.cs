@@ -298,6 +298,37 @@ public static class AdminEndpoints
             return Results.Json(new { enabled = gate.IsEnabled(), previous });
         });
 
+        // The list the phone may start from. Written here, on the machine, and only here: a saved task is
+        // the owner saying "this, again, without asking me", so it may never name a tool the phone cannot
+        // answer for, and it may never need the gate - otherwise the phone would be asking itself.
+        group.MapGet("/saved-tasks", () => Results.Json(new
+        {
+            tasks = SavedTaskStore.ReadAll(options.DataDirectory),
+            limit = SavedTaskStore.MaxEntries
+        }));
+
+        group.MapPost("/saved-tasks", (SavedTaskRequest request) =>
+        {
+            var tool = request?.Tool ?? "";
+            if (!ConfirmationGate.CanStartFromPhone(tool))
+                return Results.Json(new { error = "that tool has to be run from the machine, or needs your confirmation each time, so it cannot be saved for the phone" },
+                    statusCode: StatusCodes.Status400BadRequest);
+
+            var entry = SavedTaskStore.Add(options.DataDirectory, request?.Name, tool, request?.Arguments, DateTimeOffset.UtcNow, out var error);
+            if (entry is null) return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
+            audit.Record("dashboard", "saved_task", "created", toolName: entry.Tool, target: entry.Id,
+                detail: "a phone may start " + entry.Name);
+            return Results.Json(new { task = entry });
+        });
+
+        group.MapPost("/saved-tasks/{id}/remove", (string id) =>
+        {
+            if (!SavedTaskStore.Remove(options.DataDirectory, id))
+                return Results.Json(new { error = "no saved task with that id" }, statusCode: StatusCodes.Status404NotFound);
+            audit.Record("dashboard", "saved_task", "removed", target: id, detail: "a phone may no longer start it");
+            return Results.Json(new { removed = id });
+        });
+
         // The confirmation gate, from the owner's side: what is waiting for him, and the two answers. A
         // change to the machine arrives here as a request with a tool and a target, not as a sentence the
         // dashboard has to interpret.
@@ -604,3 +635,6 @@ public sealed record PeerDecision(string? Fingerprint);
 
 /// <summary>Whether the phone page should be on.</summary>
 public sealed record MobileEnable(bool? Enabled);
+
+/// <summary>What the owner wants the phone to be able to start.</summary>
+public sealed record SavedTaskRequest(string? Name, string? Tool, string? Arguments);

@@ -256,7 +256,8 @@ public static class BridgeHost
         app.MapMobilePage(options, db, runtime, audit,
             app.Services.GetRequiredService<OmniSidecarHost>(),
             app.Services.GetRequiredService<TunnelState>(),
-            app.Services.GetRequiredService<ConfirmationGate>());
+            app.Services.GetRequiredService<ConfirmationGate>(),
+            app.Services.GetRequiredService<TaskRunner>());
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();

@@ -253,6 +253,15 @@ public sealed class ConfirmationGate
         return true;
     }
 
+    /// <summary>
+    /// True when a phone may start this tool from a saved entry. Two refusals in one place, because both
+    /// callers - the dashboard that writes the list and the phone that starts from it - have to agree: the
+    /// tool must be one a phone may answer for, and it must not be one the gate would hold, or the phone
+    /// would be creating the very request it would then answer.
+    /// </summary>
+    public static bool CanStartFromPhone(string? toolName) =>
+        PhoneAnswerable(toolName) && !NeedsConfirmation(toolName ?? "");
+
     /// <summary>The tools a phone can never answer, for the dashboard and for the tests.</summary>
     public static string[] MachineOnlyTools() => MachineOnly;
 

@@ -42,6 +42,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>The switch that replaces a hand edit of bridge.config.json and a restart.</summary>
     public RelayCommand EnablePhonePageCommand { get; }
+    public RelayCommand AddSavedTaskCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -61,6 +62,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
         SignOutEveryPhoneCommand = new RelayCommand(() => _ = SignOutEveryPhoneAsync());
         EnablePhonePageCommand = new RelayCommand(() => _ = EnablePhonePageAsync());
+        AddSavedTaskCommand = new RelayCommand(() => _ = AddSavedTaskAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -153,6 +155,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>Peer keys that asked to connect and are waiting for the owner's answer.</summary>
     public ObservableCollection<OmniPendingPeerRow> OmniPendingPeers { get; } = new();
+
+    /// <summary>What the phone may start. Written here, on the machine, and nowhere else.</summary>
+    public ObservableCollection<SavedTaskRow> SavedTasks { get; } = new();
 
     private string _mobileHint = "";
     public string MobileHint { get => _mobileHint; private set => Set(ref _mobileHint, value); }
@@ -773,6 +778,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniPeerHint = "Peer keys could not be read: " + peerError.Message;
             }
 
+            await LoadSavedTasksAsync();
+
             // Same rule as OmniLink: an optional feature, read last, and it cannot take the status down.
             try
             {
@@ -905,6 +912,63 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OmniPendingPeers.Remove(row);
         }
         await RefreshAsync();
+    }
+
+    private string _savedTaskName = "";
+    public string SavedTaskName { get => _savedTaskName; set => Set(ref _savedTaskName, value); }
+
+    private string _savedTaskTool = "";
+    public string SavedTaskTool { get => _savedTaskTool; set => Set(ref _savedTaskTool, value); }
+
+    private string _savedTaskArguments = "";
+    public string SavedTaskArguments { get => _savedTaskArguments; set => Set(ref _savedTaskArguments, value); }
+
+    private string _savedTaskHint = "";
+    public string SavedTaskHint { get => _savedTaskHint; private set => Set(ref _savedTaskHint, value); }
+
+    private async Task LoadSavedTasksAsync()
+    {
+        try
+        {
+            var list = await _api.GetSavedTasksAsync();
+            if (list?.Tasks is null) { SavedTaskHint = "This bridge build has no saved task list."; return; }
+            var rows = list.Tasks.Select(row => new SavedTaskRow(row, RemoveSavedTaskAsync)).ToList();
+            var unchanged = rows.Count == SavedTasks.Count && rows.Select(r => r.Id).SequenceEqual(SavedTasks.Select(r => r.Id));
+            if (!unchanged) Replace(SavedTasks, rows);
+            SavedTaskHint = SavedTasks.Count == 0
+                ? "Nothing is saved yet. A saved task is the only way the phone can start work, and it may only use a tool that needs no confirmation."
+                : SavedTasks.Count + " task(s) the phone may start. Everything else stays on this machine.";
+        }
+        catch (Exception error)
+        {
+            SavedTaskHint = "The saved task list could not be read: " + error.Message;
+        }
+    }
+
+    private async Task AddSavedTaskAsync()
+    {
+        var result = await _api.AddSavedTaskAsync(SavedTaskName, SavedTaskTool, SavedTaskArguments);
+        if (result is null)
+        {
+            SavedTaskHint = "Could not save that: " + (_api.LastError ?? "the bridge did not answer");
+            return;
+        }
+        if (result.Error is { Length: > 0 })
+        {
+            SavedTaskHint = result.Error;
+            return;
+        }
+        SavedTaskName = "";
+        SavedTaskTool = "";
+        SavedTaskArguments = "";
+        await LoadSavedTasksAsync();
+    }
+
+    private async Task RemoveSavedTaskAsync(SavedTaskRow row)
+    {
+        var result = await _api.RemoveSavedTaskAsync(row.Id);
+        if (result is null) SavedTaskHint = "Could not remove that: " + (_api.LastError ?? "the bridge did not answer");
+        await LoadSavedTasksAsync();
     }
 
     private async Task EnablePhonePageAsync()
