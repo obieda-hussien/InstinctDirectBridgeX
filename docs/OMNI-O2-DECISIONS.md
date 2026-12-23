@@ -1,11 +1,15 @@
 # O2 - the six decisions, on one page
 
-Each one: what is being decided, what I recommend, why, and what it costs. Nothing here is built yet.
+**Decided 2026-12-23.** The owner delegated these to the bridge, so each one below is now a decision, not a
+recommendation: the line at the top of each section is what will be built, and the reason and the cost stay
+so the choice can be argued with later. What has actually shipped of them is noted under each.
 
 ## 1. Which identity store owns the desktop key?
 
-**Recommendation: DPAPI on Windows, the SDK's `EncryptedJvmIdentityStore` elsewhere, chosen at startup and
-reported in `/admin/status`. Never both.**
+**Decided: DPAPI on Windows, the SDK's `EncryptedJvmIdentityStore` elsewhere, chosen at startup and reported
+in `/admin/status`. Never both.**
+
+*Shipped:* the DPAPI half (1.5.0). The portable half is open.
 
 Why: DPAPI binds the key to the Windows account with no passphrase to derive from, which is the strongest
 thing available on the platform the product ships on. The SDK's store needs a passphrase or a derived
@@ -17,8 +21,11 @@ before 1.5.0 (nobody has). Roughly half a day, already half done.
 
 ## 2. Is pairing one step or two?
 
-**Recommendation: two. Verification (the SDK's derived six-digit code) is checked on both ends; consent
-(approving that fingerprint) happens only in the dashboard.**
+**Decided: two. Verification (the SDK's derived six-digit code) is checked on both ends; consent (approving
+that fingerprint) happens only in the dashboard.**
+
+*Shipped:* consent (1.5.0). Surfacing and checking the derived code is open - the sidecar has it in
+`PeerCandidate` and nothing shows it yet.
 
 Why: the owner's document says a device must not be able to impersonate another, and a code derived from
 both fingerprints is what makes "the phone and the PC are looking at the same two keys" checkable. But a
@@ -30,8 +37,10 @@ but it changes the wording of the pairing UI, which is why it is a decision and 
 
 ## 3. Per-call approval, or standing grants?
 
-**Recommendation: per-call is the record of truth; a standing grant is allowed only as a named, narrow,
-expiring permission that still writes a journal row every time it is used.**
+**Decided: per-call is the record of truth; a standing grant is allowed only as a named, narrow, expiring
+permission that still writes a journal row every time it is used.**
+
+*Shipped:* per-call, with a server-side list of what a phone may never answer (1.6.0). Grants are open.
 
 Why: per-call is what the bridge has and it is what an audit needs - every irreversible act, one row. The
 SDK's grant ledger is genuinely useful for "let this peer read status for an hour", and refusing it outright
@@ -43,9 +52,12 @@ named directory. A few days.
 
 ## 4. Do we adopt the SDK's trust tiers?
 
-**Recommendation: yes, and map them to capability sets rather than to trust in the abstract: `PAIRED` =
-the three read-only `desktop.*` names the sidecar already answers; `TRUSTED_PARTNER` = named extra tools,
-each approved on its own; `FIRST_PARTY` unused.**
+**Decided: yes, and mapped to capability sets rather than to trust in the abstract: `PAIRED` = the three
+read-only `desktop.*` names the sidecar already answers; `TRUSTED_PARTNER` = named extra tools, each approved
+on its own; `FIRST_PARTY` unused.**
+
+*Shipped:* the advertisement half (1.8.0): the sidecar now answers `desktop.tools` with the machine's real
+catalogue instead of an empty array. Moving the pins into the SDK's trust records is open.
 
 Why: the SDK already enforces a ceiling for paired peers, and the bridge reimplements a weaker version by
 hard-coding names. Adopting the tiers makes "a paired peer is not a trusted peer" a property of the SDK
@@ -56,7 +68,7 @@ the bridge to read it. One to two days.
 
 ## 5. Do we take the SDK's file transfer?
 
-**Recommendation: yes, and not before the destination policy exists.**
+**Decided: yes, and not before the destination policy exists.** Nothing shipped.
 
 Why: the SDK ships bounded chunks, per-chunk and whole-file SHA-256, resumable `.part` files, size
 enforcement and path sanitisation. Writing that again would be the worst kind of duplication. But a receiver
@@ -68,8 +80,9 @@ gate entry (half a day). It is the largest item in O2 and the one most likely to
 
 ## 6. Does the bridge ever listen beyond loopback?
 
-**Recommendation: no by default; a LAN listener is an explicit dashboard action with its own journal entry
-and a visible state, and the tunnel stays the normal way in.**
+**Decided: no by default; a LAN listener is an explicit dashboard action with its own journal entry and a
+visible state, and the tunnel stays the normal way in.** The same rule now applies to discovery: announcing
+the machine on the LAN is off unless the owner turns it on.
 
 Why: a LAN listener is a new inbound port on the owner's machine. The SDK supports it, the bridge's
 `TryValidateBind` already refuses anything that is not loopback or private, and the owner's document treats

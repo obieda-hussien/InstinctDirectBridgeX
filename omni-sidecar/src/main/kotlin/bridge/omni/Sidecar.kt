@@ -29,6 +29,11 @@ fun main(args: Array<String>) {
     // can read a file.
     val identity = loadIdentity(args)
 
+    // Second line on the same pipe: what the host can actually do. The sidecar answers `desktop.tools` from
+    // this and nothing else, so the phone sees the machine's real catalogue instead of an empty list, and a
+    // tool added on the desktop appears without a second place to update.
+    val catalog = loadCatalog(args)
+
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "peers.json"))
     val pinFile = File(dataDir, "pinned-fingerprints.txt")
     val pendingFile = File(dataDir, "pending-peers.txt")
@@ -72,7 +77,7 @@ fun main(args: Array<String>) {
         try {
             while (true) {
                 val message = session.receive()
-                val answer = Capabilities.answer(message)
+                val answer = Capabilities.answer(message, catalog)
                 session.sendUtf8(
                     capability = Capabilities.ANSWER,
                     text = answer,
@@ -129,9 +134,10 @@ object Capabilities {
     /** What this machine may send to the phone: the answers to its own questions, and nothing else. */
     val OUTBOUND = setOf(ANSWER)
 
-    fun answer(message: TransportMessage): String = when (message.capability) {
+    fun answer(message: TransportMessage, catalog: String): String = when (message.capability) {
         "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
-        "desktop.tools" -> """{"ok":true,"tools":[]}"""
+        "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog
+        "desktop.ping" -> """{"ok":true,"pong":true}"""
         else -> """{"ok":false,"error":"unknown_capability","capability":""" + message.capability + """"}"""
     }
 }
@@ -226,6 +232,19 @@ object Pending {
  * Both directions are pipes. There is no file here to protect, which is the point: the host is the only
  * thing that persists the key, and it does so with the operating system's own protection.
  */
+/**
+ * The host's catalogue, as one JSON line on stdin. Anything that is not a JSON object is treated as an empty
+ * catalogue rather than an error: a sidecar that refuses to start because a list was malformed takes the
+ * whole peer down for a cosmetic reason.
+ */
+private fun loadCatalog(args: Array<String>): String {
+    if (!args.contains("--catalog-stdin")) return ""
+    val line = System.`in`.bufferedReader().readLine() ?: return ""
+    val trimmed = line.trim()
+    if (!trimmed.startsWith("{")) return ""
+    return trimmed
+}
+
 private fun loadIdentity(args: Array<String>): JvmEcSigningIdentity {
     if (args.contains("--identity-stdin")) {
         val line = System.`in`.bufferedReader().readLine()

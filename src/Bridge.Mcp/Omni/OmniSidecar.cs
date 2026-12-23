@@ -191,6 +191,7 @@ public sealed class OmniSidecarHost : BackgroundService
         startInfo.ArgumentList.Add(dataDirectory);
         // The identity comes over this pipe, not out of a file next to it.
         startInfo.ArgumentList.Add("--identity-stdin");
+        startInfo.ArgumentList.Add("--catalog-stdin");
         startInfo.ArgumentList.Add("--bind");
         startInfo.ArgumentList.Add(bind);
         startInfo.ArgumentList.Add("--port");
@@ -225,6 +226,9 @@ public sealed class OmniSidecarHost : BackgroundService
         {
             var stored = OmniIdentityVault.Load(dataDirectory);
             process.StandardInput.WriteLine(stored ?? "");
+            // Second line: what this machine can actually do, built from the same catalogue the MCP surface
+            // serves, so the phone never has to be told out of band and cannot drift from the truth.
+            process.StandardInput.WriteLine(OmniCapabilityCatalog.BuildJson());
             process.StandardInput.Flush();
         }
         catch (Exception error)

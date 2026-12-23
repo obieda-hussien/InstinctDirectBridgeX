@@ -51,7 +51,7 @@ class PeerLoopTest {
                 val message = session.receive()
                 session.sendUtf8(
                     capability = Capabilities.ANSWER,
-                    text = Capabilities.answer(message),
+                    text = Capabilities.answer(message, ""),
                     type = TransportMessageType.RESPONSE,
                     correlationId = message.correlationId
                 )
