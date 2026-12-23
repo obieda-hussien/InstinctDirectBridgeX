@@ -185,6 +185,9 @@ public sealed class MobilePageTests : IDisposable
 
         var manifest = System.Text.Json.JsonDocument.Parse(MobilePage.Manifest).RootElement;
         Assert.Equal("/m", manifest.GetProperty("start_url").GetString());
+        // A worker at /m/sw.js may only claim /m/ - Chrome refuses the bare /m, which is exactly what the
+        // browser job caught.
+        Assert.Equal("/m/", manifest.GetProperty("scope").GetString());
         Assert.Equal("standalone", manifest.GetProperty("display").GetString());
         Assert.Equal(2, manifest.GetProperty("icons").GetArrayLength());
 

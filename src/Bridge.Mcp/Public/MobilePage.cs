@@ -90,7 +90,7 @@ public static class MobilePage
           "short_name": "Bridge",
           "description": "The bridge on this machine: state, sessions and what is waiting for you.",
           "start_url": "/m",
-          "scope": "/m",
+          "scope": "/m/",
           "display": "standalone",
           "orientation": "portrait",
           "background_color": "#111418",
@@ -512,7 +512,7 @@ public static class MobilePage
 
           // Installing this page on a phone needs a service worker; the one served here caches nothing.
           if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }).catch(function (error) {
+            navigator.serviceWorker.register('/m/sw.js', { scope: '/m/' }).catch(function (error) {
               // Kept where a test can read it: a registration that fails silently means no install prompt
               // and nobody knows why.
               window.__swError = String(error && error.message ? error.message : error);
