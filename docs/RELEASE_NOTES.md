@@ -1,3 +1,42 @@
+# Release notes - v1.8.1
+
+Published 2026-12-23 as tag `v1.8.1`, cut from `main`. `Directory.Build.props` says 1.8.1 / 1.8.1.
+
+## The sidecar could not read its own startup lines
+
+1.8.0 handed the sidecar two lines on stdin: the transport identity, then the catalogue of what the machine
+can do. The sidecar read them with **two** `bufferedReader()` calls - two wrappers over the same stream. The
+first one buffered whatever was already in the pipe, so the second `readLine()` waited for a line that had
+already been consumed. The sidecar never printed its hello, and the bridge reported, correctly:
+
+> the OmniLink sidecar started but never reported a usable identity
+
+It read one pipe with one reader now. The identity and the catalogue are read through the same
+`BufferedReader`, which is what the host has been writing to all along.
+
+## What this is not
+
+This is the sidecar's defect, and it explains the OmniLink panel. It does **not** explain a dashboard that
+cannot reach `/admin` at all: the two are separate listeners on the same process, and the log lines showing
+`/m/state.json` answering `401` quickly prove the process was up and serving. If the admin API is still
+unreachable after this build, the next thing to read is
+`%LOCALAPPDATA%\InstinctBridgeX\logs\` - the newest file there names the failure.
+
+## Rolling back, if it is still wrong
+
+The installer keeps user data across versions, so going back loses nothing:
+
+1. Quit the bridge: Task Manager -> `InstinctBridgeX.exe` -> End task.
+2. Run `InstinctDirectBridgeX-1.7.0-setup.exe` (from the 1.7.0 release) - it installs over 1.8.x and leaves
+   the data directory, the paired phones and the tunnel settings alone.
+3. Start it again from the Start menu.
+
+## Also in this release
+
+- 460 tests pass on this build.
+
+---
+
 # Release notes - v1.9.0
 
 Published 2026-12-23 as tag `v1.9.0`, cut from `main`. `Directory.Build.props` says 1.9.0 / 1.9.0.

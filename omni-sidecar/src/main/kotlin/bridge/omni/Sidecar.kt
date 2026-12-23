@@ -23,16 +23,23 @@ fun main(args: Array<String>) {
     val port = option(args, "--port")?.toIntOrNull() ?: OmniTransportConstants.DEFAULT_PORT
     val bind = option(args, "--bind") ?: "0.0.0.0"
 
+    // One reader for the pipe, on purpose. Two `bufferedReader()` calls wrap the same stream twice, and the
+    // first one buffers whatever else is already in it: the second read then waits for a line that has
+    // already been consumed, the sidecar never prints its hello, and the host reports "started but never
+    // reported a usable identity". That was 1.8.0's defect, found on an upgrade.
+    val pipe = if (args.contains("--identity-stdin") || args.contains("--catalog-stdin"))
+        System.`in`.bufferedReader() else null
+
     // The long-lived identity comes from the host over stdin, already unprotected with the machine's own
     // secret. This process never writes it to a file: a key in a text file is a key in every backup, every
     // sync client and every support bundle, and an ACL is a promise about who is logged in, not about who
     // can read a file.
-    val identity = loadIdentity(args)
+    val identity = loadIdentity(args, pipe)
 
     // Second line on the same pipe: what the host can actually do. The sidecar answers `desktop.tools` from
     // this and nothing else, so the phone sees the machine's real catalogue instead of an empty list, and a
     // tool added on the desktop appears without a second place to update.
-    val catalog = loadCatalog(args)
+    val catalog = loadCatalog(args, pipe)
 
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "peers.json"))
     val pinFile = File(dataDir, "pinned-fingerprints.txt")
@@ -274,17 +281,17 @@ object Pending {
  * catalogue rather than an error: a sidecar that refuses to start because a list was malformed takes the
  * whole peer down for a cosmetic reason.
  */
-private fun loadCatalog(args: Array<String>): String {
-    if (!args.contains("--catalog-stdin")) return ""
-    val line = System.`in`.bufferedReader().readLine() ?: return ""
+private fun loadCatalog(args: Array<String>, pipe: java.io.BufferedReader?): String {
+    if (!args.contains("--catalog-stdin") || pipe == null) return ""
+    val line = pipe.readLine() ?: return ""
     val trimmed = line.trim()
     if (!trimmed.startsWith("{")) return ""
     return trimmed
 }
 
-private fun loadIdentity(args: Array<String>): JvmEcSigningIdentity {
-    if (args.contains("--identity-stdin")) {
-        val line = System.`in`.bufferedReader().readLine()
+private fun loadIdentity(args: Array<String>, pipe: java.io.BufferedReader?): JvmEcSigningIdentity {
+    if (args.contains("--identity-stdin") && pipe != null) {
+        val line = pipe.readLine()
         if (!line.isNullOrBlank()) {
             return JvmEcSigningIdentity.import(IdentityStore.parse(line))
         }
