@@ -607,6 +607,41 @@ public static class MobilePage
         });
     }
 
+    /// <summary>
+    /// What the owner is being asked to allow, in one sentence, in the language he reads first.
+    ///
+    /// A tool name and a path are how the bridge refers to things; they are not what is about to happen to
+    /// his machine. So the row says "هيتمسح ملف: notes.txt" instead of "filesystem.delete" over a full path:
+    /// the file is named without its directory because the question is about the file, not about where it
+    /// lives, and an unreadable path is one more thing to decode before answering.
+    /// </summary>
+    internal static string PlainWhat(string tool, string target)
+    {
+        var name = FileName(target);
+        var named = name.Length > 0;
+        return tool switch
+        {
+            "filesystem.write_text" => named ? "هيتكتب ملف: " + name : "هيتكتب ملف جديد",
+            "filesystem.copy" => named ? "هيتنسخ ملف: " + name : "هيتنسخ ملف",
+            "filesystem.move" => named ? "هيتنقل ملف: " + name : "هيتنقل ملف",
+            "filesystem.delete" => named ? "هيتمسح ملف: " + name : "هيتمسح ملف",
+            "filesystem.create_directory" => named ? "هيتعمل فولدر: " + name : "هيتعمل فولدر جديد",
+            "shell.run" => "هيتنفّذ أمر على الجهاز",
+            "shell.run_elevated" => "هيتنفّذ أمر على الجهاز بصلاحيات مدير",
+            "process.start" => named ? "هيبدأ تشغيل: " + name : "هيبدأ تشغيل برنامج",
+            "process.start_elevated" => named ? "هيبدأ تشغيل بصلاحيات مدير: " + name : "هيبدأ تشغيل برنامج بصلاحيات مدير",
+            "process.kill" => named ? "هيتم إغلاق عملية: " + name : "هيتم إغلاق عملية",
+            "system.env_set" or "system.env_set_machine" => "هيتغيّر إعداد في الجهاز",
+            "registry.write" => "هيتغيّر إعداد في الريجستري",
+            "service.start" => "هيبدأ تشغيل خدمة على الجهاز",
+            "service.stop" => "هيتم إيقاف خدمة على الجهاز",
+            "desktop.screenshot" or "desktop.screenshot_window" => "هتتصوّر الشاشة",
+            "desktop.window" => "هيتم التحكم في نافذة على الشاشة",
+            "browser.open" => "هيتفتح متصفح على الجهاز",
+            _ => named ? "طلب على " + name + " محتاج موافقتك" : "طلب محتاج موافقتك"
+        };
+    }
+
     private static string LabelFrom(HttpContext context)
     {
         var agent = context.Request.Headers.UserAgent.ToString();
@@ -812,6 +847,7 @@ public static class MobilePage
         // is comfortable to hit, and 16px is the size below which iOS zooms the page on focus.
         html.Append("button{min-height:44px;min-width:44px;padding:10px 14px;font-size:15px;border-radius:6px;border:1px solid #2a2a2a;background:#1b1f24;color:#e8e8e8}");
         html.Append("input{min-height:44px;font-size:16px}");
+        html.Append("p.ask{font-size:16px;margin:0 0 4px;line-height:1.5;color:#f0f0f0}");
         html.Append("@media (max-width:400px){td,th{padding:6px 4px;font-size:13px}table{table-layout:fixed;width:100%}td{word-break:break-word}}");
         html.Append("</style></head><body>");
 
@@ -847,10 +883,9 @@ public static class MobilePage
             html.Append("<h2>Waiting for you</h2><table>");
             foreach (var approval in view.Approvals)
             {
-                html.Append("<tr><td><b>").Append(H(approval.Tool)).Append("</b> <span class=\"k\">").Append(H(Short(approval.Id)))
-                    .Append("</span><br><code>").Append(H(approval.Target))
-                    .Append("</code><br><span class=\"k\">asked ")
-                    .Append(H(approval.Age)).Append("</span><br>")
+                html.Append("<tr><td><p class=\"ask\" dir=\"rtl\">").Append(H(PlainWhat(approval.Tool, approval.Target)))
+                    .Append("</p><span class=\"k\">#").Append(H(Short(approval.Id)))
+                    .Append(" &middot; asked ").Append(H(approval.Age)).Append("</span><br>")
                     .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))
                     .Append("\" data-decision=\"approve\" class=\"ap\">Approve</button> ")
                     .Append("<button data-id=\"").Append(H(approval.Id)).Append("\" data-nonce=\"").Append(H(approval.Nonce))

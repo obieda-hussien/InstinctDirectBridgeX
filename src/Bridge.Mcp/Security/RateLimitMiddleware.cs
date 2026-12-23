@@ -67,6 +67,10 @@ public sealed class RateLimitMiddleware
         if (path.StartsWith("/oauth/token", StringComparison.OrdinalIgnoreCase)) return "token";
         if (path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)) return "admin";
         if (path.StartsWith("/mcp", StringComparison.OrdinalIgnoreCase)) return "mcp";
+        // The plain-HTTP door to the same tools. The document said this was limited with /mcp while the
+        // code quietly let it through unlimited, which is the kind of gap that only shows up when someone
+        // reads the two side by side.
+        if (path.StartsWith("/tools/call", StringComparison.OrdinalIgnoreCase)) return "mcp";
         // The phone page had no bucket at all: it fell through to "no limit", and its approve route does an
         // ECDSA verification per call. The page polls while it is open, so the number is generous and the
         // point is only that a flood is bounded at all.

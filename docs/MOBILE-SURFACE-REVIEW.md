@@ -10,6 +10,9 @@ and `/m` answers 404 like any unknown path.
 | Route | Who can call it | What protects it | What it can do | What it cannot do |
 | --- | --- | --- | --- | --- |
 | `GET /m/pair/{code}` | anyone with the code | an 8-character one-time code, 10 minutes, minted only from the dashboard behind the admin token; single use; wrong or expired codes leave the code usable | exchange the code for an HttpOnly, SameSite=Strict session cookie | create a session without a code, or reuse one |
+| `GET /m/pair` | anyone | nothing: a page with no data in it, a sentence and a script tag | show the pairing status of a scan | pair anything by itself, or read any state |
+| `GET /m/pair.js` | anyone | nothing, and nothing to protect: static script with no secret in it | read the code out of the URL fragment, clear it from the address bar, post it once | read anything else, or send the code anywhere but this origin |
+| `POST /m/pair` | anyone holding a live code | an 8-character one-time code (10 minutes, single use) in a JSON body, plus the same Origin check as the other POSTs; 120 requests/minute per source | exchange a scanned code for a session cookie | be replayed: the code is deleted before the answer is written |
 | `GET /m` | a paired phone | the session cookie; the token never appears in a URL | read the page | act: the page has no button that changes anything except the note form and the approval buttons |
 | `GET /m/state.json` | a paired phone | same cookie | read the same data as JSON | act |
 | `GET /m/app.js` | anyone | nothing, and nothing to protect: it is static script with no secret in it | load the page's script | nothing |

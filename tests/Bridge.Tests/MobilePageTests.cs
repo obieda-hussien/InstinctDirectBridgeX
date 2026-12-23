@@ -298,8 +298,29 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("data-nonce=\"nonce-abc\"", html);
         Assert.Contains("data-decision=\"approve\"", html);
         Assert.Contains("data-decision=\"deny\"", html);
-        Assert.Contains("filesystem.delete", html);
+        // What the owner reads is a sentence about his machine, not a tool name over a path: the file is
+        // named without its directory, and the row keeps the request id and its age and nothing else.
+        Assert.Contains("هيتمسح ملف", html);
+        Assert.Contains("a.txt", html);
+        Assert.DoesNotContain("filesystem.delete", html);
+        Assert.DoesNotContain("C:\\temp", html);
         Assert.DoesNotContain("<i>target</i>", html);              // the target is escaped like everything else
+    }
+
+    [Theory]
+    [InlineData("filesystem.delete", "C:\\Users\\abdul\\secret\\budget.xlsx", "هيتمسح ملف")]
+    [InlineData("filesystem.write_text", "/home/abdul/notes.txt", "هيتكتب ملف")]
+    [InlineData("shell.run", "rm -rf /", "هيتنفّذ أمر على الجهاز")]
+    [InlineData("process.kill", "chrome", "هيتم إغلاق عملية")]
+    [InlineData("something.new", "", "طلب محتاج موافقتك")]
+    public void A_waiting_request_is_explained_in_a_sentence_not_a_tool_name(string tool, string target, string expected)
+    {
+        var sentence = MobilePage.PlainWhat(tool, target);
+        Assert.Contains(expected, sentence);
+        Assert.DoesNotContain(tool, sentence);
+        // A path is never in the sentence: the question is about the file, not where it lives.
+        Assert.DoesNotContain("/", sentence.Replace("هيتنفّذ أمر على الجهاز", ""));
+        Assert.DoesNotContain("\\", sentence);
     }
 
     [Fact]

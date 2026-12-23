@@ -25,6 +25,14 @@ public static class ToolCallEndpoint
 {
     public const string Path = "/tools/call";
 
+    /// <summary>
+    /// A tool call is a name and its arguments. A megabyte is far more than any real call needs and far
+    /// less than the server would otherwise read: without this the endpoint buffered whatever arrived, so
+    /// one request could be as large as the server's own limit, and an unauthenticated caller could make
+    /// the bridge do it.
+    /// </summary>
+    public const long MaxBodyBytes = 1024 * 1024;
+
     private sealed record CallRequest(string? Tool, JsonObject? Arguments);
 
     /// <summary>One MCP session per paired client, so the handshake happens once rather than per call.</summary>
@@ -44,6 +52,9 @@ public static class ToolCallEndpoint
     {
         app.MapPost(Path, async (HttpContext context) =>
         {
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Json(new { ok = false, error = "invalid_request", reason = "that body is too large" }, statusCode: 413);
+
             CallRequest? request;
             try
             {

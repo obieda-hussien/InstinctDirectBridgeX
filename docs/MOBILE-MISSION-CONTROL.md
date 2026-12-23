@@ -178,16 +178,15 @@ only acceptable with the policy written down and enforced:
   `unsafe-inline` or `unsafe-eval`, and that the page's own markup contains no inline `<script>` and no
   `on*=` attribute. A policy nobody tests is a comment.
 
-## 5d. Where it stands (2026-12-23)
+## 5d. Where it stands (2026-12-23, shipped in 1.1.0)
 
-Phases 0, 0a, 1, 2, 3 and 3a are built, and the browser job in `windows-e2e` proves the parts that only a
-browser can: pairing with a one-time code, a non-extractable key generated in Chromium and kept across a
-reload, a signed approval the bridge verifies, the request leaving the queue, the same call running
-afterwards, and a denied request answered with "the owner declined this call" instead of being asked again.
-The eleven checks print `ok:` in that job's log, and the job fails on any of them.
+Published as 1.1.0: the page, pairing by a code or a QR, per-phone sessions with revoke, notes, signed
+approve and deny, install-to-home-screen, and the narrowing that happens when the page arrives through the
+tunnel. The browser job in `windows-e2e` proves the parts only a browser can and prints twenty `ok:` lines;
+the dashboard job photographs the pairing card and decodes its QR back to the link a phone needs.
 
-Still open, on purpose: a native Android app (phase 4) and the TURN question (5b). Nothing else in this
-document is waiting on a decision.
+Still open, on purpose: a native Android app (phase 4), the TURN question (5b), and encrypting the page's
+payload to the phone's key. Nothing else in this document is waiting on a decision.
 
 ## 5d-1. Pairing by scanning instead of typing
 
