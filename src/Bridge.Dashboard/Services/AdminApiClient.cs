@@ -112,6 +112,10 @@ public sealed class AdminApiClient : IDisposable
     public Task<MobileStatusDto?> RegenerateMobileAsync(CancellationToken ct = default)
         => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/pairing", JsonContent.Create(new { }), ct);
 
+    /// <summary>Signs out every phone at once. The one button for "I do not recognise these".</summary>
+    public Task<MobileStatusDto?> SignOutEveryPhoneAsync(CancellationToken ct = default)
+        => SendAsync<MobileStatusDto>(HttpMethod.Post, "/mobile/token", JsonContent.Create(new { }), ct);
+
     /// <summary>The OmniLink peer. Null on an older host that has no /omni/status route.</summary>
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);

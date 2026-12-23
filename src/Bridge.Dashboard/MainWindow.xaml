@@ -476,7 +476,8 @@
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                     <Button Content="Copy the link" Command="{Binding CopyMobileLinkCommand}" Margin="0,0,8,0" />
-                                    <Button Content="New code" Command="{Binding RegenerateMobileLinkCommand}" />
+                                    <Button Content="New code" Command="{Binding RegenerateMobileLinkCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Sign out every phone" Command="{Binding SignOutEveryPhoneCommand}" />
                                 </StackPanel>
                                 <TextBlock Text="PHONES" Style="{StaticResource CardLabel}" Margin="0,16,0,0" />
                                 <ItemsControl ItemsSource="{Binding MobileSessions}" Margin="0,6,0,0" MaxWidth="620" HorizontalAlignment="Left">

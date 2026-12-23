@@ -25,9 +25,12 @@ public sealed class BridgeOptions
 public sealed class MobileOptions
 {
     public bool Enabled { get; set; } = false;
-    /// <summary>How long the link the dashboard shows stays valid. It expires on its own; regenerating
-    /// it from the dashboard invalidates the old one immediately.</summary>
-    public int TokenLifetimeDays { get; set; } = 30;
+    /// <summary>
+    /// How long a paired phone stays signed in, counted from its last rotation. Twelve hours, not thirty
+    /// days: a phone is a device that gets lost, and a stolen session should stop working the same day.
+    /// A phone that is used rotates its token and the clock starts again, so the owner never notices.
+    /// </summary>
+    public int TokenLifetimeHours { get; set; } = 12;
 }
 
 public sealed class ServerOptions

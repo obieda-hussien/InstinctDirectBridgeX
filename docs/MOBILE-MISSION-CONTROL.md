@@ -1,6 +1,15 @@
 # Mission control on a phone - the plan, and the one question that decides it
 
-Status: plan, nothing built yet. Written 2026-12-23 against `feature/omni-o3`.
+Status: partly built. Written 2026-12-23 against `feature/omni-o3`.
+
+Shipped in 1.4.0, from the **See** row only: the live progress projection (`GET /admin/progress`, and a
+"What it is doing" section on the page that shows task, step and the last sanitized journal lines, never a
+path or a token), and the waiting-confirmation list (persisted `confirmation_request` table,
+`GET /admin/confirmations`, a section with a counter on the page, and a read-only
+`bridge.pending_confirmations` MCP tool). The phone still cannot approve, route or start anything from a
+button of its own: **Steer** beyond the note box and **Approve** from the phone stay unbuilt until the owner
+decides the confirmation gate for new write paths, and the session hardening that landed in 1.4.0 (device
+binding, 12-hour sliding life, rotation, revoke-all) is the groundwork that decision needs.
 
 The owner asked for the phone to become mission control: open the bridge from the phone, see the live
 sessions and their progress, steer them, and approve what is waiting - instead of the page we ship today,

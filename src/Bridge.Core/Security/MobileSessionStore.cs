@@ -16,7 +16,17 @@ public sealed record MobileSessionState(
     /// can see how large it is, and that is all. A separate key from the signing one on purpose - an
     /// ECDSA key signs and cannot derive a shared secret.
     /// </summary>
-    string? StateKey = null)
+    string? StateKey = null,
+    /// <summary>
+    /// The device this session was paired on. A second cookie carries the same value, and a request that
+    /// has the session token without it is not this phone: a token copied out of one place is not enough
+    /// to open the page from another.
+    /// </summary>
+    string? DeviceId = null,
+    /// <summary>When the token was last replaced. A session that is used rotates on its own.</summary>
+    DateTimeOffset? RotatedAt = null,
+    /// <summary>How long this session lives from its last rotation, in hours.</summary>
+    int LifetimeHours = 12)
 {
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 }
@@ -57,8 +67,9 @@ public static class MobileSessionStore
         }
     }
 
-    public static MobileSessionState Create(string dataDirectory, string? label, int lifetimeDays, DateTimeOffset now)
+    public static MobileSessionState Create(string dataDirectory, string? label, int lifetimeHours, DateTimeOffset now)
     {
+        var hours = Math.Clamp(lifetimeHours, 1, 24 * 365);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
         var session = new MobileSessionState(
@@ -67,7 +78,11 @@ public static class MobileSessionStore
             Label: Clean(label),
             CreatedAt: now,
             LastUsedAt: now,
-            ExpiresAt: now.AddDays(Math.Clamp(lifetimeDays, 1, 365)));
+            ExpiresAt: now.AddHours(hours),
+            DeviceId: Convert.ToBase64String(RandomNumberGenerator.GetBytes(18))
+                .Replace('+', '-').Replace('/', '_').TrimEnd('='),
+            RotatedAt: now,
+            LifetimeHours: hours);
 
         lock (Gate)
         {
@@ -85,6 +100,42 @@ public static class MobileSessionStore
         foreach (var session in ReadAll(dataDirectory))
             if (!session.IsExpired(now) && FixedTimeEquals(session.Token, token)) return session;
         return null;
+    }
+
+    /// <summary>
+    /// Replaces the session token when it is old enough, and pushes the expiry out: a phone that is used
+    /// every day keeps working, and a token that leaked stops working the next time the real phone opens
+    /// the page. Returns the session as it now stands, or null when the token is not a live session.
+    /// </summary>
+    public static MobileSessionState? Rotate(string dataDirectory, string? token, DateTimeOffset now,
+        TimeSpan? minimumAge = null)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+        var age = minimumAge ?? TimeSpan.FromHours(1);
+        lock (Gate)
+        {
+            var all = ReadAll(dataDirectory).ToList();
+            var index = all.FindIndex(s => FixedTimeEquals(s.Token, token));
+            if (index < 0) return null;
+            var session = all[index];
+            if (session.IsExpired(now)) return null;
+
+            var rotatedAt = session.RotatedAt ?? session.CreatedAt;
+            if (now - rotatedAt < age) return session;
+
+            var fresh = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+                .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+            var updated = session with
+            {
+                Token = fresh,
+                RotatedAt = now,
+                LastUsedAt = now,
+                ExpiresAt = now.AddHours(Math.Clamp(session.LifetimeHours, 1, 24 * 365))
+            };
+            all[index] = updated;
+            Write(dataDirectory, all);
+            return updated;
+        }
     }
 
     /// <summary>

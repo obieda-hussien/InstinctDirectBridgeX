@@ -1,3 +1,65 @@
+# Release notes - v1.4.0
+
+Published 2026-12-23 as tag `v1.4.0`. `Directory.Build.props` says 1.4.0 / 1.4.0 for this build.
+
+## The phone shows what is happening, and it still cannot start anything
+
+1.4.0 is three changes to the same idea: the phone surface should tell the owner the truth about the
+bridge without becoming a second keyboard for it.
+
+## What it is doing, without what it is reading
+
+The page had a journal and a list of sessions, and neither answered the question a person actually asks:
+what is happening right now, and how far along is it. `GET /admin/progress` now projects that from the
+bridge's own task, step and journal rows, joined on the correlation id the caller already carries. Each
+entry says what the task is, which step it is on, whether it is running or finished, and the last few
+journal lines for it.
+
+The projection is sanitized before it leaves the process, and the sanitizer is one function shared by the
+HTML page and the JSON route (`Bridge.Core/Logging/LogSanitizer.cs`), so a leak cannot survive by changing
+content type: credential-shaped lines are dropped entirely, key-shaped strings are redacted, a path
+becomes its file name, and a URL becomes its host. The page refreshes it every five seconds. A test opens
+the page, lets it poll, and asserts that no path and no token is on the screen.
+
+## What is waiting for an answer, in one list
+
+A confirmation request used to exist only in memory for as long as it was pending, so "what is waiting for
+me" had no answer that survived a restart. Migration 6 adds a `confirmation_request` table, and the gate
+writes a row when a request is created, approved or declined. `GET /admin/confirmations` lists them, the
+page has a section with a counter, and there is one new MCP tool, `bridge.pending_confirmations`, that is
+read-only: it takes no parameters, returns no nonce, and reduces each target to its file name.
+
+This is a list, not a lever. Nothing on the phone answers a request; the answer is still the owner's
+signature over `id.nonce.decision`, or the dashboard on loopback.
+
+## A phone session that ends
+
+The old session was a 30-day cookie, and the token alone was the whole credential. From 1.4.0:
+
+- **12 hours, sliding.** A session lives 12 hours from its last accepted use, and every accepted request
+  slides it forward. An abandoned phone expires; a phone in use does not.
+- **Bound to a device.** Pairing mints a second cookie alongside the session token, and the session record
+  holds it. A request carrying the token without that device cookie is not a session - the token alone
+  reads nothing.
+- **Rotated on use.** Each accepted request rotates the session token and sets the new cookie in the same
+  answer. The page polls every few seconds, so a copied cookie is stale almost immediately.
+- **`__Host-` on https.** Both cookies take the `__Host-` prefix whenever the browser is on https, which
+  means no sibling subdomain can set or overwrite them. On plain loopback they keep their plain names so a
+  local test still works.
+- **Sign out every phone.** One button in the dashboard, and `POST /admin/sessions/signout-all` behind it,
+  revokes every mobile session at once - the case where the phone is lost rather than idle.
+- **One rate-limit bucket for the whole surface.** Anything under `/m` now lands in the `mobile` bucket.
+  Until now only the paths an explicit list named were counted; a test walks the /m paths one by one and
+  fails if one falls through.
+
+## The rest of this release
+
+- `docs/SECURITY-ENDPOINTS.md`, `docs/MOBILE-SURFACE-REVIEW.md` and `docs/MOBILE-MISSION-CONTROL.md` are
+  updated for all of the above, including what the phone still cannot do.
+- 360 tests pass on this build (`dotnet test tests/Bridge.Tests`).
+
+---
+
 # Release notes - v1.3.0
 
 Published 2026-12-23 as tag `v1.3.0`. `Directory.Build.props` says 1.3.0 / 1.3.0 for this build.

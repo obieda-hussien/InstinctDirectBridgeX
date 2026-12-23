@@ -211,6 +211,20 @@ public static class MobilePage
 
     public const string CookieName = "bridge_mobile";
 
+    /// <summary>The cookie that carries the device half of a session. A request needs both.</summary>
+    public const string DeviceCookieName = "bridge_device";
+
+    /// <summary>
+    /// The names a browser will actually store. <c>__Host-</c> is the strongest prefix a cookie can carry:
+    /// it promises the browser that this cookie is Secure, has no Domain and has Path=/, which is exactly
+    /// what stops a subdomain, or a plain-http page on the same host, from setting or overwriting it. It
+    /// also means the browser refuses it over plain http, so the unprefixed name is used there - which is
+    /// the owner's own loopback page and nothing else.
+    /// </summary>
+    public static string CookieNameFor(bool secure) => secure ? "__Host-" + CookieName : CookieName;
+
+    public static string DeviceCookieNameFor(bool secure) => secure ? "__Host-" + DeviceCookieName : DeviceCookieName;
+
     /// <summary>
     /// The policy every mobile response carries. It is a constant so a test can read it and pin it:
     /// script comes from this origin and only from this origin, there is no inline script and no eval,
@@ -320,7 +334,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
@@ -355,7 +369,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
@@ -438,7 +452,7 @@ public static class MobilePage
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
-            var session = MobileSessionStore.Find(options.DataDirectory, token, now);
+            var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
@@ -461,7 +475,7 @@ public static class MobilePage
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
-            if (MobileSessionStore.Find(options.DataDirectory, token, now) is null)
+            if (SessionFor(context, options, now) is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
             var origin = context.Request.Headers.Origin.ToString();
@@ -496,7 +510,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var session = MobileSessionStore.Find(options.DataDirectory, context.Request.Cookies[CookieName], now);
+            var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
 
@@ -520,7 +534,7 @@ public static class MobilePage
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var token = context.Request.Cookies[CookieName];
-            var session = MobileSessionStore.Find(options.DataDirectory, token, now);
+            var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
@@ -657,15 +671,68 @@ public static class MobilePage
     /// </summary>
     private static void IssueSession(HttpContext context, BridgeOptions options, DateTimeOffset now)
     {
-        var session = MobileSessionStore.Create(options.DataDirectory, LabelFrom(context), options.Mobile.TokenLifetimeDays, now);
-        context.Response.Cookies.Append(CookieName, session.Token, new CookieOptions
+        var session = MobileSessionStore.Create(options.DataDirectory, LabelFrom(context), options.Mobile.TokenLifetimeHours, now);
+        var secure = SecureCookie(context, options);
+        // __Host- requires Path=/, so the session cookie is visible to every path on this origin. That is
+        // the price of the prefix, and it buys the one guarantee a prefix can give: nothing but this
+        // origin, over https, can set it. No other route reads it.
+        var path = secure ? "/" : Path;
+        context.Response.Cookies.Append(CookieNameFor(secure), session.Token, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Strict,
-            Secure = SecureCookie(context, options),
-            Path = Path,
+            Secure = secure,
+            Path = path,
             Expires = session.ExpiresAt
         });
+        if (!string.IsNullOrEmpty(session.DeviceId))
+        {
+            context.Response.Cookies.Append(DeviceCookieNameFor(secure), session.DeviceId, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Secure = secure,
+                Path = path,
+                Expires = session.ExpiresAt
+            });
+        }
+    }
+
+    /// <summary>
+    /// The live session this request belongs to, or null.
+    ///
+    /// Two things have to agree: the session token, and the device cookie that was issued with it. A token
+    /// copied out of a log, a screenshot or another browser is not a session on its own. When the token is
+    /// old enough it is rotated here, and the new one is set on this response - so a token that leaked
+    /// stops working the next time the real phone opens the page.
+    /// </summary>
+    internal static MobileSessionState? SessionFor(HttpContext context, BridgeOptions options, DateTimeOffset now)
+    {
+        var secure = SecureCookie(context, options);
+        var token = context.Request.Cookies[CookieNameFor(secure)];
+        var session = MobileSessionStore.Find(options.DataDirectory, token, now);
+        if (session is null) return null;
+
+        if (!string.IsNullOrEmpty(session.DeviceId))
+        {
+            var device = context.Request.Cookies[DeviceCookieNameFor(secure)];
+            if (!string.Equals(device, session.DeviceId, StringComparison.Ordinal)) return null;
+        }
+
+        var rotated = MobileSessionStore.Rotate(options.DataDirectory, token, now);
+        if (rotated is null) return null;
+        if (!string.Equals(rotated.Token, token, StringComparison.Ordinal))
+        {
+            context.Response.Cookies.Append(CookieNameFor(secure), rotated.Token, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Secure = secure,
+                Path = secure ? "/" : Path,
+                Expires = rotated.ExpiresAt
+            });
+        }
+        return rotated;
     }
 
     /// <summary>

@@ -26,6 +26,10 @@ and `/m` answers 404 like any unknown path.
 
 - **The admin token never reaches a phone.** `/admin/*` is not mounted on the tunnel origin at all, and
   nothing on this page carries or accepts that token.
+- **The session token is not the session.** A request needs the token cookie *and* the device cookie minted
+  at pairing; the token alone reads nothing. Sessions live 12 hours from last use, slide forward on every
+  accepted request, and rotate their token there, so a copied cookie stops working as soon as the real phone
+  polls again. 'Sign out every phone' in the dashboard revokes all of them at once.
 - **A cookie is not an approval.** Approving needs a signature from a key whose private half was generated
   in the browser with `extractable: false`; the bridge holds only the public half. A stolen cookie, or a
   provider that reads every byte of the connection, cannot approve anything.

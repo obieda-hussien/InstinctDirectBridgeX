@@ -38,6 +38,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand CopyAgentPromptCommand { get; }
     public RelayCommand CopyMobileLinkCommand { get; }
     public RelayCommand RegenerateMobileLinkCommand { get; }
+    public RelayCommand SignOutEveryPhoneCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -55,6 +56,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
         CopyMobileLinkCommand = new RelayCommand(() => _ = CopyMobileLinkAsync());
         RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
+        SignOutEveryPhoneCommand = new RelayCommand(() => _ = SignOutEveryPhoneAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -974,6 +976,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // The clipboard can be locked by another process; the link is still worth handing over.
             MobileHint = "Could not use the clipboard (" + error.Message + "). The link is: " + mobile.Url;
         }
+    }
+
+    /// <summary>
+    /// Signs out every phone in one press. It exists because the honest answer to "I think someone else
+    /// has my phone" is one button, not a list of rows to review while deciding.
+    /// </summary>
+    private async Task SignOutEveryPhoneAsync()
+    {
+        var mobile = await _api.SignOutEveryPhoneAsync();
+        if (mobile is null)
+        {
+            MobileHint = "The bridge did not answer, so no phone was signed out.";
+            return;
+        }
+        ApplyMobile(mobile);
+        MobileHint = "Every phone is signed out. Each one needs a new code to come back.";
     }
 
     private async Task RegenerateMobileLinkAsync()

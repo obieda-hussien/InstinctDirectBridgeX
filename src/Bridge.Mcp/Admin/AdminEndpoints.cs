@@ -44,7 +44,7 @@ public static class AdminEndpoints
         return new
         {
             enabled = options.Mobile.Enabled,
-            lifetimeDays = options.Mobile.TokenLifetimeDays,
+            lifetimeDays = Math.Max(1, options.Mobile.TokenLifetimeHours / 24), lifetimeHours = options.Mobile.TokenLifetimeHours,
             expiresAt = sessions.Count == 0 ? null : sessions.Min(s => s.ExpiresAt).ToString("O"),
             pairingCode = code?.Code,
             pairingExpiresAt = code?.ExpiresAt.ToString("O"),

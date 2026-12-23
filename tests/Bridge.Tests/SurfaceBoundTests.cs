@@ -69,6 +69,18 @@ public sealed class SurfaceBoundTests
         Assert.True(MobilePage.MaxBodyBytes < ToolCallEndpoint.MaxBodyBytes);
     }
 
+    [Theory]
+    [InlineData("/m")]
+    [InlineData("/m/state.json")]
+    [InlineData("/m/statekey")]
+    [InlineData("/m/approve/abc")]
+    [InlineData("/m/pair")]
+    [InlineData("/m/pair/ABCDEFGH")]
+    [InlineData("/m/pair.js")]
+    [InlineData("/m/app.js")]
+    public void Every_phone_path_is_counted_somewhere(string path)
+        => Assert.Equal("mobile", RateLimitMiddleware.BucketFor(path));
+
     [Fact]
     public void The_plainer_door_to_the_tools_is_counted_with_the_same_bucket()
     {
