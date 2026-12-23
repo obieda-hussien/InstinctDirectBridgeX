@@ -42,6 +42,12 @@ def post(path, body, headers):
         return json.loads(response.read().decode())
 
 
+def get(path, headers):
+    request = urllib.request.Request(BASE + path, method="GET", headers=headers)
+    with open_url(request, 30) as response:
+        return json.loads(response.read().decode())
+
+
 def pair():
     with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
         admin_token = handle.read().strip()
@@ -496,12 +502,38 @@ def main():
     if qr_buttons:
         qr["button"] = str(qr_buttons[0].get("name", ""))
         call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
-        time.sleep(4)
+        time.sleep(3)
+        # What the card itself says about the QR, and what the bridge says about the code. When the picture
+        # does not decode, the difference between "the card never drew one" and "the camera could not read
+        # it" is the whole diagnosis, and neither is visible in a screenshot.
+        try:
+            with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
+                admin_now = token_file.read().strip()
+            mobile_now = get("/admin/mobile/status", {"X-Bridge-Admin-Token": admin_now})
+            qr["mobile_enabled"] = mobile_now.get("enabled")
+            qr["bridge_code"] = mobile_now.get("pairingCode")
+        except Exception as error:  # noqa: BLE001
+            qr["mobile_error"] = repr(error)
+        ok_texts, texts_now = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+        if ok_texts:
+            qr["card_texts"] = [str(e.get("name", "")) for e in (texts_now.get("data") or {}).get("elements", [])
+                                if "scan" in str(e.get("name", "")).lower()
+                                or "new code" in str(e.get("name", "")).lower()
+                                or "qr" in str(e.get("name", "")).lower()][:6]
         entry_qr = capture(token, handle, "pairing-01-qr", report)
         qr["screenshot"] = entry_qr.get("copied_to")
-        qr["code"] = mobile_code_on_disk()
         if qr["screenshot"] and os.path.exists(qr["screenshot"]):
             qr["decoded"] = qr_text(qr["screenshot"])
+        if not qr["decoded"]:
+            # The card sits below the first one on this tab. Scroll to the bottom and look again before
+            # calling the QR missing: a picture of the wrong part of the page proves nothing either way.
+            call(token, "desktop.send_keys", {"chord": "ctrl+end"})
+            time.sleep(1.5)
+            entry_qr2 = capture(token, handle, "pairing-02-qr-scrolled", report)
+            if entry_qr2.get("copied_to") and os.path.exists(entry_qr2.get("copied_to")):
+                qr["decoded"] = qr_text(entry_qr2["copied_to"])
+                qr["screenshot"] = entry_qr2["copied_to"]
+        qr["code"] = mobile_code_on_disk()
         expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
         qr["ok"] = bool(expected) and qr["decoded"] == expected
         qr["expected"] = expected
@@ -510,7 +542,8 @@ def main():
     report.append(qr)
     print(("PASS " if qr["ok"] else "FAIL ")
           + "the pairing QR on the card decodes to the link the phone needs :: "
-          + json.dumps({k: qr[k] for k in ("code", "decoded", "expected") if k in qr})[:300])
+          + json.dumps({k: qr.get(k) for k in ("code", "decoded", "expected", "mobile_enabled",
+                                                "bridge_code", "card_texts", "screenshot")})[:400])
 
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
