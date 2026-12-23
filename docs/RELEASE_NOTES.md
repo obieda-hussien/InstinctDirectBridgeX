@@ -1,3 +1,57 @@
+# Release notes - v1.6.0
+
+Published 2026-12-23 as tag `v1.6.0`, cut from `main`. `Directory.Build.props` says 1.6.0 / 1.6.0.
+
+## Turning the phone page on is a button
+
+It was a hand edit: open `%LOCALAPPDATA%\InstinctBridgeX\bridge.config.json`, find
+`"Mobile": { "Enabled": false }`, change it to `true`, quit the bridge from Task Manager and start it
+again. That is a developer's instruction, not a product's, and it was the first thing anybody had to do.
+
+**Enable phone page**, in the dashboard's Pairing & Access tab, does the whole thing:
+
+- writes `Mobile.Enabled` and nothing else - every other key in the file is carried through untouched,
+  and a file the build cannot parse is refused rather than replaced;
+- applies the value to the running host, so the page answers immediately. The phone routes are now mapped
+  whether the page is on or off and gated on every request: while it is off, everything under `/m`
+  answers 404 exactly like a path that was never mapped, and the tunnel's allow-list still refuses it;
+- journals the change (`mobile.setting`) with the file it wrote;
+- mints a pairing code straight away, so the link and the QR appear in the same press.
+
+The line that used to say "edit bridge.config.json and restart" now says what the button does.
+
+## A phone answers only what a phone should answer
+
+Approving from the phone is real authority: an ECDSA signature over `id.nonce.decision`, bound to the
+device's own session and device cookie, with an Origin check, written to the journal and to the
+`confirmation_request` table. That is exactly why the set of things it may authorise has to be a rule in
+the server and not a list of buttons in a template.
+
+`ConfirmationGate.PhoneAnswerable` refuses a request for `shell.run`, `shell.run_elevated`, `tasks.start`,
+`tunnel.start`, `tunnel.stop`, `network.firewall`, the port-map tools, `system.env_set`,
+`ngrok.authtoken`, `profile.set`, `elevation.set`, and any tool whose name carries credential, secret,
+token, password, elevation, firewall or tunnel. The check runs in the route **before** the signature is
+verified, so it holds whatever the page renders and whoever holds a valid key: the answer is `403` and the
+attempt is journalled as `mobile.approval refused` - "answered on the machine only".
+
+The page says so instead of drawing a button that could only fail.
+
+What a phone can still do: read state and progress, answer ordinary changes (write, move, delete a file,
+create a directory), leave a note, pair. What it cannot: start a shell, move the tunnel, change a firewall
+rule, set an environment variable, or change the profile.
+
+## Also in this release
+
+- `docs/OMNI-O2-COMPATIBILITY.md` - the bridge, the OmniLink SDK and OmniDev side by side, row by row,
+  with the conflicts and the gaps named.
+- `docs/OMNI-O2-ARCHITECTURE.md` - the merge shape: identity, pairing, trust tiers, approvals, files,
+  network.
+- `docs/OMNI-O2-DECISIONS.md` - the six decisions O2 needs, each with a recommendation, the reason and
+  the cost.
+- 388 tests pass on this build.
+
+---
+
 # Release notes - v1.5.0
 
 Published 2026-12-23 as tag `v1.5.0`, cut from `main`. `Directory.Build.props` says 1.5.0 / 1.5.0 for this
