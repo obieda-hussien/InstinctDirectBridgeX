@@ -907,7 +907,9 @@ public static class MobilePage
             if (!host) { return; }
             // Never swap the page out from under a finger: while an answer is in flight the redraw waits
             // for the next tick, and the scroll position is kept so a refresh does not jump to the top.
-            if (host.querySelector('button[data-decision][disabled]')) { return; }
+            // The flag is cleared as soon as the answer lands, so the redraw that removes the answered
+            // button is not blocked by the very button it is removing.
+            if (answering) { return; }
             var scroll = window.scrollY || 0;
             // The contents are the server's own rendered and escaped output, sealed and authenticated on
             // the way here; the phone never builds any of it. Assigning it is the one place this page
@@ -916,6 +918,7 @@ public static class MobilePage
             if (scroll) { window.scrollTo(0, scroll); }
           }
 
+          var answering = false;
           var db = openDb();
           var signing = db.then(ensureSigningKey);
           var state = db.then(ensureStateKey);
@@ -961,15 +964,18 @@ public static class MobilePage
             var nonce = button.getAttribute('data-nonce');
             var decision = button.getAttribute('data-decision');
             button.disabled = true;
+            answering = true;
             ready.then(function (keys) {
               return answer(keys.signing, id, nonce, decision).then(function (response) {
                 return response.json().then(function (body) {
+                  answering = false;
                   if (response.ok) { return refresh(keys); }
                   say('The bridge refused that answer: ' + (body && body.error ? body.error : response.status));
                   button.disabled = false;
                 });
               });
             }).catch(function () {
+              answering = false;
               say('That answer could not be signed or sent. Nothing was approved.');
               button.disabled = false;
             });
