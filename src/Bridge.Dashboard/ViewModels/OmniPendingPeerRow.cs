@@ -1,4 +1,5 @@
 using System;
+using Bridge.Dashboard.Services;
 
 namespace Bridge.Dashboard.ViewModels;
 

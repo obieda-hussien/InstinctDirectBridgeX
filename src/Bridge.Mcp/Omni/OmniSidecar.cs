@@ -213,7 +213,10 @@ public sealed class OmniSidecarHost : BackgroundService
             return;
         }
 
-        _log.LogInformation("OmniLink: sidecar started (pid {Pid})", _process.Id);
+        // Held in a local from here on: the field can be cleared by Stop() at any moment, and everything
+        // below is about this one process.
+        var process = _process;
+        _log.LogInformation("OmniLink: sidecar started (pid {Pid})", process.Id);
 
         // The key crosses the process boundary on a pipe: the host unseals it here, the sidecar holds it in
         // memory, and neither side writes it as text. An empty line means "you make one", and the sidecar
@@ -221,8 +224,8 @@ public sealed class OmniSidecarHost : BackgroundService
         try
         {
             var stored = OmniIdentityVault.Load(dataDirectory);
-            _process.StandardInput.WriteLine(stored ?? "");
-            _process.StandardInput.Flush();
+            process.StandardInput.WriteLine(stored ?? "");
+            process.StandardInput.Flush();
         }
         catch (Exception error)
         {
@@ -236,11 +239,11 @@ public sealed class OmniSidecarHost : BackgroundService
         // only covers a polite exit.
         _guard?.Dispose();
         _guard = ChildProcessGuard.Create();
-        var guarded = _guard.Active && _process is not null && _guard.Attach(_process);
+        var guarded = _guard.Active && _guard.Attach(process);
         _log.LogInformation("OmniLink: sidecar crash guard {Guard}", guarded ? "active" : "inactive");
-        _ = Task.Run(() => DrainStandardError(_process), CancellationToken.None);
+        _ = Task.Run(() => DrainStandardError(process), CancellationToken.None);
 
-        var (helloLine, generatedIdentity) = await ReadStartupAsync(_process, stoppingToken).ConfigureAwait(false);
+        var (helloLine, generatedIdentity) = await ReadStartupAsync(process, stoppingToken).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(generatedIdentity))
         {
             // A first run: the sidecar made the key, and this is the only moment it exists in the clear.
@@ -263,9 +266,9 @@ public sealed class OmniSidecarHost : BackgroundService
 
         try
         {
-            await _process.WaitForExitAsync(stoppingToken).ConfigureAwait(false);
+            await process.WaitForExitAsync(stoppingToken).ConfigureAwait(false);
             _state = OmniSidecarState.Unavailable("the OmniLink sidecar stopped");
-            _log.LogWarning("OmniLink: sidecar exited with code {Code}", _process.ExitCode);
+            _log.LogWarning("OmniLink: sidecar exited with code {Code}", process.ExitCode);
         }
         catch (OperationCanceledException)
         {
