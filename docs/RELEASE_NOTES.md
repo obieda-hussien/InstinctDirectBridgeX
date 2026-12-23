@@ -1,3 +1,51 @@
+# Release notes - v1.7.0
+
+Published 2026-12-23 as tag `v1.7.0`, cut from `main`. `Directory.Build.props` says 1.7.0 / 1.7.0.
+
+## The phone can steer a session, and start what the owner wrote down
+
+Two things the phone could not do, and the rule that makes both safe: it may change work that is already
+running, and it may start work the owner defined on the machine - it may not invent either.
+
+## Steering: three verbs, read between steps
+
+`POST /m/steer` takes a task id, one of **note**, **redirect** or **stop**, and up to 500 characters. That
+is the whole schema - anything else is a `400` and is not stored - because a queue that takes arbitrary
+JSON is a second tool API with none of the gate's checks.
+
+The run loop reads it **between steps**, which is the only place a person can still change the outcome:
+a stop ends the batch there (`Canceled`, "stopped from the phone before step N"), a redirect becomes the
+next step's instruction, a note travels with it. An entry is consumed when read, so nothing runs twice, and
+a stop still arrives if two readers race for it.
+
+Every entry is journalled: `mobile.steer` with the verb, the task, and the device it came from.
+
+## Saved tasks: the phone chooses, the laptop decides
+
+The only way the phone can start work is a list the owner writes **on the machine**:
+`GET/POST /admin/saved-tasks` and `POST /admin/saved-tasks/{id}/remove`, and a card in the dashboard's
+Pairing & Access tab. A saved task is a name, a tool, and a JSON object of arguments, bounded and shown
+back to the owner before it is saved.
+
+The phone sends one thing: `POST /m/start` with `saved=<id>`. It never sends a tool name and never sends
+arguments.
+
+The refusals are in the server, in one function both callers use (`ConfirmationGate.CanStartFromPhone`):
+
+- a tool the phone may not answer for (shell, tunnel, firewall, environment, profile) can never be saved;
+- a tool the gate would **hold** can never be saved either - otherwise the phone would create the very
+  request it would then approve, which is the one thing this design exists to prevent.
+
+So the saved list is made of read-only work: reports, reads, lookups. Anything that changes the machine is
+started, and answered, on the machine.
+
+## Also in this release
+
+- 421 tests pass on this build.
+- `docs/SECURITY-ENDPOINTS.md` lists the two new routes and what they can and cannot do.
+
+---
+
 # Release notes - v1.6.0
 
 Published 2026-12-23 as tag `v1.6.0`, cut from `main`. `Directory.Build.props` says 1.6.0 / 1.6.0.
