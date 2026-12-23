@@ -154,6 +154,30 @@ public static class MobilePage
           // Nothing is cached, ever: this page shows live state, and a stored copy would outlive the
           // session that was allowed to see it.
         });
+
+        // A push arrives with no payload on purpose: the bridge does not hand the push service a sentence to
+        // deliver. The worker says only that something is waiting, and the page fetches the sealed state and
+        // decides what to show. So the notification cannot be stale in a way that matters, and nothing about
+        // this machine travels through a third party.
+        self.addEventListener('push', function (event) {
+          event.waitUntil(self.registration.showNotification('Instinct Bridge', {
+            body: 'Something on the bridge is waiting for you.',
+            tag: 'bridge',
+            renotify: false,
+            data: { url: '/m' }
+          }));
+        });
+
+        self.addEventListener('notificationclick', function (event) {
+          event.notification.close();
+          var target = (event.notification.data && event.notification.data.url) || '/m';
+          event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+            for (var i = 0; i < list.length; i++) {
+              if (list[i].url.indexOf(target) >= 0 && 'focus' in list[i]) { return list[i].focus(); }
+            }
+            return self.clients.openWindow(target);
+          }));
+        });
         """;
     /// <summary>
     /// The page a QR code opens. It carries no code in the path on purpose: the code rides in the URL
@@ -672,6 +696,60 @@ public static class MobilePage
             return Results.Redirect(Path, permanent: false);
         });
 
+        // The public half of the VAPID pair, for a page that wants to be woken. Session-gated like everything
+        // else here: a push subscription that anyone could register would let a stranger's phone be told when
+        // this machine has work waiting.
+        app.MapGet(Path + "/push/key", (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+            var keys = VapidKeys.LoadOrCreate(options.DataDirectory);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new { key = keys.PublicKeyBase64Url });
+        });
+
+        app.MapPost(Path + "/push", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+
+            string endpoint = "", key = "", auth = "";
+            try
+            {
+                using var document = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
+                var root = document.RootElement;
+                if (root.TryGetProperty("endpoint", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String) endpoint = e.GetString() ?? "";
+                if (root.TryGetProperty("keys", out var keysElement) && keysElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    if (keysElement.TryGetProperty("p256dh", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.String) key = p.GetString() ?? "";
+                    if (keysElement.TryGetProperty("auth", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.String) auth = a.GetString() ?? "";
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.Json(new { error = "the subscription was not JSON" }, statusCode: 400);
+            }
+
+            // The device is the session's device, never one the caller names: a phone may only register itself.
+            var subscription = PushSubscriptionStore.Add(options.DataDirectory, session.DeviceId, endpoint, key, auth, now, out var error);
+            if (subscription is null) return Results.Json(new { error }, statusCode: 400);
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            audit.Record("mobile", "mobile.push", "registered", target: subscription.Id,
+                detail: "this device asked to be woken");
+            return Results.Json(new { id = subscription.Id });
+        });
+
         app.MapGet(Path, (HttpContext context) =>
         {
             Harden(context.Response);
@@ -1181,6 +1259,7 @@ public static class MobilePage
           ready.then(function (keys) {
             return refresh(keys).then(function () {
               say('This browser holds a signing key. Approvals you give here are signed with it.');
+              offerNotifications(keys);
             });
           }).catch(function (error) {
             var host = document.getElementById('app');
@@ -1214,6 +1293,42 @@ public static class MobilePage
               button.disabled = false;
             });
           });
+
+          // Being woken is opt-in and quiet: the page asks once, and a refusal is remembered for this
+          // browser so nobody is asked again on every visit. A push carries no text - the worker says only
+          // that something is waiting - so nothing about this machine passes through the push service.
+          function offerNotifications(keys) {
+            try {
+              if (!('Notification' in window) || !('PushManager' in window)) { return; }
+              if (window.localStorage.getItem('bridge.push.asked') === '1') { return; }
+              window.localStorage.setItem('bridge.push.asked', '1');
+              window.Notification.requestPermission().then(function (permission) {
+                if (permission !== 'granted') { return; }
+                return window.fetch('/m/push/key', { credentials: 'same-origin' })
+                  .then(function (response) { return response.ok ? response.json() : null; })
+                  .then(function (answer) {
+                    if (!answer || !answer.key) { return; }
+                    var raw = window.atob(answer.key.replace(/-/g, '+').replace(/_/g, '/'));
+                    var applicationServerKey = new Uint8Array(raw.length);
+                    for (var i = 0; i < raw.length; i++) { applicationServerKey[i] = raw.charCodeAt(i); }
+                    return navigator.serviceWorker.ready.then(function (registration) {
+                      return registration.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: applicationServerKey
+                      });
+                    }).then(function (subscription) {
+                      var json = subscription.toJSON();
+                      return window.fetch('/m/push', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
+                      });
+                    });
+                  });
+              }).catch(function () { /* a phone that refuses is a phone that polls */ });
+            } catch (error) { /* notifications are a convenience, never a requirement */ }
+          }
 
           // The page refreshes itself: the contents are fetched again and redrawn, no reload, so the
           // sealed payload is the only thing that ever carries state.

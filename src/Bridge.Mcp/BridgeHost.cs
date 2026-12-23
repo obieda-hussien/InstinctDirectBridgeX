@@ -97,6 +97,10 @@ public static class BridgeHost
             builder.WebHost.UseUrls(listenUrl);
         }
 
+        // The doorbell: a phone that asked to be woken hears about a request that starts waiting. A poller,
+        // so nothing inside the gate had to change to support it.
+        builder.Services.AddHostedService<Bridge.Mcp.Omni.PushNotifier>();
+
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(db);
         builder.Services.AddSingleton(device);
