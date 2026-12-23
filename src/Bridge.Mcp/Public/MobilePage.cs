@@ -905,10 +905,15 @@ public static class MobilePage
           function draw(html) {
             var host = document.getElementById('app');
             if (!host) { return; }
+            // Never swap the page out from under a finger: while an answer is in flight the redraw waits
+            // for the next tick, and the scroll position is kept so a refresh does not jump to the top.
+            if (host.querySelector('button[data-decision][disabled]')) { return; }
+            var scroll = window.scrollY || 0;
             // The contents are the server's own rendered and escaped output, sealed and authenticated on
             // the way here; the phone never builds any of it. Assigning it is the one place this page
             // writes markup, and what it writes was decrypted with a key only this browser holds.
             host.innerHTML = html;
+            if (scroll) { window.scrollTo(0, scroll); }
           }
 
           var db = openDb();
