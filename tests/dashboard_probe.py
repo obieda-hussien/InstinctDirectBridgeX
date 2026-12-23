@@ -210,6 +210,40 @@ def stale_frame_check(path):
     return ok
 
 
+def qr_text(path):
+    """The text a QR in this capture decodes to, or "" when there is none.
+
+    The pairing card draws the code as a QR for a phone camera. A picture of it is not proof that it is
+    scannable, so this reads it back with a real decoder instead of trusting that squares were painted.
+    """
+    try:
+        import cv2
+    except ImportError:
+        print("FAIL the QR check could not run: opencv is not installed in this environment")
+        return ""
+    image = cv2.imread(path)
+    if image is None:
+        print("FAIL the QR check could not read the capture: " + path)
+        return ""
+    detector = cv2.QRCodeDetector()
+    for scale in (1, 2, 3):
+        candidate = image if scale == 1 else cv2.resize(
+            image, (image.shape[1] * scale, image.shape[0] * scale), interpolation=cv2.INTER_NEAREST)
+        text, _points, _straight = detector.detectAndDecode(candidate)
+        if text:
+            return text
+    return ""
+
+
+def mobile_code_on_disk():
+    """The code the dashboard just minted, read from the bridge's own file rather than guessed."""
+    try:
+        with open(os.path.join(DATA_DIR, "mobile.pairing"), "r", encoding="utf-8") as handle:
+            return handle.read().splitlines()[0].strip()
+    except Exception:  # noqa: BLE001 - a missing file is "no code", not a crash
+        return ""
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     token = pair()
@@ -252,6 +286,20 @@ def main():
     time.sleep(1.5)
     print("window moved to 0,0 and fitted to %dx%d for capture (screen %dx%d)"
           % (fit_width, fit_height, screen_width, screen_height))
+    # The pairing card only draws a QR when the dashboard has a public origin, and this job runs no tunnel.
+    # A reserved domain is a string in the config, not a connection: it gives the card an address to encode
+    # without publishing anything anywhere.
+    qr_host = "qr-proof.example"
+    try:
+        with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
+            admin_token_now = token_file.read().strip()
+        print("reserved domain set for the QR check: "
+              + json.dumps(post("/admin/tunnel/hostname", {"hostname": qr_host},
+                                {"X-Bridge-Admin-Token": admin_token_now})))
+    except Exception as error:  # noqa: BLE001 - without a domain the QR check reports, it does not crash
+        print("could not set a reserved domain for the QR check: " + repr(error))
+    time.sleep(3)
+
     capture(token, handle, "dashboard-00-initial", report, {"window": window})
 
     # Start with Windows sits at the top of the Status tab, which is the tab showing now. Captured here
@@ -438,6 +486,31 @@ def main():
                 break
     report.append(pairing)
     print(("PASS " if pairing["ok"] else "FAIL ") + "pairing code issued from the dashboard :: " + json.dumps(pairing)[:300])
+
+    # The QR on the mobile card: press New code, photograph the card, and decode the picture. The code the
+    # card carries is the mobile one, which is a different code from the client pairing code above.
+    qr = {"button": None, "code": "", "decoded": "", "ok": False, "screenshot": None}
+    ok_qr, qr_found = call(token, "desktop.uia_find",
+                           {"window_handle": handle, "name": "New code", "control_type": "Button", "max": 10})
+    qr_buttons = (qr_found.get("data") or {}).get("elements", []) if ok_qr else []
+    if qr_buttons:
+        qr["button"] = str(qr_buttons[0].get("name", ""))
+        call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
+        time.sleep(4)
+        entry_qr = capture(token, handle, "pairing-01-qr", report)
+        qr["screenshot"] = entry_qr.get("copied_to")
+        qr["code"] = mobile_code_on_disk()
+        if qr["screenshot"] and os.path.exists(qr["screenshot"]):
+            qr["decoded"] = qr_text(qr["screenshot"])
+        expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
+        qr["ok"] = bool(expected) and qr["decoded"] == expected
+        qr["expected"] = expected
+    else:
+        print("FAIL the mobile card offered no New code button to press")
+    report.append(qr)
+    print(("PASS " if qr["ok"] else "FAIL ")
+          + "the pairing QR on the card decodes to the link the phone needs :: "
+          + json.dumps({k: qr[k] for k in ("code", "decoded", "expected") if k in qr})[:300])
 
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})

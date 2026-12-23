@@ -219,6 +219,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _pairingQrHint = "Scan this with a phone camera to pair without typing anything.";
     public string PairingQrHint { get => _pairingQrHint; private set => Set(ref _pairingQrHint, value); }
 
+    // The code the QR carries is the mobile one, minted by "New code" and redeemed by the phone page. The
+    // client pairing code above is a different code with a different store behind it: a QR that carried
+    // that one would scan cleanly and then be refused by the page it opened.
+    private string _mobilePairingCode = "";
+    public string MobilePairingCode { get => _mobilePairingCode; private set => Set(ref _mobilePairingCode, value); }
+
     // ---- internet exposure ----
     // The dashboard owns the tunnel: it is the only place it can be switched on, and while it is on the
     // window says so in words, in colour, and with the address that is actually reachable.
@@ -858,14 +864,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             PairingCode = "-";
             PairingExpiry = "Could not issue a code: " + (_api.LastError ?? "the bridge did not answer");
-            RefreshPairingQr();
             return;
         }
         PairingCode = pairing.Code;
         PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
             ? expiry.ToLocalTime().ToString("HH:mm:ss")
             : pairing.ExpiresAt) + " - paste it into the client once.";
-        RefreshPairingQr();
     }
 
     /// <summary>
@@ -875,13 +879,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void RefreshPairingQr()
     {
-        var link = Services.PairingQr.LinkFor(TunnelOrigin, PairingCode);
+        var link = Services.PairingQr.LinkFor(TunnelOrigin, MobilePairingCode);
         if (link.Length == 0)
         {
             PairingQr = null;
             PairingQrHint = string.IsNullOrWhiteSpace(TunnelOrigin)
                 ? "The code above is typed on the phone. A QR appears once the tunnel has a public address."
-                : "Press Create pairing code for a code a phone can scan.";
+                : "Press New code for a code a phone can scan.";
             return;
         }
 
@@ -907,6 +911,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             MobileState = "off";
             MobileLink = "-";
+            MobilePairingCode = "";
+            RefreshPairingQr();
             MobileHint = "The page is off. Set mobile.enabled to true in bridge.config.json (or BRIDGE_Mobile__Enabled=true) "
                 + "and restart the bridge to publish it. While it is off, nothing answers at its address.";
             return;
@@ -915,6 +921,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? "on"
             : "on, this phone session expires " + mobile.ExpiresAt;
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
+        MobilePairingCode = mobile.PairingCode ?? "";
+        RefreshPairingQr();
 
         MobileSessions.Clear();
         foreach (var session in mobile.Sessions ?? new List<MobileSessionDto>())
