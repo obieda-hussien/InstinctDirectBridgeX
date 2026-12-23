@@ -78,6 +78,42 @@ public static class AdminEndpoints
         // the dashboard can say why instead of showing an empty panel.
         group.MapGet("/omni/status", (OmniSidecarHost omni) => Results.Json(omni.State));
 
+        // Pairing a peer is a decision, so it is a route with two answers. The sidecar trusts only what it
+        // has been told to trust; what it refused is listed here, and pressing approve is the only thing in
+        // the product that writes a pin. A device that connects first is not trusted first.
+        group.MapGet("/omni/peers", () =>
+        {
+            var directory = OmniPeerStore.DirectoryFor(options);
+            return Results.Json(new
+            {
+                pinned = OmniPeerStore.Pinned(directory),
+                pending = OmniPeerStore.Pending(directory),
+                rejected = OmniPeerStore.Rejected(directory)
+            });
+        });
+
+        group.MapPost("/omni/peers/approve", (PeerDecision request) =>
+        {
+            var fingerprint = request?.Fingerprint ?? "";
+            if (!OmniPeerStore.Approve(OmniPeerStore.DirectoryFor(options), fingerprint, out var error))
+                return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
+            var clean = fingerprint.Trim().ToLowerInvariant();
+            audit.Record("dashboard", "omni.peer", "approved", target: clean,
+                detail: "the owner pinned a peer key");
+            return Results.Json(new { approved = clean });
+        });
+
+        group.MapPost("/omni/peers/reject", (PeerDecision request) =>
+        {
+            var fingerprint = request?.Fingerprint ?? "";
+            if (!OmniPeerStore.Reject(OmniPeerStore.DirectoryFor(options), fingerprint, out var error))
+                return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
+            var clean = fingerprint.Trim().ToLowerInvariant();
+            audit.Record("dashboard", "omni.peer", "rejected", target: clean,
+                detail: "the owner refused a peer key");
+            return Results.Json(new { rejected = clean });
+        });
+
         group.MapGet("/status", () =>
         {
             var (running, pending) = CountTasks(db);
@@ -548,3 +584,6 @@ public sealed record ElevationChange(bool? Enabled);
 
 /// <summary>"approve" or "decline"; a missing decision is an approval, because the button said so.</summary>
 public sealed record ConfirmationDecision(string? Decision);
+
+/// <summary>Which peer key the owner is answering about.</summary>
+public sealed record PeerDecision(string? Fingerprint);

@@ -120,6 +120,19 @@ public sealed class AdminApiClient : IDisposable
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);
 
+    /// <summary>
+    /// Peer keys: the ones this machine trusts, the ones waiting for the owner's answer, and the refused.
+    /// Null on a host that predates the route.
+    /// </summary>
+    public Task<OmniPeersDto?> GetOmniPeersAsync(CancellationToken ct = default)
+        => GetAsync<OmniPeersDto>("/omni/peers", ct);
+
+    /// <summary>The owner's answer about one fingerprint. Approving is what writes the pin.</summary>
+    public Task<OmniPeerAnswerDto?> AnswerOmniPeerAsync(string fingerprint, bool approve, CancellationToken ct = default)
+        => SendAsync<OmniPeerAnswerDto>(HttpMethod.Post,
+            approve ? "/omni/peers/approve" : "/omni/peers/reject",
+            JsonContent.Create(new { fingerprint }), ct);
+
     public Task<List<ConnectionRowDto>?> GetConnectionsAsync(int limit = 100, CancellationToken ct = default)
         => GetAsync<List<ConnectionRowDto>>("/connections?limit=" + limit, ct);
 
@@ -334,6 +347,15 @@ public sealed record ConfirmationSwitchDto(bool Enabled, bool Previous);
 /// The OmniLink peer as the host reports it. "unavailable" carries a reason, so the dashboard can say why
 /// instead of showing an empty panel; the fingerprint is the value the owner types into the phone.
 /// </summary>
+public sealed record OmniPeerDto(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts);
+
+public sealed record OmniPeersDto(
+    IReadOnlyList<string>? Pinned,
+    IReadOnlyList<OmniPeerDto>? Pending,
+    IReadOnlyList<string>? Rejected);
+
+public sealed record OmniPeerAnswerDto(string? Approved, string? Rejected, string? Error);
+
 public sealed record OmniStatusDto(
     string Status,
     string? PeerId,

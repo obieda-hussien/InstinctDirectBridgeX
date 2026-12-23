@@ -23,22 +23,25 @@ fun main(args: Array<String>) {
     val port = option(args, "--port")?.toIntOrNull() ?: OmniTransportConstants.DEFAULT_PORT
     val bind = option(args, "--bind") ?: "0.0.0.0"
 
-    val identityFile = File(dataDir, "identity.json")
-    val identity = if (identityFile.exists()) {
-        JvmEcSigningIdentity.import(IdentityStore.read(identityFile))
-    } else {
-        JvmEcSigningIdentity.generate(peerId(), PeerRole.DESKTOP).also {
-            IdentityStore.write(identityFile, it.export())
-        }
-    }
+    // The long-lived identity comes from the host over stdin, already unprotected with the machine's own
+    // secret. This process never writes it to a file: a key in a text file is a key in every backup, every
+    // sync client and every support bundle, and an ACL is a promise about who is logged in, not about who
+    // can read a file.
+    val identity = loadIdentity(args)
 
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "peers.json"))
     val pinFile = File(dataDir, "pinned-fingerprints.txt")
+    val pendingFile = File(dataDir, "pending-peers.txt")
+    val rejectedFile = File(dataDir, "rejected-fingerprints.txt")
 
+    // Pairing is the owner's decision, not a side effect of a stranger connecting first. A key that is not
+    // in the pin file is refused, and recorded where the bridge can show it, so the owner can approve it in
+    // the dashboard. There is no window in which an unknown key is trusted - not even the first one, which
+    // is exactly what "trust on first use" used to do: whoever connected before the owner did became the
+    // machine he trusted.
     val admission = PeerAdmissionHandler { candidate ->
-        val pins = Pins.read(pinFile)
-        if (pins.isEmpty() || candidate.publicKeySha256 in pins) {
-            Pins.add(pinFile, candidate.publicKeySha256)
+        val fingerprint = candidate.publicKeySha256.lowercase()
+        if (fingerprint in Pins.read(pinFile)) {
             PeerTrustProfiles.trustedDesktop(
                 candidate = candidate,
                 expectedPublicKeySha256 = candidate.publicKeySha256,
@@ -46,8 +49,13 @@ fun main(args: Array<String>) {
                 outboundCapabilities = Capabilities.OUTBOUND
             )
         } else {
+            if (fingerprint in Pins.read(rejectedFile)) {
+                throw IllegalArgumentException("peer " + candidate.peerId + " was refused by the owner on this machine")
+            }
+            Pending.record(pendingFile, candidate.peerId, fingerprint)
             throw IllegalArgumentException(
-                "peer " + candidate.peerId + " presented a key that is not pinned on this machine"
+                "peer " + candidate.peerId + " is not paired on this machine: the owner has to approve its key (" +
+                    fingerprint.take(16) + "...) in the bridge dashboard first"
             )
         }
     }
@@ -133,30 +141,19 @@ object Pins {
         if (!file.exists()) emptySet()
         else file.readLines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 
-    fun add(file: File, fingerprint: String) {
-        if (fingerprint.lowercase() !in read(file)) {
-            file.appendText(fingerprint.lowercase() + "\n")
-        }
-    }
 }
 
 object IdentityStore {
-    fun write(file: File, exported: com.omnilink.transport.ExportedJvmIdentity) {
-        val json = "{\"peerId\":\"" + exported.peerId + "\",\"role\":\"" + exported.role +
+    /** The identity as one JSON object. Written to a pipe, never to a file. */
+    fun toJson(exported: com.omnilink.transport.ExportedJvmIdentity): String =
+        "{\"peerId\":\"" + exported.peerId + "\",\"role\":\"" + exported.role +
             "\",\"privateKeyPkcs8Hex\":\"" + exported.privateKeyPkcs8Hex +
             "\",\"publicKeyX509Hex\":\"" + exported.publicKeyX509Hex + "\"}"
-        file.writeText(json)
-        file.setReadable(false, false)
-        file.setReadable(true, true)
-        file.setWritable(false, false)
-        file.setWritable(true, true)
-    }
 
-    fun read(file: File): com.omnilink.transport.ExportedJvmIdentity {
-        val text = file.readText()
+    fun parse(text: String): com.omnilink.transport.ExportedJvmIdentity {
         fun field(name: String): String =
             Regex("\"" + name + "\"\\s*:\\s*\"([^\"]*)\"").find(text)?.groupValues?.get(1)
-                ?: error("identity file is missing " + name)
+                ?: error("identity is missing " + name)
         return com.omnilink.transport.ExportedJvmIdentity(
             peerId = field("peerId"),
             role = PeerRole.valueOf(field("role")),
@@ -164,4 +161,80 @@ object IdentityStore {
             publicKeyX509Hex = field("publicKeyX509Hex")
         )
     }
+}
+
+/**
+ * A key that is not pinned yet, recorded so the owner can see it and decide.
+ *
+ * The file holds public fingerprints and peer ids only - nothing secret - one entry per line, tab
+ * separated, so the bridge can read it without a parser and the owner can read it without a tool.
+ */
+data class PendingPeer(
+    val fingerprint: String,
+    val peerId: String,
+    val firstSeen: String,
+    val lastSeen: String,
+    val attempts: Int
+)
+
+object Pending {
+    private const val MaxEntries = 50
+
+    fun read(file: File): List<PendingPeer> =
+        if (!file.exists()) emptyList()
+        else file.readLines().mapNotNull { line ->
+            val parts = line.split('\t')
+            if (parts.size < 5 || parts[0].isBlank()) null
+            else PendingPeer(parts[0], parts[1], parts[2], parts[3], parts[4].toIntOrNull() ?: 1)
+        }
+
+    fun record(file: File, peerId: String, fingerprint: String) {
+        val now = java.time.Instant.now().toString()
+        val clean = peerId.replace('\t', ' ').replace('\n', ' ').take(120)
+        val entries = read(file).toMutableList()
+        val index = entries.indexOfFirst { it.fingerprint.equals(fingerprint, ignoreCase = true) }
+        if (index >= 0) {
+            entries[index] = entries[index].copy(lastSeen = now, attempts = entries[index].attempts + 1)
+        } else {
+            entries.add(PendingPeer(fingerprint.lowercase(), clean, now, now, 1))
+        }
+        // A stranger can knock as often as it likes; the list is for the owner to read, not a log to grow.
+        val trimmed = entries.sortedBy { it.lastSeen }.takeLast(MaxEntries)
+        write(file, trimmed)
+    }
+
+    fun forget(file: File, fingerprint: String) {
+        write(file, read(file).filterNot { it.fingerprint.equals(fingerprint, ignoreCase = true) })
+    }
+
+    private fun write(file: File, entries: List<PendingPeer>) {
+        if (entries.isEmpty()) {
+            file.writeText("")
+            return
+        }
+        file.writeText(
+            entries.joinToString("\n") {
+                listOf(it.fingerprint, it.peerId, it.firstSeen, it.lastSeen, it.attempts.toString()).joinToString("\t")
+            } + "\n"
+        )
+    }
+}
+
+/**
+ * Reads the identity the host handed over on stdin, or makes one and hands it back on stdout.
+ *
+ * Both directions are pipes. There is no file here to protect, which is the point: the host is the only
+ * thing that persists the key, and it does so with the operating system's own protection.
+ */
+private fun loadIdentity(args: Array<String>): JvmEcSigningIdentity {
+    if (args.contains("--identity-stdin")) {
+        val line = System.`in`.bufferedReader().readLine()
+        if (!line.isNullOrBlank()) {
+            return JvmEcSigningIdentity.import(IdentityStore.parse(line))
+        }
+    }
+    val generated = JvmEcSigningIdentity.generate(peerId(), PeerRole.DESKTOP)
+    println("{\"kind\":\"identity\",\"json\":" + IdentityStore.toJson(generated.export()) + "}")
+    System.out.flush()
+    return generated
 }

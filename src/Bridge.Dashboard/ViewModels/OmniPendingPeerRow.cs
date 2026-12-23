@@ -1,0 +1,37 @@
+using System;
+
+namespace Bridge.Dashboard.ViewModels;
+
+/// <summary>
+/// One peer key that asked to connect and is waiting for the owner. The buttons are on the row because the
+/// decision is about that key and no other: "approve the peer" without naming which one is the kind of
+/// prompt people answer without reading.
+/// </summary>
+public sealed class OmniPendingPeerRow
+{
+    public OmniPendingPeerRow(OmniPeerDto row, Func<OmniPendingPeerRow, bool, Task> answer)
+    {
+        Fingerprint = row.Fingerprint;
+        PeerId = string.IsNullOrWhiteSpace(row.PeerId) ? "a device with no name" : row.PeerId!;
+        Short = row.Fingerprint.Length <= 16 ? row.Fingerprint : row.Fingerprint.Substring(0, 16) + "...";
+        When = Describe(row.LastSeen, row.Attempts);
+        ApproveCommand = new RelayCommand(() => _ = answer(this, true));
+        RejectCommand = new RelayCommand(() => _ = answer(this, false));
+    }
+
+    public string Fingerprint { get; }
+    public string PeerId { get; }
+    public string Short { get; }
+    public string When { get; }
+    public RelayCommand ApproveCommand { get; }
+    public RelayCommand RejectCommand { get; }
+
+    private static string Describe(string? lastSeen, int attempts)
+    {
+        var when = DateTimeOffset.TryParse(lastSeen, out var seen)
+            ? "last tried " + seen.ToLocalTime().ToString("HH:mm:ss")
+            : "tried to connect";
+        var times = attempts <= 1 ? "once" : attempts + " times";
+        return when + " - " + times + " - refused until you answer";
+    }
+}

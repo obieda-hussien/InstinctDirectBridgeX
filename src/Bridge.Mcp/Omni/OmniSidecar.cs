@@ -179,6 +179,7 @@ public sealed class OmniSidecarHost : BackgroundService
         var startInfo = new ProcessStartInfo
         {
             FileName = java,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -188,6 +189,8 @@ public sealed class OmniSidecarHost : BackgroundService
         startInfo.ArgumentList.Add(jar);
         startInfo.ArgumentList.Add("--data");
         startInfo.ArgumentList.Add(dataDirectory);
+        // The identity comes over this pipe, not out of a file next to it.
+        startInfo.ArgumentList.Add("--identity-stdin");
         startInfo.ArgumentList.Add("--bind");
         startInfo.ArgumentList.Add(bind);
         startInfo.ArgumentList.Add("--port");
@@ -212,6 +215,20 @@ public sealed class OmniSidecarHost : BackgroundService
 
         _log.LogInformation("OmniLink: sidecar started (pid {Pid})", _process.Id);
 
+        // The key crosses the process boundary on a pipe: the host unseals it here, the sidecar holds it in
+        // memory, and neither side writes it as text. An empty line means "you make one", and the sidecar
+        // answers with the new identity on stdout so this side can seal it and keep it.
+        try
+        {
+            var stored = OmniIdentityVault.Load(dataDirectory);
+            _process.StandardInput.WriteLine(stored ?? "");
+            _process.StandardInput.Flush();
+        }
+        catch (Exception error)
+        {
+            _log.LogWarning("OmniLink: handing the identity to the sidecar failed: {Message}", error.Message);
+        }
+
         // Windows: the kernel kills the sidecar if this process dies, the same guarantee the tunnel client
         // already has. Without it a crash, a Task Manager kill or a taskkill leaves a java process running
         // out of omni\omni-runtime, which holds the install directory open: the uninstaller then cannot
@@ -223,7 +240,14 @@ public sealed class OmniSidecarHost : BackgroundService
         _log.LogInformation("OmniLink: sidecar crash guard {Guard}", guarded ? "active" : "inactive");
         _ = Task.Run(() => DrainStandardError(_process), CancellationToken.None);
 
-        var helloLine = await ReadHelloLineAsync(_process, stoppingToken).ConfigureAwait(false);
+        var (helloLine, generatedIdentity) = await ReadStartupAsync(_process, stoppingToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(generatedIdentity))
+        {
+            // A first run: the sidecar made the key, and this is the only moment it exists in the clear.
+            var sealedOk = OmniIdentityVault.Store(dataDirectory, generatedIdentity);
+            _log.LogInformation("OmniLink: a new identity was made and {State}",
+                sealedOk ? "sealed for this user" : "not persisted on this platform");
+        }
         var hello = OmniHelloParser.TryParse(helloLine);
         if (hello is null)
         {
@@ -275,17 +299,31 @@ public sealed class OmniSidecarHost : BackgroundService
         }
     }
 
-    private static async Task<string?> ReadHelloLineAsync(Process process, CancellationToken stoppingToken)
+    /// <summary>
+    /// Reads the sidecar's startup lines until the hello. An identity line can arrive first (a first run,
+    /// where the sidecar made the key), and it is taken out here rather than logged: the one line on this
+    /// pipe that must not reach a log file is the one carrying the private key.
+    /// </summary>
+    private static async Task<(string? Hello, string? Identity)> ReadStartupAsync(Process process, CancellationToken stoppingToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(HelloTimeoutSeconds));
+        string? identity = null;
         try
         {
-            return await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+            for (var line = 0; line < 5; line++)
+            {
+                var text = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+                if (text is null) return (null, identity);
+                if (OmniHelloParser.TryParse(text) is not null) return (text, identity);
+                var candidate = OmniIdentityLine.TryParse(text);
+                if (candidate is not null) identity = candidate;
+            }
+            return (null, identity);
         }
         catch (OperationCanceledException)
         {
-            return null;
+            return (null, identity);
         }
     }
 

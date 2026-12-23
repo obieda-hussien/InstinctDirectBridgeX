@@ -132,6 +132,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniHint = "The phone pairs to this machine by the fingerprint above.";
     public string OmniHint { get => _omniHint; private set => Set(ref _omniHint, value); }
+    private string _omniPeerHint = "";
+    public string OmniPeerHint { get => _omniPeerHint; private set => Set(ref _omniPeerHint, value); }
 
     // --- The read-only page a phone can open. Off unless the owner turned it on. ---
 
@@ -144,6 +146,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The phones that may open the page. One row per phone, each with its own Revoke: cutting off
     /// the one he does not recognise must not log out the one in his hand.</summary>
     public ObservableCollection<MobileSessionRow> MobileSessions { get; } = new();
+
+    /// <summary>Peer keys that asked to connect and are waiting for the owner's answer.</summary>
+    public ObservableCollection<OmniPendingPeerRow> OmniPendingPeers { get; } = new();
 
     private string _mobileHint = "";
     public string MobileHint { get => _mobileHint; private set => Set(ref _mobileHint, value); }
@@ -741,6 +746,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniHint = "OmniLink status could not be read: " + omniError.Message;
             }
 
+            // Peer keys are read separately: the status can be fine while this route is missing, and a
+            // dashboard that hides the pending list because the fingerprint failed would hide the decision.
+            try
+            {
+                var peers = await _api.GetOmniPeersAsync();
+                var rows = (peers?.Pending ?? Array.Empty<OmniPeerDto>())
+                    .Select(row => new OmniPendingPeerRow(row, AnswerOmniPeerAsync))
+                    .ToList();
+                var unchanged = rows.Count == OmniPendingPeers.Count
+                    && rows.Select(r => r.Fingerprint).SequenceEqual(OmniPendingPeers.Select(p => p.Fingerprint));
+                if (!unchanged) Replace(OmniPendingPeers, rows);
+                OmniPeerHint = OmniPendingPeers.Count switch
+                {
+                    0 => "No device is waiting to be paired. A device that connects without an approved key is refused.",
+                    1 => "One device is waiting. It stays refused until you approve its key.",
+                    _ => OmniPendingPeers.Count + " devices are waiting. Each one stays refused until you approve its key."
+                };
+            }
+            catch (Exception peerError)
+            {
+                OmniPeerHint = "Peer keys could not be read: " + peerError.Message;
+            }
+
             // Same rule as OmniLink: an optional feature, read last, and it cannot take the status down.
             try
             {
@@ -857,6 +885,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Waiting.Remove(row);
         }
         await RefreshGateAsync();
+    }
+
+    private async Task AnswerOmniPeerAsync(OmniPendingPeerRow row, bool approve)
+    {
+        var answer = await _api.AnswerOmniPeerAsync(row.Fingerprint, approve);
+        if (answer is null)
+        {
+            ErrorText = "Could not answer about that device: " + (_api.LastError ?? "no answer")
+                + " - the list will refresh.";
+        }
+        else
+        {
+            ErrorText = "";
+            OmniPendingPeers.Remove(row);
+        }
+        await RefreshAsync();
     }
 
     private async Task CreatePairingAsync()

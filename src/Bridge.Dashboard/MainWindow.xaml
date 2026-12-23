@@ -433,6 +433,41 @@
                                 <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
+                        <!-- A key that is not approved is refused, so this list is the pairing step: the
+                             device that asked is named, and the answer is per key. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="DEVICES WAITING TO BE PAIRED" Style="{StaticResource CardLabel}" />
+                                <ItemsControl ItemsSource="{Binding OmniPendingPeers}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding PeerId}" FontWeight="SemiBold" FontSize="13" />
+                                                        <TextBlock Text="{Binding Fingerprint}" FontFamily="Consolas" FontSize="12"
+                                                                   TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
+                                                        <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Approve key" Command="{Binding ApproveCommand}"
+                                                            Margin="10,0,6,0" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="2" Content="Refuse" Command="{Binding RejectCommand}"
+                                                            VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding OmniPeerHint}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
