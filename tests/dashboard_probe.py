@@ -552,19 +552,26 @@ def main():
                                 if "scan" in str(e.get("name", "")).lower()
                                 or "new code" in str(e.get("name", "")).lower()
                                 or "qr" in str(e.get("name", "")).lower()][:6]
+        # The card sits below the first one on this tab, and a window that has just been scrolled does not
+        # always repaint before the capture. So: scroll, then look up to three times, and keep the last
+        # capture. A retry here is not a lowered standard - the QR is deterministic, and what is flaky is
+        # whether the pixels of the card were in the frame when the shutter went.
+        qr["attempts"] = []
         entry_qr = capture(token, handle, "pairing-01-qr", report)
         qr["screenshot"] = entry_qr.get("copied_to")
         if qr["screenshot"] and os.path.exists(qr["screenshot"]):
             qr["decoded"] = qr_text(qr["screenshot"], qr.get("button_rect"))
-        if not qr["decoded"]:
-            # The card sits below the first one on this tab. Scroll to the bottom and look again before
-            # calling the QR missing: a picture of the wrong part of the page proves nothing either way.
+        qr["attempts"].append(bool(qr["decoded"]))
+        for attempt in range(2, 5):
+            if qr["decoded"]:
+                break
             call(token, "desktop.send_keys", {"chord": "ctrl+end"})
-            time.sleep(1.5)
-            entry_qr2 = capture(token, handle, "pairing-02-qr-scrolled", report)
+            time.sleep(1.2)
+            entry_qr2 = capture(token, handle, "pairing-%02d-qr-scrolled" % attempt, report)
             if entry_qr2.get("copied_to") and os.path.exists(entry_qr2.get("copied_to")):
                 qr["decoded"] = qr_text(entry_qr2["copied_to"], qr.get("button_rect"))
                 qr["screenshot"] = entry_qr2["copied_to"]
+            qr["attempts"].append(bool(qr["decoded"]))
         qr["code"] = mobile_code_on_disk()
         expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
         qr["ok"] = bool(expected) and qr["decoded"] == expected
