@@ -502,7 +502,17 @@ def main():
     if qr_buttons:
         qr["button"] = str(qr_buttons[0].get("name", ""))
         call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
-        time.sleep(3)
+        # The card draws the QR on the refresh tick after the code arrives, not on the click. Waiting for
+        # the sentence that only appears when a QR is there beats guessing a sleep: a fixed wait that is
+        # one tick short reads in the log as "no QR", which is a lie about the product.
+        qr["waited"] = 0
+        for _ in range(15):
+            ok_scan, scan_now = call(token, "desktop.uia_find", {"window_handle": handle, "max": 400})
+            names_now = [str(e.get("name", "")).lower() for e in (scan_now.get("data") or {}).get("elements", [])] if ok_scan else []
+            if any("scan this" in n for n in names_now):
+                qr["waited"] = _ + 1
+                break
+            time.sleep(1)
         # What the card itself says about the QR, and what the bridge says about the code. When the picture
         # does not decode, the difference between "the card never drew one" and "the camera could not read
         # it" is the whole diagnosis, and neither is visible in a screenshot.
@@ -544,6 +554,18 @@ def main():
           + "the pairing QR on the card decodes to the link the phone needs :: "
           + json.dumps({k: qr.get(k) for k in ("code", "decoded", "expected", "mobile_enabled",
                                                 "bridge_code", "card_texts", "screenshot")})[:400])
+
+    # Put the reserved domain back the way the run found it. The Internet Access tab prints the domain
+    # this bridge is reserved on, and leaving "qr-proof.example" there makes the next check read a real
+    # state change as a broken tab.
+    try:
+        with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
+            admin_for_clear = token_file.read().strip()
+        print("reserved domain cleared after the QR check: "
+              + json.dumps(post("/admin/tunnel/hostname/clear", {}, {"X-Bridge-Admin-Token": admin_for_clear})))
+    except Exception as error:  # noqa: BLE001 - a failed cleanup is reported, not swallowed
+        print("could not clear the reserved domain after the QR check: " + repr(error))
+    time.sleep(3)
 
     # Invoke whatever buttons UI Automation can reach on the current tab.
     ok, found = call(token, "desktop.uia_find", {"window_handle": handle, "control_type": "Button"})
