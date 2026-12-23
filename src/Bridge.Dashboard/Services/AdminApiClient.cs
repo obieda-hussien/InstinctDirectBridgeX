@@ -84,7 +84,14 @@ public sealed class AdminApiClient : IDisposable
         catch { return null; }
     }
 
-    /// <summary>Trusts the loopback certificate only when its thumbprint matches the one the bridge wrote locally.</summary>
+    /// <summary>
+    /// Trusts the loopback certificate only when its thumbprint matches the one the bridge wrote locally.
+    ///
+    /// The pin is re-read when it does not match. An upgrade can replace the certificate, and the dashboard
+    /// often starts before the host has finished writing the new thumbprint: comparing against the copy read
+    /// at the wrong moment turned "the certificate changed" into "the bridge is offline", which is a lie about
+    /// a host that is running. One re-read, then the answer stands.
+    /// </summary>
     private bool ValidatePinnedCertificate(HttpRequestMessage request, X509Certificate2? cert, X509Chain? chain, System.Net.Security.SslPolicyErrors errors)
     {
         if (cert is null) return false;
@@ -92,11 +99,30 @@ public sealed class AdminApiClient : IDisposable
         if (!File.Exists(pinPath)) return errors == System.Net.Security.SslPolicyErrors.None;
         try
         {
-            var expected = File.ReadAllText(pinPath).Trim().Replace(":", "").ToUpperInvariant();
-            return string.Equals(cert.Thumbprint?.ToUpperInvariant(), expected, StringComparison.Ordinal);
+            if (Matches(cert, File.ReadAllText(pinPath))) return true;
+
+            // The host may have rotated the certificate between our read and this handshake.
+            Thread.Sleep(50);
+            if (Matches(cert, File.ReadAllText(pinPath))) return true;
+
+            LastCertificateProblem = "the certificate this bridge presents (" + Short(cert.Thumbprint) +
+                ") is not the one it wrote down (" + Short(File.ReadAllText(pinPath).Trim()) + ")";
+            return false;
         }
         catch { return false; }
     }
+
+    private static bool Matches(X509Certificate2 cert, string expectedText)
+    {
+        var expected = expectedText.Trim().Replace(":", "").ToUpperInvariant();
+        return expected.Length > 0 && string.Equals(cert.Thumbprint?.ToUpperInvariant(), expected, StringComparison.Ordinal);
+    }
+
+    private static string Short(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "none" : (value.Length <= 16 ? value : value[..16] + "...");
+
+    /// <summary>Why the last admin call failed at the TLS layer, if it did. Empty when it did not.</summary>
+    public string LastCertificateProblem { get; private set; } = "";
 
     public Task<BridgeStatusDto?> GetStatusAsync(CancellationToken ct = default)
         => GetAsync<BridgeStatusDto>("/status", ct);
@@ -286,7 +312,11 @@ public sealed class AdminApiClient : IDisposable
             catch (Exception ex)
             {
                 LastState = Classify(ex);
-                LastError = Describe(LastState, ex);
+                // A certificate that does not match the pin is a specific, fixable thing; saying "the bridge
+                // did not answer" about a host that is running sends the owner looking in the wrong place.
+                LastError = LastCertificateProblem is { Length: > 0 } problem
+                    ? problem
+                    : Describe(LastState, ex);
                 return default;
             }
         }
