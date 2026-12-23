@@ -231,7 +231,7 @@ try {
 
       // And the session is real: the page renders as a paired phone, not the "open the pairing code" text.
       const body = await scanPage.textContent('body');
-      check(/read-only/.test(body || '') && !/Open the pairing code/.test(body || ''),
+      check(/read and answer/.test(body || '') && !/Open the pairing code/.test(body || ''),
         'the scanned phone gets a real session', (body || '').slice(0, 200));
     } finally {
       await freshContext.close();

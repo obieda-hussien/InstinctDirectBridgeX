@@ -496,7 +496,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="620" Margin="0,10,0,0"
-                                           Text="It reads only: bridge state, paired devices and the last actions. Nothing on that page can approve, stop or change anything. The code works once and expires on its own; the phone then keeps its own session until it expires. The page does not exist at all until mobile.enabled is turned on in the bridge config." />
+                                           Text="It shows bridge state, paired devices and the last actions, and it answers what is waiting for you: approve or deny a request that already exists, with a signature from a key the phone made. It cannot start, stop or switch anything, and the code works once and expires on its own; the phone then keeps its own session until it expires. The page does not exist at all until mobile.enabled is turned on in the bridge config." />
                             </StackPanel>
                         </Border>
 

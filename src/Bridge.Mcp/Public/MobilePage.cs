@@ -45,9 +45,11 @@ public sealed record MobileView(
     IReadOnlyList<MobileAction> Actions);
 
 /// <summary>
-/// The read-only page a phone can open: bridge state, paired devices, the last actions, and how many
-/// requests are waiting for the owner. It reads, and only reads - there is no POST route here at all, so
-/// there is nothing on this page that can approve, stop or change anything.
+/// The page a phone can open: bridge state, paired devices, the last actions, and how many requests are
+/// waiting for the owner - plus the answer to one of them. It has four POSTs and no more: a note, a
+/// public signing key, an answer to a request that is already waiting, and the redemption of a scanned
+/// code. It cannot start, stop, switch or create anything: an answer can only approve or deny a request
+/// that exists, and only with a signature from the key the phone made.
 ///
 /// It is off unless the owner turns it on (<c>Mobile.Enabled</c>), and while it is off no route is
 /// mapped: the path answers 404 like any other unknown path, which is what the test asserts. When it is
@@ -55,9 +57,9 @@ public sealed record MobileView(
 /// rest of that surface follows: nothing here is reconnaissance beyond what the owner needs, and the only
 /// secret is the token in the link.
 ///
-/// The token is its own: read-only, expiring, revocable from the dashboard. The dashboard token can
-/// approve and change things, and a link on a phone is the easiest thing in this product to leave lying
-/// around in a browser history.
+/// The session is its own: expiring, revocable from the dashboard, and scoped to this page. The
+/// dashboard token can change anything and is never on a phone; a link on a phone is the easiest thing in
+/// this product to leave lying around in a browser history.
 /// </summary>
 public static class MobilePage
 {
@@ -865,7 +867,7 @@ public static class MobilePage
 
         html.Append("<script src=\"").Append(ScriptPath).Append("\" defer></script>");
         html.Append("<h1>").Append(H(view.DeviceName)).Append("</h1>");
-        html.Append("<div class=\"k\">bridge ").Append(H(view.Version)).Append(" &middot; up ").Append(H(uptime.ToString(@"d\d\ hh\h\ mm\m"))).Append(" &middot; read-only</div>");
+        html.Append("<div class=\"k\">bridge ").Append(H(view.Version)).Append(" &middot; up ").Append(H(uptime.ToString(@"d\d\ hh\h\ mm\m"))).Append(" &middot; read and answer</div>");
         html.Append("<div class=\"k\" id=\"key-state\">checking this browser for a signing key...</div>");
 
         html.Append("<h2>State</h2><table>");
