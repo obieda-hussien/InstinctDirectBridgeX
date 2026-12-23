@@ -175,6 +175,9 @@ public static class MobilePage
         p.bad{color:#f0706a}
         a{display:block;text-align:center;color:#5ad4d4;text-decoration:none;min-height:46px;line-height:46px;
         margin-top:14px;border:1px solid #252c34;border-radius:12px;background:#1b2128;font-weight:600}
+        /* display:block above beats the browser's own [hidden] rule, and the retry link is meant to stay
+           out of sight until there is something to retry. */
+        a[hidden]{display:none}
         </style></head><body>
         <div class="card">
         <img src="/m/icon-192.png" alt="" width="52" height="52">

@@ -1,3 +1,67 @@
+# Release notes - v1.5.0
+
+Published 2026-12-23 as tag `v1.5.0`, cut from `main`. `Directory.Build.props` says 1.5.0 / 1.5.0 for this
+build.
+
+## Pairing is a decision, and the transport key is sealed
+
+Two defects from the OmniLink review, both in the sidecar, both real.
+
+**The sidecar trusted whoever connected first.** On a machine that had never paired anything the pin file
+was empty, and the admission check read `pins.isEmpty() || candidate in pins` - so the first peer to arrive
+was pinned automatically and trusted from then on. A phone, a script on the LAN, anything that knew the
+port became the device this machine trusted, with nothing on screen asking the owner and nothing in the
+journal recording that a decision had been made.
+
+The check is now pinned-only: an unknown key is refused, and recorded in `omni/pending-peers.txt` (public
+fingerprint, peer id, first and last attempt, count). The dashboard shows it under **Pairing & Access →
+Devices waiting to be paired**, one answer per key - **Approve key** or **Refuse**. Approving is the only
+code path in the product that writes a pin, and it journals `omni.peer approved` with the fingerprint as
+the target. The sidecar's own `Pins.add` is gone, so the process that decides admission cannot create a
+trust decision. `docs/OMNI-PAIRING.md` describes the flow and what it does not do.
+
+**The transport private key was a hex string in a JSON file**, protected by `setReadable`/`setWritable`
+and nothing else. An ACL describes who may open a file; it says nothing about a backup, a sync client or a
+support bundle. The sidecar no longer writes the key at all: the bridge hands it over on stdin at startup
+(`--identity-stdin`) and the sidecar keeps it in memory. The bridge is the only thing that persists it, and
+it seals the bytes with **DPAPI** (`CryptProtectData`, current user, UI forbidden) into
+`omni/identity.dpapi`. A first run generates the identity and prints it once on stdout, where the bridge
+takes it out of the stream before anything reads it and seals it. An install upgrading from 1.4.0 has its
+`identity.json` read once, sealed, then overwritten with zeros and deleted. On a platform without DPAPI
+nothing is persisted at all.
+
+## The phone page that feels like an app
+
+The page was a stack of tables. It is now an app-shaped surface, with the same data and the same four
+POSTs and no new write path anywhere:
+
+- a sticky bar with the device name, the version and uptime, and a counter that appears only when
+  something is waiting for an answer;
+- **Waiting for you** first, because it is the reason to open the page: the sentence about the machine, the
+  request id, how long ago it was asked, and Approve/Deny;
+- **What it is doing** with a step rail per task, a state pill, and the last lines folded behind a
+  `<details>` - no script, nothing to allow;
+- cards for state, notes, sessions, devices and the journal, with empty states that read like sentences
+  instead of an empty table;
+- safe-area padding for a notched phone, 44px minimum targets, 16px inputs (so iOS does not zoom on focus),
+  a stacked layout under 400px, and animations that stop under `prefers-reduced-motion`;
+- a skeleton while the first sealed payload is on its way, instead of the word "opening...".
+
+The install surface is real now too: a 192 and a 512 icon drawn for the home screen, a **maskable** 512 for
+the shape Android crops to, a 180 apple-touch icon, `id`/`lang`/`dir`/`display_override` in the manifest,
+the standard `mobile-web-app-capable` flag beside Apple's, and the same worker that caches nothing.
+
+## The rest of this release
+
+- `main` is the release branch from here on: `feature/omni-o3` was fast-forwarded into it, and `v1.4.0` is
+  an ancestor of `main` (checked with `git merge-base --is-ancestor` before this tag was cut).
+- `docs/OMNI-PAIRING.md` is new; `docs/SECURITY-ENDPOINTS.md`, `docs/MOBILE-SURFACE-REVIEW.md` and
+  `docs/MOBILE-MISSION-CONTROL.md` are updated for the icons, the new admin routes and the pairing flow.
+- 371 tests pass on this build (`dotnet test tests/Bridge.Tests`), plus the sidecar's Kotlin tests for the
+  pending-peer list.
+
+---
+
 # Release notes - v1.4.0
 
 Published 2026-12-23 as tag `v1.4.0`. `Directory.Build.props` says 1.4.0 / 1.4.0 for this build.
