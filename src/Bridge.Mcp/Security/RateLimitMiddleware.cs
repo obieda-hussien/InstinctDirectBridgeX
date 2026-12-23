@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using System.Net;
 using Bridge.Core.Configuration;
+using Bridge.Mcp.Public;
 using Bridge.Mcp.Runtime;
 
 namespace Bridge.Mcp.Security;
@@ -36,7 +37,10 @@ public sealed class RateLimitMiddleware
             return;
         }
 
-        var source = Source(context);
+        // The phone page is counted per device, not per address: a phone on mobile data shares its
+        // address with everything else behind the carrier's NAT, and through a tunnel every request
+        // arrives from the same loopback hop, so an address is the wrong key for "how busy is this phone".
+        var source = bucket == "mobile" ? MobileSource(context) : Source(context);
         var (perMinute, lockoutAfter, lockoutMinutes) = Limits(bucket);
         var decision = _limiter.Check(bucket, source, perMinute, lockoutAfter, lockoutMinutes);
         if (!decision.Allowed)
@@ -74,9 +78,25 @@ public sealed class RateLimitMiddleware
         // The phone page had no bucket at all: it fell through to "no limit", and its approve route does an
         // ECDSA verification per call. The page polls while it is open, so the number is generous and the
         // point is only that a flood is bounded at all.
-        if (path.StartsWith("/m", StringComparison.OrdinalIgnoreCase)) return "mobile";
+        if (path.StartsWith("/m", StringComparison.OrdinalIgnoreCase))
+            return IsMobileAsset(path) ? null : "mobile";
         return null;
     }
+
+    /// <summary>
+    /// The page's own bytes: the script, the worker, the manifest, the icons. They carry no session, no
+    /// crypto and no database read, and a phone that installs the page asks for all of them at once plus
+    /// every time the launcher refreshes it. Counting them against the same window as the poll is how a
+    /// normal first visit ends in 429.
+    /// </summary>
+    private static readonly string[] MobileAssets =
+    {
+        MobilePage.ScriptPath, MobilePage.PairScanScriptPath, MobilePage.ServiceWorkerPath, MobilePage.ManifestPath
+    };
+
+    private static bool IsMobileAsset(string path) =>
+        MobileAssets.Contains(path, StringComparer.OrdinalIgnoreCase)
+        || path.StartsWith(MobilePage.Path + "/icon-", StringComparison.OrdinalIgnoreCase);
 
     private (int PerMinute, int LockoutAfter, int LockoutMinutes) Limits(string bucket) => bucket switch
     {
@@ -88,6 +108,21 @@ public sealed class RateLimitMiddleware
         "mobile" => (_options.MobilePerMinute, 0, 0),
         _ => (_options.McpPerMinute, 0, 0)
     };
+
+    /// <summary>
+    /// Which device a phone request counts against: the device cookie the session is bound to, so two
+    /// phones behind one address do not share a window, and one phone reloading does not look like a
+    /// flood from an address. The value is an opaque id and is never logged.
+    /// </summary>
+    private static string MobileSource(HttpContext context)
+    {
+        foreach (var name in new[] { MobilePage.DeviceCookieNameFor(secure: true), MobilePage.DeviceCookieNameFor(secure: false) })
+        {
+            var value = context.Request.Cookies[name];
+            if (!string.IsNullOrWhiteSpace(value)) return "device:" + value;
+        }
+        return "anonymous";
+    }
 
     /// <summary>
     /// The source address to count against. Behind the tunnel every connection arrives from the

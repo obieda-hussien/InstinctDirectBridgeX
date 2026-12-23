@@ -118,7 +118,12 @@ public sealed class RateLimitOptions
     public int AdminPerMinute { get; set; } = 300;
     public int McpPerMinute { get; set; } = 240;
     /// <summary>The phone page: it polls while open, and its approve route does a signature check per call.</summary>
-    public int MobilePerMinute { get; set; } = 120;
+    /// <summary>
+    /// Requests a minute a single phone may make. The page polls every five seconds, so a live page is
+    /// about twelve; 600 is fifty pages' worth and still bounds a flood. It was 120, which one install
+    /// plus a reload could reach, and a first visit answered 429.
+    /// </summary>
+    public int MobilePerMinute { get; set; } = 600;
 }
 
 public sealed class ExecutionOptions

@@ -76,10 +76,18 @@ public sealed class SurfaceBoundTests
     [InlineData("/m/approve/abc")]
     [InlineData("/m/pair")]
     [InlineData("/m/pair/ABCDEFGH")]
-    [InlineData("/m/pair.js")]
-    [InlineData("/m/app.js")]
+    [InlineData("/m/note")]
     public void Every_phone_path_is_counted_somewhere(string path)
         => Assert.Equal("mobile", RateLimitMiddleware.BucketFor(path));
+
+    [Theory]
+    [InlineData("/m/pair.js")]
+    [InlineData("/m/sw.js")]
+    [InlineData("/m/manifest.webmanifest")]
+    [InlineData("/m/icon-192.png")]
+    [InlineData("/m/icon-maskable-512.png")]
+    public void The_pages_own_bytes_are_not_counted_against_the_phones_budget(string path)
+        => Assert.Null(RateLimitMiddleware.BucketFor(path));
 
     [Fact]
     public void The_plainer_door_to_the_tools_is_counted_with_the_same_bucket()

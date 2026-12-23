@@ -20,6 +20,25 @@ again. That is a developer's instruction, not a product's, and it was the first 
 
 The line that used to say "edit bridge.config.json and restart" now says what the button does.
 
+## The first visit to the page does not answer 429
+
+The phone bucket was 120 requests a minute, counted per source address. A first visit asks for the shell,
+the script, the manifest, the worker, two icons, the state key and the state payload, and then polls every
+five seconds; an installed page adds a second copy of that on every launch, and through the tunnel every
+request arrives from the same loopback hop, so a phone shared one window with itself. A real first visit
+answered `429`, and the page painted it as an error.
+
+Three changes, and the arithmetic no longer reaches the limit:
+
+- the page's own bytes - the script, the worker, the manifest, the icons - are not counted at all: they
+  carry no session, no crypto and no database read;
+- the phone bucket is keyed by the **device cookie**, not the address, so two phones behind one address do
+  not share a window and a reload is not a flood;
+- the ceiling is **600 a minute per device**, which is fifty live pages, and still bounds a flood.
+
+The page also backs off instead of failing: a `429` with `Retry-After` makes it wait that long and try
+again, and says "catching up in a moment" rather than showing an error over a page that is about to work.
+
 ## A phone answers only what a phone should answer
 
 Approving from the phone is real authority: an ECDSA signature over `id.nonce.decision`, bound to the

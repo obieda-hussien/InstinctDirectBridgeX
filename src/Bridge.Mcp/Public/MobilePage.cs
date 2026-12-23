@@ -1089,6 +1089,15 @@ public static class MobilePage
                 // This session has no state key yet (a fresh pairing, or the browser cleared storage).
                 return registerStateKey(keys.state).then(function () { return refresh(keys); });
               }
+              if (response.status === 429) {
+                // Busy is not broken. The bridge asked this phone to slow down; wait what it asked for and
+                // try again rather than painting an error over a page that is about to work.
+                var wait = parseInt(response.headers.get('Retry-After') || '2', 10);
+                if (!isFinite(wait) || wait < 1) { wait = 2; }
+                say('The bridge is busy; catching up in a moment.');
+                return new Promise(function (resolve) { window.setTimeout(resolve, Math.min(30, wait) * 1000); })
+                  .then(function () { return refresh(keys); });
+              }
               if (!response.ok) { throw new Error('the bridge answered ' + response.status); }
               return response.json().then(function (envelope) {
                 return open(envelope, keys.state).then(draw);
