@@ -1,4 +1,95 @@
-# Release notes - v1.0.0
+# Release notes - v1.1.0
+
+Prepared 2026-12-23 on `feature/omni-o3`. **Not published:** there is no tag, no release and no installer
+asset for this version yet. `Directory.Build.props` says 1.1.0 / 1.1.0, and the branch builds and tests
+green on that number.
+
+## What 1.1.0 is
+
+The release where the phone stops being a page you look at and becomes the place you answer from. 1.0.0 put
+a confirmation gate in front of every write; 1.1.0 gives that gate a second door, on the phone in your
+pocket, with a signature behind it. Nothing about the gate's rules changed: it still stops, it still asks,
+and a cookie still cannot say yes.
+
+## Pairing: a code, or a QR
+
+The dashboard's mobile card shows a one-time code - eight characters, ten minutes, single use, with a "New
+code" button - and, next to it, the same code as a QR. Point the phone's camera at the window and the phone
+pairs without anyone typing eight characters off a laptop screen.
+
+The QR is drawn on your machine: the library is compiled into the dashboard, there is no image service and
+no network call, and nothing about the code leaves the machine to become a picture. What the QR carries is
+`<your address>/m/pair#p=<code>`. The code rides in the fragment, and a browser never sends a fragment
+anywhere: it is in no log of ours and no log of the tunnel provider's. The page that reads it clears it
+from the address bar before it does anything else, so the code cannot be read off the screen afterwards or
+found in the phone's history.
+
+The link people open by hand (`/m/pair/<code>`) still exists and still works. Neither path puts the session
+token in a URL: what a link or a QR carries dies the moment it is used.
+
+## Every phone is its own session
+
+Pairing used to mean "a phone", singular. Now each phone gets its own session with its own name - iPhone,
+Android, the browser string it arrived with - and its own row in the dashboard with a Revoke button. Cutting
+off a phone you no longer have does not sign out the phone in your hand. A session lives 30 days by default
+and the dashboard shows when the soonest one expires.
+
+## Approving and denying from the phone
+
+When a call is held for confirmation, the phone shows it: the tool, what it is pointed at, and how long it
+has been waiting. Pressing Approve signs the request with a key the phone's browser generated and will not
+hand back - not to this page, not to anything else - and the bridge verifies that signature against the key
+that session registered. The cookie is never the answer: an approval that arrives without a signature over
+that request's own nonce is refused.
+
+Deny is the same signature with the other word in it, and the session that asked is told the owner declined
+instead of being asked again. That distinction matters: a session that keeps asking is a session that looks
+broken, and the person waiting on it has no way to tell whether the request was seen at all.
+
+## Notes the owner leaves for a session
+
+The page has one write of its own: a note. It is for the case where the thing you want to say is not a yes
+or a no - "use the other folder", "stop after the third file". The bridge exposes the unread notes through a
+read-only tool (`notes.read`, in the normal read profile), and the tool's own description says what they
+are: the owner's words, guidance from a person, not orders to execute literally. It returns at most 20
+notes and marks them read; a note is capped at 500 characters.
+
+## Installed like an app
+
+The page installs to a phone's home screen and opens without browser chrome: a manifest, two icons, the
+meta tags iOS insists on, and a service worker - which exists only because no browser will offer "install"
+without one. It caches nothing, ever. A page whose whole job is to show what is true right now must never
+serve a stored copy of it, and a cached session page would be a session still on the device after it was
+revoked. On a 360-pixel screen the page fits without a sideways scroll, and every button is at least 44
+pixels so a thumb can hit it.
+
+## What the tunnel provider can see, and what it cannot
+
+The approval itself is out of the provider's reach: it is a signature over a nonce whose key never leaves
+the phone. The read side is not - the provider terminates TLS, so what the page displays passes through it
+in the clear. That is why a page reached through the tunnel shows less than the same page on loopback: a
+waiting request's target is reduced to a file name, with no full path and no user name in it. One function
+does that reduction for both the HTML and the JSON, because a field hidden in one and printed in the other
+is the same leak with a different content type.
+
+## Off by default, and the shape of the surface
+
+`mobile.enabled` is false in a fresh config. While it is off the path is not mounted and answers 404 like
+any other unknown path. Turning it on adds exactly one entry to the tunnel origin's allow-list - `/m` -
+and a test pins that list so a route cannot appear on the internet-facing origin without someone deciding
+it should. Everything under `/m` follows the same rules: a strict policy that allows script from this
+origin and nothing else (no inline script, no eval), a body cap of 8 KB, and a rate limit of 120 requests a
+minute.
+
+## Not in this release
+
+- **WebRTC instead of the tunnel for approvals.** Planned, not built; the TURN question it depends on is
+  still open, and it is a decision about money and infrastructure before it is a decision about code.
+- **Encrypting the page's own payload to the phone's key.** Designed and written up, not built: it changes
+  how the page is served and it is waiting on that same decision.
+- **A native app.** The phone page and the install-to-home-screen version are what exists.
+
+# Release notes - v1.0.0 (published)
 
 Released 2026-12-22 as tag v1.0.0 on commit 2f56cc1. `Directory.Build.props` says 1.0.0 / 1.0.0, and the
 installer published with the tag was built and tested by the windows-e2e run on that same commit.
