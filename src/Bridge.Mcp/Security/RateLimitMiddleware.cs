@@ -56,6 +56,9 @@ public sealed class RateLimitMiddleware
             _limiter.RecordSuccess(bucket, source);
     }
 
+    /// <summary>Which limit a path is counted against. Public so a test can pin the mapping.</summary>
+    public static string? BucketFor(string path) => Bucket(path);
+
     private static string? Bucket(string path)
     {
         if (path.StartsWith("/pair", StringComparison.OrdinalIgnoreCase)) return "pair";
@@ -64,6 +67,10 @@ public sealed class RateLimitMiddleware
         if (path.StartsWith("/oauth/token", StringComparison.OrdinalIgnoreCase)) return "token";
         if (path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)) return "admin";
         if (path.StartsWith("/mcp", StringComparison.OrdinalIgnoreCase)) return "mcp";
+        // The phone page had no bucket at all: it fell through to "no limit", and its approve route does an
+        // ECDSA verification per call. The page polls while it is open, so the number is generous and the
+        // point is only that a flood is bounded at all.
+        if (path.StartsWith("/m", StringComparison.OrdinalIgnoreCase)) return "mobile";
         return null;
     }
 
@@ -74,6 +81,7 @@ public sealed class RateLimitMiddleware
         "authorize" => (_options.AuthorizePerMinute, 0, 0),
         "token" => (_options.TokenPerMinute, _options.TokenLockoutAfterFailures, _options.TokenLockoutMinutes),
         "admin" => (_options.AdminPerMinute, 0, 0),
+        "mobile" => (_options.MobilePerMinute, 0, 0),
         _ => (_options.McpPerMinute, 0, 0)
     };
 

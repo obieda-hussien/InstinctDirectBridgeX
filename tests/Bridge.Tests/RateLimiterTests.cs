@@ -100,4 +100,16 @@ public sealed class RateLimiterTests
         Assert.Equal(50, removed);
         Assert.Equal(0, limiter.TrackedSources);
     }
+
+    [Theory]
+    [InlineData("/m", "mobile")]
+    [InlineData("/m/state.json", "mobile")]
+    [InlineData("/m/approve/abc123", "mobile")]
+    [InlineData("/m/pair/ABCDEFGH", "mobile")]
+    [InlineData("/mcp", "mcp")]
+    [InlineData("/pair", "pair")]
+    [InlineData("/admin/tunnel", "admin")]
+    [InlineData("/health", null)]
+    public void Every_path_lands_in_the_bucket_it_belongs_to(string path, string? expected)
+        => Assert.Equal(expected, Bridge.Mcp.Security.RateLimitMiddleware.BucketFor(path));
 }

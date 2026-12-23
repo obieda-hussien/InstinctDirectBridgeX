@@ -114,6 +114,8 @@ public sealed class RateLimitOptions
     public int TokenLockoutMinutes { get; set; } = 5;
     public int AdminPerMinute { get; set; } = 300;
     public int McpPerMinute { get; set; } = 240;
+    /// <summary>The phone page: it polls while open, and its approve route does a signature check per call.</summary>
+    public int MobilePerMinute { get; set; } = 120;
 }
 
 public sealed class ExecutionOptions

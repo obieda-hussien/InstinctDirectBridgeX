@@ -59,6 +59,7 @@ Set in `src/Bridge.Mcp/Security/RateLimiter.cs` and configurable under `RateLimi
 | Bucket | Limit | Lockout | Reasoning |
 | --- | --- | --- | --- |
 | `/pair` | 5/minute | 10 failures → 15 minutes | A person pairs once per client. Ten failed redemptions in a row is a script, not a typo, and 15 minutes makes guessing a 72-bit code hopeless while a real user just waits. |
+| `/m` (page, state, note, key, approve) | 120/minute | none | The page polls while it is open and its approve route does one signature check per call, so the limit is generous; its job is to bound a flood from the internet, not to slow the owner down. |
 | `/m/pair/{code}` | 20/minute | none (an 8-character code from a 32-symbol alphabet is 40 bits, and it dies on first use or in 10 minutes) | A phone types it once; 20 a minute leaves room for a typo and a reload, and the code's own life bounds the guessing far more than the rate does. |
 | `/oauth/register` | 10/minute | none | Registration is free and stateless. The limit exists to stop a flood filling the database, not to protect a secret. |
 | `/oauth/authorize` | 10/minute | 5 minutes after 10 failures | Loopback only, but a page that issues codes should not be free to hammer. |
