@@ -1,3 +1,53 @@
+# Release notes - v1.8.0
+
+Published 2026-12-23 as tag `v1.8.0`, cut from `main`. `Directory.Build.props` says 1.8.0 / 1.8.0.
+
+## The phone can be woken
+
+The page told the truth while it was open. Now it can tell the owner something happened while it is not:
+**Web Push with VAPID, sent by this bridge**, with no Firebase project, no account and nothing to pay for.
+
+The push carries **no payload**. A notification with text in it would mean either encrypting that text to
+the push service's key - a second crypto path to get wrong - or sending it in the clear. So the push is a
+doorbell: the service worker wakes, shows "something on the bridge is waiting for you", and the page fetches
+the sealed state and decrypts it in the browser. The push service learns that a phone was told something
+happened, and nothing about what.
+
+- The VAPID key pair is sealed with DPAPI (`push-vapid.dpapi`), the same protection the transport identity
+  has; on a platform without DPAPI the key is per run and nothing is written.
+- `GET /m/push/key` hands the page the public half, session-gated like everything else on the page.
+- `POST /m/push` registers a subscription **on the session's own device**, never on a device id the caller
+  names, and journals it.
+- `PushNotifier` sweeps every ten seconds: a request that is waiting and was not waiting before is one push
+  to every subscription. A `404`/`410` means the phone is gone, and the subscription is dropped.
+- An endpoint is a URL this bridge will POST to, so it is accepted only when it is `https`, on an exact host
+  from the push services browsers use, and on no custom port. `127.0.0.1`, `169.254.169.254` and
+  `fcm.googleapis.com.evil.example` are refused, with tests.
+
+## The peer advertises what it can actually do
+
+`desktop.tools` answered with an empty array, so a phone had to be told out of band what the bridge could do,
+and a hard-coded list on the phone drifts from the catalogue the moment a tool is added. The sidecar now
+answers from the same catalogue the MCP surface serves: name, category, whether a call is held for the
+owner's answer, whether it needs elevation. No description, no arguments, no schema - a paired peer needs to
+know what exists, not how to fill it in.
+
+## Decisions and designs
+
+- `docs/OMNI-O2-DECISIONS.md` - the six O2 decisions, taken, each with the reason and the cost kept so the
+  choice can be argued with later.
+- `docs/OMNI-DISCOVERY.md` - finding the bridge without typing an address: mDNS `_omnilink._tcp`, designed,
+  **off by default** (`BRIDGE_OMNI_ANNOUNCE=1` turns it on), because announcing the machine on the LAN is the
+  owner's decision and not an update's.
+- `docs/MOBILE-NOTIFICATIONS.md` - the flow above, and what is refused where.
+
+## Also in this release
+
+- 454 tests pass on this build, including a stub push service that proves the request shape and what each
+  answer means. Real delivery to a phone is the one thing a test cannot prove.
+
+---
+
 # Release notes - v1.7.0
 
 Published 2026-12-23 as tag `v1.7.0`, cut from `main`. `Directory.Build.props` says 1.7.0 / 1.7.0.
