@@ -512,7 +512,11 @@ public static class MobilePage
 
           // Installing this page on a phone needs a service worker; the one served here caches nothing.
           if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }).catch(function () { });
+            navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }).catch(function (error) {
+              // Kept where a test can read it: a registration that fails silently means no install prompt
+              // and nobody knows why.
+              window.__swError = String(error && error.message ? error.message : error);
+            });
           }
 
           if (!window.crypto || !window.crypto.subtle || !window.indexedDB) {

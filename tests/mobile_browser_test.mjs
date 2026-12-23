@@ -101,8 +101,16 @@ try {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   check(fits, 'the page fits a 360 pixel screen without scrolling sideways');
 
-  const workers = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length));
-  check(workers >= 1, 'a service worker is registered, which is what makes the install prompt appear', String(workers));
+  // Registration is asynchronous: give it a moment before calling it missing.
+  let workers = 0;
+  for (let i = 0; i < 20; i++) {
+    workers = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length));
+    if (workers >= 1) break;
+    await page.waitForTimeout(500);
+  }
+  const swError = await page.evaluate(() => window.__swError || '');
+  check(workers >= 1, 'a service worker is registered, which is what makes the install prompt appear',
+    'registrations=' + workers + (swError ? ' error=' + swError : ''));
 
   const caches = await page.evaluate(() => (window.caches ? caches.keys().then((k) => k.length) : 0));
   check(caches === 0, 'the worker cached nothing', String(caches));
