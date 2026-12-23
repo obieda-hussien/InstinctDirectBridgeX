@@ -1,3 +1,46 @@
+# Release notes - v1.3.0
+
+Published 2026-12-23 as tag `v1.3.0`. `Directory.Build.props` says 1.3.0 / 1.3.0 for this build.
+
+## The tunnel provider stops seeing the page
+
+The provider terminates TLS for the public side, so everything the page displayed used to pass through it
+in the clear: the device name, the sessions, the file a waiting request is pointed at, the notes the owner
+typed on his phone. 1.2.0 reduced that by redacting the page over the tunnel. 1.3.0 removes it.
+
+The page is now two pieces. `GET /m` serves a **shell** - head, styles, an empty container and the script -
+which is the same bytes for every phone at every moment. The contents come from `GET /m/state.json` as an
+**`ECDH-ES-256-GCM` envelope**: the bridge makes an ephemeral P-256 key for each response, derives a shared
+secret against a key the phone generated in its browser and never exports, runs it through HKDF-SHA256, and
+seals the server-rendered contents with AES-256-GCM. The phone registers that key through `POST /m/statekey`,
+which is bound to its own session and accepts only a point on P-256. The page decrypts in the browser and
+draws what it was given.
+
+There is **no plaintext variant**. A session that has not registered a key gets `409` and nothing else: a
+fallback would be the door a stolen cookie walks through, and a fallback nobody uses is still a fallback
+somebody can use.
+
+What this changes for the provider: it can still drop the traffic - it could always do that - and it can
+see that a phone is talking to a bridge and roughly how much is coming back. It cannot read the device
+name, the sessions, the waiting request, the target it is pointed at, or the owner's notes. The approval
+side was already out of its reach: a signature over a nonce, made by a key it never sees.
+
+## The rest of this release
+
+- **`POST /tools/call` is bounded.** It had no rate-limit bucket and no body cap while the security
+  document said it was limited with `/mcp`. It now shares that bucket and refuses a body over 1 MB.
+- **The OAuth JSON reader is capped** at 16 KB for `/pair` and `/oauth/register`.
+- **The page explains a waiting request in a sentence**: "هيتمسح ملف: notes.txt" instead of a tool name over
+  a full path, with the file named and its directory left out.
+- **The page and the card stop claiming the phone can only read.** They said "read-only" and "nothing on
+  that page can approve"; both were false since 1.1.0 and both are now accurate.
+- **A phone that paired through the tunnel gets a `Secure` cookie.** The cookie was marked Secure only when
+  `Request.IsHttps` was true, which is never true behind a provider that terminates TLS.
+- **Bounds are tests now**: every route on the public origin must land in a rate-limit bucket or be listed
+  as unbounded on purpose, and every route that reads a body must have a sane cap.
+- Every route on the internet-facing origin is in one table in `SECURITY-ENDPOINTS.md` with its limit and
+  its cap.
+
 # Release notes - v1.2.0
 
 In progress on `feature/omni-o3`. **Not published:** no tag, no release, no installer for this version.

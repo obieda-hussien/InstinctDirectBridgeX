@@ -187,6 +187,12 @@ try {
   if (denyId) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     const denyButton = page.locator(`button[data-decision="deny"][data-id="${denyId[1]}"]`);
+    // The page is redrawn from a sealed payload every few seconds, so a new request shows up on a tick
+    // rather than instantly. Waiting for the button is the check; counting it immediately was measuring
+    // the refresh interval.
+    try {
+      await denyButton.waitFor({ state: 'visible', timeout: 15000 });
+    } catch { /* the check below reports it */ }
     check(await denyButton.count() === 1, 'the second request offers a Deny button');
     await denyButton.first().click();
     try {
@@ -242,6 +248,16 @@ try {
         'the code is gone from the address bar once it has been read', landed);
 
       // And the session is real: the page renders as a paired phone, not the "open the pairing code" text.
+      // It renders after the shell decrypts its payload, so this waits for the drawn page rather than
+      // reading the shell's placeholder.
+      try {
+        await scanPage.waitForFunction(
+          () => {
+            const app = document.getElementById('app');
+            return app && app.textContent && app.textContent.length > 40 && !/opening\.\.\./.test(app.textContent);
+          },
+          { timeout: 15000 });
+      } catch { /* the check below is the authority */ }
       const body = await scanPage.textContent('body');
       check(/read and answer/.test(body || '') && !/Open the pairing code/.test(body || ''),
         'the scanned phone gets a real session', (body || '').slice(0, 200));
