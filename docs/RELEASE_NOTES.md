@@ -81,6 +81,24 @@ it should. Everything under `/m` follows the same rules: a strict policy that al
 origin and nothing else (no inline script, no eval), a body cap of 8 KB, and a rate limit of 120 requests a
 minute.
 
+## The upgrade path, stated plainly
+
+The upgrade from 0.7.2 is **not tested automatically in this release**, for the same reason it was not in
+1.0.0: the 0.7.2-pre installer is no longer published, so the windows-e2e step that would install it and
+upgrade over it reports SKIP instead of running. What did run on Windows: a clean install of
+`InstinctDirectBridgeX-1.1.0-setup.exe`, the bridge and dashboard starting, all three binaries reporting
+1.1.0.0, an uninstall that left nothing behind, and a reinstall. An in-place upgrade over an older install
+has to be run on a machine that has one, and it is not being called green.
+
+## Carried to the next release
+
+- **The uninstall entry still says "(pre-release)".** The name is fixed in `installer/InstinctDirectBridgeX.nsi`
+  and has been carried since 0.7.x, so 1.1.0 installs as "Instinct Direct Bridge X (pre-release)" in Apps and
+  Features. It is deliberately not renamed in this release: renaming the key without a migration would leave
+  the old entry behind on every machine that already has the product, pointing at a path that no longer
+  exists. The next release renames it **and** deletes the old registry key before writing the new one, with a
+  test that proves one entry exists after an upgrade rather than two.
+
 ## Not in this release
 
 - **WebRTC instead of the tunnel for approvals.** Planned, not built; the TURN question it depends on is
