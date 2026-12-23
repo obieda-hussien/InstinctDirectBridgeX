@@ -216,11 +216,16 @@ def stale_frame_check(path):
     return ok
 
 
-def qr_text(path):
+def qr_text(path, region=None):
     """The text a QR in this capture decodes to, or "" when there is none.
 
     The pairing card draws the code as a QR for a phone camera. A picture of it is not proof that it is
     scannable, so this reads it back with a real decoder instead of trusting that squares were painted.
+
+    A whole-window capture is mostly window: the QR is 144 pixels of it, sometimes clipped by the fold,
+    and hunting the whole frame for it made this check flaky rather than wrong. When the caller knows
+    where the button under the card is, the decoder is pointed at the strip above it and the strip is
+    scaled up - which is what a camera does when it is close.
     """
     try:
         import cv2
@@ -232,12 +237,23 @@ def qr_text(path):
         print("FAIL the QR check could not read the capture: " + path)
         return ""
     detector = cv2.QRCodeDetector()
-    for scale in (1, 2, 3):
-        candidate = image if scale == 1 else cv2.resize(
-            image, (image.shape[1] * scale, image.shape[0] * scale), interpolation=cv2.INTER_NEAREST)
-        text, _points, _straight = detector.detectAndDecode(candidate)
-        if text:
-            return text
+    candidates = []
+    if region is not None:
+        x, y, width, height = region
+        left = max(0, x - 80)
+        top = max(0, y - 300)
+        right = min(image.shape[1], x + max(width, 80) + 420)
+        bottom = min(image.shape[0], y + height + 10)
+        if right > left and bottom > top:
+            candidates.append(image[top:bottom, left:right])
+    candidates.append(image)
+    for crop in candidates:
+        for scale in (3, 2, 1):
+            frame = crop if scale == 1 else cv2.resize(
+                crop, (crop.shape[1] * scale, crop.shape[0] * scale), interpolation=cv2.INTER_NEAREST)
+            text, _points, _straight = detector.detectAndDecode(frame)
+            if text:
+                return text
     return ""
 
 
@@ -501,6 +517,12 @@ def main():
     qr_buttons = (qr_found.get("data") or {}).get("elements", []) if ok_qr else []
     if qr_buttons:
         qr["button"] = str(qr_buttons[0].get("name", ""))
+        try:
+            first = qr_buttons[0]
+            qr["button_rect"] = [int(first.get("x") or 0), int(first.get("y") or 0),
+                                 int(first.get("width") or 0), int(first.get("height") or 0)]
+        except Exception:  # noqa: BLE001 - a missing rect only costs the crop
+            qr["button_rect"] = None
         call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
         # The card draws the QR on the refresh tick after the code arrives, not on the click. Waiting for
         # the sentence that only appears when a QR is there beats guessing a sleep: a fixed wait that is
@@ -533,7 +555,7 @@ def main():
         entry_qr = capture(token, handle, "pairing-01-qr", report)
         qr["screenshot"] = entry_qr.get("copied_to")
         if qr["screenshot"] and os.path.exists(qr["screenshot"]):
-            qr["decoded"] = qr_text(qr["screenshot"])
+            qr["decoded"] = qr_text(qr["screenshot"], qr.get("button_rect"))
         if not qr["decoded"]:
             # The card sits below the first one on this tab. Scroll to the bottom and look again before
             # calling the QR missing: a picture of the wrong part of the page proves nothing either way.
@@ -541,7 +563,7 @@ def main():
             time.sleep(1.5)
             entry_qr2 = capture(token, handle, "pairing-02-qr-scrolled", report)
             if entry_qr2.get("copied_to") and os.path.exists(entry_qr2.get("copied_to")):
-                qr["decoded"] = qr_text(entry_qr2["copied_to"])
+                qr["decoded"] = qr_text(entry_qr2["copied_to"], qr.get("button_rect"))
                 qr["screenshot"] = entry_qr2["copied_to"]
         qr["code"] = mobile_code_on_disk()
         expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
