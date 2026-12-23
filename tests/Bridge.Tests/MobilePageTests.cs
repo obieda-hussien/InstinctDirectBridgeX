@@ -121,6 +121,10 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("default-src 'none'", policy);
         Assert.Contains("frame-ancestors 'none'", policy);
         Assert.Contains("form-action 'self'", policy);
+        // Installing the page needs these three: the manifest, its icons, and the worker that caches nothing.
+        Assert.Contains("manifest-src 'self'", policy);
+        Assert.Contains("img-src 'self'", policy);
+        Assert.Contains("worker-src 'self'", policy);
         Assert.DoesNotContain("unsafe-eval", policy);
         Assert.DoesNotContain("unsafe-inline;", policy.Split("script-src")[1].Split(';')[0]);
 
@@ -162,6 +166,60 @@ public sealed class MobilePageTests : IDisposable
 
         Assert.True(Bridge.Core.Security.MobileApproval.Verify(jwk, "req1234", "nonce-1", "approve", signature));
         Assert.False(Bridge.Core.Security.MobileApproval.Verify(jwk, "req1234", "nonce-1", "deny", signature));
+    }
+
+    [Fact]
+    public void The_page_can_be_installed_and_its_worker_caches_nothing()
+    {
+        // Every new route is under the page path, so the tunnel origin's allow-list covers them with the
+        // page's own entry - and they exist only while the page does.
+        foreach (var path in new[] { MobilePage.ManifestPath, MobilePage.ServiceWorkerPath,
+                                     MobilePage.Icon192Path, MobilePage.Icon512Path })
+        {
+            Assert.StartsWith(MobilePage.Path, path);
+            Assert.False(TunnelOriginAllowList.Allows(BridgeOptions.CreateDefault(), path));
+            var on = BridgeOptions.CreateDefault();
+            on.Mobile.Enabled = true;
+            Assert.True(TunnelOriginAllowList.Allows(on, path));
+        }
+
+        var manifest = System.Text.Json.JsonDocument.Parse(MobilePage.Manifest).RootElement;
+        Assert.Equal("/m", manifest.GetProperty("start_url").GetString());
+        Assert.Equal("standalone", manifest.GetProperty("display").GetString());
+        Assert.Equal(2, manifest.GetProperty("icons").GetArrayLength());
+
+        // The worker exists to make the page installable and does nothing else: a cached page would show
+        // state that is no longer true, and would outlive the session that was allowed to see it.
+        Assert.Contains("addEventListener('fetch'", MobilePage.ServiceWorker);
+        Assert.DoesNotContain("caches", MobilePage.ServiceWorker);
+        Assert.DoesNotContain("cache.put", MobilePage.ServiceWorker);
+        Assert.DoesNotContain("indexedDB", MobilePage.ServiceWorker);
+
+        // Both icons are real PNGs, not placeholder bytes: a broken icon makes the install prompt lie about
+        // the app, and an empty one makes it fail silently on some launchers.
+        foreach (var base64 in new[] { MobilePage.Icon192, MobilePage.Icon512 })
+        {
+            var bytes = Convert.FromBase64String(base64);
+            Assert.True(bytes.Length > 200, "the icon is too small to be an image");
+            Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, bytes.Take(4).ToArray());
+        }
+    }
+
+    [Fact]
+    public void The_page_says_what_a_phone_needs_to_put_it_on_the_home_screen()
+    {
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
+            Array.Empty<MobileSession>(), Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
+
+        var html = MobilePage.Render(view);
+        Assert.Contains("rel=\"manifest\" href=\"" + MobilePage.ManifestPath + "\"", html);
+        Assert.Contains("apple-mobile-web-app-capable", html);
+        Assert.Contains("apple-touch-icon", html);
+        Assert.Contains("theme-color", html);
+        // A finger is not a mouse, and 16px is the size below which iOS zooms the page on focus.
+        Assert.Contains("min-height:44px", html);
+        Assert.Contains("font-size:16px", html);
     }
 
     [Fact]

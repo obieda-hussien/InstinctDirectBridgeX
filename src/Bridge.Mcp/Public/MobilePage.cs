@@ -71,6 +71,51 @@ public static class MobilePage
 
     /// <summary>The page's own script. Served from here so the policy can say 'self' and nothing else.</summary>
     public const string ScriptPath = Path + "/app.js";
+
+    // Installed on a phone screen, the page is a PWA: a manifest, two icons, and a service worker that
+    // exists only because a browser will not offer "install" without one. It caches nothing - a page that
+    // shows live bridge state must never serve a stored copy of it, and a cached session page would be a
+    // session left on the device after it was revoked.
+    public const string ManifestPath = Path + "/manifest.webmanifest";
+    public const string ServiceWorkerPath = Path + "/sw.js";
+    public const string Icon192Path = Path + "/icon-192.png";
+    public const string Icon512Path = Path + "/icon-512.png";
+
+    internal const string Icon192 = "iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAABkElEQVR42u3ZsQnAIBBAUQ0uIFg4Too0mThNioyWHUQOhfcWiByfS3G5tp5g1GEECAgBISAEBAJCQAgIAYGAEBACQkAgIASEgBAQCAgBISAEhIBAQAgIASEgEBACQkAICASEgBAQAgIBISAEhIAQEAgIASEgBAQCQkAICAGBgBAQAkJAICAEhIAQEAgIASEgBISAQEAICAEhIBAQAkJACAgEhIAQEAICASEgBISAEBAICAGxlxLzmft7zTrYc142EH5hCAgEhIAQEAICASEgBISAEBAMKwu+KeYKmOadeMMenNY7S9tACAgBISAEBAJCQAgIAYGAEBACQkAgIASEgBAQCAgBISAEhIBAQAgIASEgEBACQkAICASEgBAQAgIBISAEhIAQEAgIASEgBAQCQkBsIdfWTQEbCAEhIAQEAkJACAgBgYAQEAJCQCAgBISAEBAICAEhIASEgEBACAgBISAQEAJCQAgIBISAEBACAgEhIASEgBAQCAgBISAEBAJCQAgIAYGAEBACQkAgIATEEn6/qAr92O8zGAAAAABJRU5ErkJggg==";
+    internal const string Icon512 = "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAFw0lEQVR42u3XsQ2AIBRFUTEsQELBOBQ0TExDwWgOYKKlCZ4zwvvFzQ8plwOA/zlNACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAIAAACAAA24smuOtrGgE2M2ozgg8AAAEAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAEAAABAAAAQBAAAAQAAC2EU3wuVGbER70NV3WcfEBACAAAAgAAAIAgAAAIAAACAAAAgAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAb0LKxQoAPgAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAABMAEAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAIAgAAA8AsXNWMNfQ5DoksAAAAASUVORK5CYII=";
+
+    public const string Manifest = """
+        {
+          "name": "Instinct Bridge",
+          "short_name": "Bridge",
+          "description": "The bridge on this machine: state, sessions and what is waiting for you.",
+          "start_url": "/m",
+          "scope": "/m",
+          "display": "standalone",
+          "orientation": "portrait",
+          "background_color": "#111418",
+          "theme_color": "#111418",
+          "icons": [
+            { "src": "/m/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+            { "src": "/m/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+          ]
+        }
+        """;
+
+    /// <summary>
+    /// A service worker with a fetch handler and no cache. Chrome will not offer to install a page without
+    /// one; this one answers every request by letting it go to the network, which is the only correct
+    /// behaviour for a page whose whole job is to show what is true right now.
+    /// </summary>
+    public const string ServiceWorker = """
+        'use strict';
+        self.addEventListener('install', function () { self.skipWaiting(); });
+        self.addEventListener('activate', function (event) { event.waitUntil(self.clients.claim()); });
+        self.addEventListener('fetch', function () {
+          // Nothing is cached, ever: this page shows live state, and a stored copy would outlive the
+          // session that was allowed to see it.
+        });
+        """;
     public const string CookieName = "bridge_mobile";
 
     /// <summary>
@@ -80,8 +125,9 @@ public static class MobilePage
     /// which is under the page path so the tunnel origin's allow-list covers it with the page's entry.
     /// </summary>
     public const string ContentSecurityPolicy =
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; " +
-        "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; " +
+        "manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; " +
+        "base-uri 'none'; frame-ancestors 'none'";
 
     /// <summary>Headers that make a page on a phone a page and not a document: no framing, no sniffing, no leak.</summary>
     public static void Harden(HttpResponse response)
@@ -219,6 +265,30 @@ public static class MobilePage
                 toolName: answered.Tool, target: answered.Target,
                 detail: session.Label + " answered " + answered.Id + " with " + decision);
             return Results.Json(new { ok = true, state = answered.State });
+        });
+
+        app.MapGet(ManifestPath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Content(Manifest, "application/manifest+json; charset=utf-8");
+        });
+
+        app.MapGet(ServiceWorkerPath, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Content(ServiceWorker, "application/javascript; charset=utf-8");
+        });
+
+        app.MapGet(Icon192Path, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Bytes(Convert.FromBase64String(Icon192), "image/png");
+        });
+
+        app.MapGet(Icon512Path, (HttpContext context) =>
+        {
+            Harden(context.Response);
+            return Results.Bytes(Convert.FromBase64String(Icon512), "image/png");
         });
 
         // The same data the page renders, for anything that is not a browser: a native app, a widget, or a
@@ -440,6 +510,11 @@ public static class MobilePage
           var status = document.getElementById('key-state');
           function say(text) { if (status) { status.textContent = text; } }
 
+          // Installing this page on a phone needs a service worker; the one served here caches nothing.
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }).catch(function () { });
+          }
+
           if (!window.crypto || !window.crypto.subtle || !window.indexedDB) {
             say('This browser cannot hold a signing key, so approvals cannot be signed here. Reading still works.');
             return;
@@ -571,14 +646,28 @@ public static class MobilePage
         var uptime = TimeSpan.FromSeconds(Math.Max(0, view.UptimeSeconds));
         var html = new StringBuilder();
         html.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
-        html.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
+        html.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">");
+        html.Append("<meta name=\"theme-color\" content=\"#111418\">");
+        html.Append("<link rel=\"manifest\" href=\"").Append(ManifestPath).Append("\">");
+        // What iOS needs to put this on the home screen and open it without Safari's chrome. iOS ignores
+        // the manifest for installation, so these are not optional decoration.
+        html.Append("<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">");
+        html.Append("<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">");
+        html.Append("<meta name=\"apple-mobile-web-app-title\" content=\"Bridge\">");
+        html.Append("<link rel=\"apple-touch-icon\" href=\"").Append(Icon192Path).Append("\">");
         html.Append("<meta http-equiv=\"refresh\" content=\"5\">");
         html.Append("<title>Instinct Bridge</title><style>");
-        html.Append("body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:14px;background:#111;color:#e8e8e8}");
+        html.Append("body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#e8e8e8;-webkit-text-size-adjust:100%}");
         html.Append("h1{font-size:17px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a8a8a;margin:22px 0 6px}");
         html.Append("table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid #262626;font-size:13px;vertical-align:top}");
         html.Append("th{color:#8a8a8a;font-weight:500}.k{color:#8a8a8a}.ok{color:#5ad46a}.bad{color:#e5645c}.warn{color:#e0b341}");
-        html.Append("code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}</style></head><body>");
+        html.Append("code{font:12px ui-monospace,monospace;color:#cfcfcf;word-break:break-all}");
+        // A phone screen is 360 pixels wide and a finger is not a mouse: 44px is the smallest target that
+        // is comfortable to hit, and 16px is the size below which iOS zooms the page on focus.
+        html.Append("button{min-height:44px;min-width:44px;padding:10px 14px;font-size:15px;border-radius:6px;border:1px solid #2a2a2a;background:#1b1f24;color:#e8e8e8}");
+        html.Append("input{min-height:44px;font-size:16px}");
+        html.Append("@media (max-width:400px){td,th{padding:6px 4px;font-size:13px}table{table-layout:fixed;width:100%}td{word-break:break-word}}");
+        html.Append("</style></head><body>");
 
         html.Append("<script src=\"").Append(ScriptPath).Append("\" defer></script>");
         html.Append("<h1>").Append(H(view.DeviceName)).Append("</h1>");
