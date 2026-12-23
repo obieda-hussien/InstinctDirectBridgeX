@@ -464,7 +464,11 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
                                             Visibility="{Binding HasPairingQr, Converter={StaticResource BoolToVis}}">
                                     <Border Background="White" Padding="8" CornerRadius="4">
-                                        <Image Source="{Binding PairingQr}" Width="144" Height="144"
+                                        <!-- Drawn at the size it was generated (six pixels per module), not
+                                             scaled into a box: a QR squeezed to a non-integer module size
+                                             aliases, and then a camera cannot read it even though it looks
+                                             fine to a person. -->
+                                        <Image Source="{Binding PairingQr}" Stretch="None"
                                                RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                     </Border>
                                     <TextBlock Text="{Binding PairingQrHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
