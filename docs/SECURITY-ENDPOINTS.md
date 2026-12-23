@@ -52,6 +52,27 @@ again silently. Notes are read back by the `notes.read` MCP tool: no parameters,
 | `GET /.well-known/oauth-*` | **no** | Not mounted on the tunnel origin. On loopback they describe where to authenticate; no secrets. |
 | `/admin/*` (status, connections, permissions, tasks, log, network, pairing, profile, elevation, confirmations, confirmation-switch, tunnel, tunnel/start, tunnel/stop, tunnel/token, tunnel/token/clear, tunnel/hostname, tunnel/hostname/clear, tunnel/agent/download, health) | **no** | Not mounted on the tunnel origin port at all (404). On the loopback port: `X-Bridge-Admin-Token`, a 64-hex per-install secret in a user-only file, plus 120 requests/minute per source. The tunnel controls and the owner's answers to the confirmation gate are here, so only something running as the owner on this machine can switch the tunnel on or approve a delete. |
 
+## Every route on the public origin, and what bounds it
+
+The table above says what protects each route. This one says what bounds it, because a route can be
+perfectly authorized and still be a way to make the bridge do expensive work for free. It is the audit that
+follows the surface list in `TunnelOriginAllowList`: one row per path, and a path that is not here is not
+on the internet-facing origin.
+
+| Route | Rate limit | Body cap | Notes |
+| --- | --- | --- | --- |
+| `GET /health` | none | n/a | Returns `{"status":"ok"}` and nothing else. There is nothing to read and nothing to spend. |
+| `GET /install.md` | none | n/a | A static Markdown file that ships in the installer. No parameters, no state. |
+| `POST /pair` | 5/minute, 10 failures → 15 minutes | 16 KB | A pairing code and a client name. The cap is on the JSON reader the OAuth routes share. |
+| `POST /mcp` | 240/minute | the server's own limit | Tool arguments can legitimately be large (a file write), so the cap here is the MCP server's, not ours. |
+| `POST /tools/call` | 240/minute, the `/mcp` bucket | 1 MB | The plainer door to the same tools. It had **no** bucket and **no** cap until 1.2.0 while this document said it was limited with `/mcp`; both are real now, and a test pins the bucket. |
+| `POST /oauth/token` | 20/minute, 30 failures → 5 minutes | 16 KB | A form, read by ASP.NET's form reader with its own limits. |
+| `GET /m` and the rest of the phone surface | 120/minute | 8 KB on every POST | Listed route by route in `MOBILE-SURFACE-REVIEW.md`; the POSTs are the note, the key, the approval and the scanned code. |
+
+Two of those numbers were wrong in this document before 1.2.0 and are the reason the audit exists: the
+`/tools/call` limit was claimed and not applied, and the phone page had no bucket at all until it got one.
+Both were found by reading the code and the document side by side rather than by anything failing.
+
 ## The numbers, and why
 
 Set in `src/Bridge.Mcp/Security/RateLimiter.cs` and configurable under `RateLimits` in

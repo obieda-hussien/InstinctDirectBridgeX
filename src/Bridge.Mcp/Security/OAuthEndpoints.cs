@@ -297,8 +297,16 @@ public static class OAuthEndpoints
             : "the token request was refused: " + detail
     }, statusCode: StatusCodes.Status400BadRequest);
 
+    /// <summary>
+    /// The largest JSON body these routes will read: client metadata and a pairing code, with room to
+    /// spare. Without it the endpoint buffered whatever arrived, so an unauthenticated caller could make
+    /// the bridge hold a body as large as the server's own limit for no reason.
+    /// </summary>
+    private const long MaxJsonBytes = 16 * 1024;
+
     private static async Task<System.Text.Json.JsonElement?> ReadJsonAsync(HttpRequest request)
     {
+        if (request.ContentLength is > MaxJsonBytes) return null;
         try
         {
             using var document = await System.Text.Json.JsonDocument.ParseAsync(request.Body);
