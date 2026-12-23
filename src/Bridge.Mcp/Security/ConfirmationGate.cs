@@ -274,7 +274,67 @@ public sealed class ConfirmationGate
             Nonce: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
                 .Replace('+', '-').Replace('/', '_').TrimEnd('='));
         _pending[entry.Id] = entry;
+        Persist(entry);
         return entry;
+    }
+
+    /// <summary>
+    /// Writes the request down. The dictionary is what answers this process; the row is what survives it,
+    /// what the admin API and the phone read, and what a restart still knows about.
+    /// </summary>
+    private void Persist(Pending entry)
+    {
+        try
+        {
+            using var conn = _db.Open();
+            Sql.Exec(conn, """
+                INSERT INTO confirmation_request (id, tool, target, args_hash, client, state, created_at, expires_at, nonce)
+                VALUES ($id, $tool, $target, $hash, $client, $state, $created, $expires, $nonce)
+                ON CONFLICT(id) DO UPDATE SET state = $state, expires_at = $expires
+                """,
+                ("$id", entry.Id), ("$tool", entry.Tool), ("$target", entry.Target), ("$hash", entry.ArgsHash),
+                ("$client", entry.Client), ("$state", entry.State),
+                ("$created", entry.CreatedAt.ToString("O")), ("$expires", entry.ExpiresAt.ToString("O")),
+                ("$nonce", entry.Nonce));
+        }
+        catch (Exception)
+        {
+            // A record that cannot be written must not stop the gate: the in-memory answer still works,
+            // and losing a row is worse than losing the request the owner is looking at.
+        }
+    }
+
+    /// <summary>
+    /// What is waiting, and what was recently decided, read from the table rather than from memory. This is
+    /// what an agent and the phone see; it is a list of facts, and there is no way from here to answer one.
+    /// </summary>
+    public IReadOnlyList<Pending> Recent(int limit = 20)
+    {
+        var rows = new List<Pending>();
+        try
+        {
+            using var conn = _db.Open();
+            rows.AddRange(Sql.Query(conn, """
+                SELECT id, tool, target, args_hash, client, state, created_at, expires_at, nonce
+                FROM confirmation_request ORDER BY created_at DESC LIMIT $limit
+                """,
+                r => new Pending(
+                    r.GetString(0),
+                    r.GetString(1),
+                    r.IsDBNull(2) ? null : r.GetString(2),
+                    r.IsDBNull(3) ? null : r.GetString(3),
+                    r.IsDBNull(4) ? null : r.GetString(4),
+                    DateTimeOffset.TryParse(r.GetString(6), null, System.Globalization.DateTimeStyles.RoundtripKind, out var created) ? created : DateTimeOffset.UtcNow,
+                    DateTimeOffset.TryParse(r.GetString(7), null, System.Globalization.DateTimeStyles.RoundtripKind, out var expires) ? expires : DateTimeOffset.UtcNow,
+                    r.GetString(5),
+                    r.GetString(8)),
+                ("$limit", limit)));
+        }
+        catch (Exception)
+        {
+            return rows;
+        }
+        return rows;
     }
 
     public IReadOnlyList<Pending> Waiting()
@@ -292,6 +352,7 @@ public sealed class ConfirmationGate
         if (id is null || !_pending.TryGetValue(id, out var entry) || entry.State != "pending") return null;
         var approved = entry with { State = "approved" };
         _pending[id] = approved;
+        Persist(approved);
         return approved;
     }
 
@@ -301,6 +362,7 @@ public sealed class ConfirmationGate
         if (id is null || !_pending.TryGetValue(id, out var entry) || entry.State != "pending") return null;
         var declined = entry with { State = "denied" };
         _pending[id] = declined;
+        Persist(declined);
         return declined;
     }
 

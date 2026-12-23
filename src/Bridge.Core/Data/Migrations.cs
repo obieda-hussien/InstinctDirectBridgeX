@@ -183,6 +183,24 @@ public static class Migrations
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (tool_name, profile_id)
             );
+            """),
+        new(6, "confirmation-requests", """
+            -- A request waiting for the owner used to exist only in memory, so a restart forgot what it was
+            -- asked and a page could not say "three things are waiting" after one. The row is the record;
+            -- the arguments hash is what binds an approval to the exact call, and the nonce is what the
+            -- phone signs over so an answer cannot be replayed onto a different request.
+            CREATE TABLE IF NOT EXISTS confirmation_request (
+                id TEXT PRIMARY KEY,
+                tool TEXT NOT NULL,
+                target TEXT,
+                args_hash TEXT,
+                client TEXT,
+                state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                nonce TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS ix_conf_state ON confirmation_request(state, created_at DESC);
             """)
     };
 
