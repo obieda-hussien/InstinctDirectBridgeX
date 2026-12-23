@@ -24,8 +24,8 @@ before 1.5.0 (nobody has). Roughly half a day, already half done.
 **Decided: two. Verification (the SDK's derived six-digit code) is checked on both ends; consent (approving
 that fingerprint) happens only in the dashboard.**
 
-*Shipped:* consent (1.5.0). Surfacing and checking the derived code is open - the sidecar has it in
-`PeerCandidate` and nothing shows it yet.
+*Shipped:* both halves. Consent since 1.5.0; the derived code since 1.9.0 - the sidecar records it with the
+pending peer and the dashboard shows it beside the key to compare with the phone.
 
 Why: the owner's document says a device must not be able to impersonate another, and a code derived from
 both fingerprints is what makes "the phone and the PC are looking at the same two keys" checkable. But a
@@ -56,8 +56,9 @@ named directory. A few days.
 read-only `desktop.*` names the sidecar already answers; `TRUSTED_PARTNER` = named extra tools, each approved
 on its own; `FIRST_PARTY` unused.**
 
-*Shipped:* the advertisement half (1.8.0): the sidecar now answers `desktop.tools` with the machine's real
-catalogue instead of an empty array. Moving the pins into the SDK's trust records is open.
+*Shipped:* the advertisement half (1.8.0) and the tier half (1.9.0): a pin carries `paired` or
+`trusted_partner`, and `Capabilities.forTier` decides what that peer may ask for. Moving the pins into the
+SDK's trust records is open.
 
 Why: the SDK already enforces a ceiling for paired peers, and the bridge reimplements a weaker version by
 hard-coding names. Adopting the tiers makes "a paired peer is not a trusted peer" a property of the SDK

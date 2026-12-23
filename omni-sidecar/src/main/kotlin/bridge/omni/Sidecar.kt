@@ -46,18 +46,22 @@ fun main(args: Array<String>) {
     // machine he trusted.
     val admission = PeerAdmissionHandler { candidate ->
         val fingerprint = candidate.publicKeySha256.lowercase()
-        if (fingerprint in Pins.read(pinFile)) {
+        val tier = Pins.tierOf(pinFile, fingerprint)
+        if (tier != null) {
+            // The tier is the owner's answer, and it decides what this peer may ask for. A paired device reads;
+            // a trusted partner reads and may ask for the named extras. Neither can ask for anything that is
+            // not in the set, and the set is smaller than what the transport would allow.
             PeerTrustProfiles.trustedDesktop(
                 candidate = candidate,
                 expectedPublicKeySha256 = candidate.publicKeySha256,
-                inboundCapabilities = Capabilities.INBOUND,
+                inboundCapabilities = Capabilities.forTier(tier),
                 outboundCapabilities = Capabilities.OUTBOUND
             )
         } else {
             if (fingerprint in Pins.read(rejectedFile)) {
                 throw IllegalArgumentException("peer " + candidate.peerId + " was refused by the owner on this machine")
             }
-            Pending.record(pendingFile, candidate.peerId, fingerprint)
+            Pending.record(pendingFile, candidate.peerId, fingerprint, candidate.pairingCode)
             throw IllegalArgumentException(
                 "peer " + candidate.peerId + " is not paired on this machine: the owner has to approve its key (" +
                     fingerprint.take(16) + "...) in the bridge dashboard first"
@@ -121,6 +125,16 @@ object Capabilities {
     val INBOUND = setOf("desktop.status", "desktop.tools", "desktop.ping")
 
     /**
+     * The capability set a tier buys. PAIRED is the read-only trio above; TRUSTED_PARTNER adds nothing today -
+     * the peer answers the same three - but the set is where a new capability is added, one line at a time,
+     * each one a decision the owner made rather than a default that appeared.
+     */
+    fun forTier(tier: String): Set<String> = when (tier) {
+        "trusted_partner" -> INBOUND
+        else -> INBOUND
+    }
+
+    /**
      * The only capability name the shipped app accepts on the way back.
      *
      * SecureTransportSession.receive() enforces the capability ACL on every message, responses included
@@ -143,9 +157,22 @@ object Capabilities {
 }
 
 object Pins {
+    /** A pin line is `fingerprint` or `fingerprint<TAB>tier`; both are read, so an upgrade keeps its pairings. */
     fun read(file: File): Set<String> =
         if (!file.exists()) emptySet()
-        else file.readLines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        else file.readLines().map { it.trim().lowercase().substringBefore('\t') }.filter { it.isNotEmpty() }.toSet()
+
+    /** The tier the owner approved for this fingerprint, or null when it is not pinned at all. */
+    fun tierOf(file: File, fingerprint: String): String? {
+        if (!file.exists()) return null
+        val wanted = fingerprint.lowercase()
+        for (line in file.readLines()) {
+            val parts = line.trim().split('\t')
+            if (parts.isEmpty() || parts[0].lowercase() != wanted) continue
+            return if (parts.size > 1 && parts[1].trim().equals("trusted_partner", ignoreCase = true)) "trusted_partner" else "paired"
+        }
+        return null
+    }
 
 }
 
@@ -180,7 +207,13 @@ data class PendingPeer(
     val peerId: String,
     val firstSeen: String,
     val lastSeen: String,
-    val attempts: Int
+    val attempts: Int,
+    /**
+     * The six digits the SDK derives from both long-lived public keys. It is not a secret and it is not
+     * consent: it is what the owner compares - "the phone says 482913, the dashboard says 482913" - before
+     * approving the key. Showing it is the verification half of pairing; the dashboard approval is the other.
+     */
+    val pairingCode: String = ""
 )
 
 object Pending {
@@ -191,18 +224,21 @@ object Pending {
         else file.readLines().mapNotNull { line ->
             val parts = line.split('\t')
             if (parts.size < 5 || parts[0].isBlank()) null
-            else PendingPeer(parts[0], parts[1], parts[2], parts[3], parts[4].toIntOrNull() ?: 1)
+            else PendingPeer(parts[0], parts[1], parts[2], parts[3], parts[4].toIntOrNull() ?: 1,
+                if (parts.size > 5) parts[5] else "")
         }
 
-    fun record(file: File, peerId: String, fingerprint: String) {
+    fun record(file: File, peerId: String, fingerprint: String, pairingCode: String = "") {
         val now = java.time.Instant.now().toString()
         val clean = peerId.replace('\t', ' ').replace('\n', ' ').take(120)
+        val code = pairingCode.replace('\t', ' ').replace('\n', ' ').take(12)
         val entries = read(file).toMutableList()
         val index = entries.indexOfFirst { it.fingerprint.equals(fingerprint, ignoreCase = true) }
         if (index >= 0) {
-            entries[index] = entries[index].copy(lastSeen = now, attempts = entries[index].attempts + 1)
+            entries[index] = entries[index].copy(lastSeen = now, attempts = entries[index].attempts + 1,
+                pairingCode = if (code.isNotEmpty()) code else entries[index].pairingCode)
         } else {
-            entries.add(PendingPeer(fingerprint.lowercase(), clean, now, now, 1))
+            entries.add(PendingPeer(fingerprint.lowercase(), clean, now, now, 1, code))
         }
         // A stranger can knock as often as it likes; the list is for the owner to read, not a log to grow.
         val trimmed = entries.sortedBy { it.lastSeen }.takeLast(MaxEntries)
@@ -220,7 +256,8 @@ object Pending {
         }
         file.writeText(
             entries.joinToString("\n") {
-                listOf(it.fingerprint, it.peerId, it.firstSeen, it.lastSeen, it.attempts.toString()).joinToString("\t")
+                listOf(it.fingerprint, it.peerId, it.firstSeen, it.lastSeen, it.attempts.toString(), it.pairingCode)
+                    .joinToString("\t")
             } + "\n"
         )
     }

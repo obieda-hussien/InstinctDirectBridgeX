@@ -4,7 +4,25 @@ using Bridge.Core.Configuration;
 namespace Bridge.Mcp.Omni;
 
 /// <summary>A peer that tried to connect and is waiting for the owner to decide about it.</summary>
-public sealed record OmniPendingPeer(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts);
+public sealed record OmniPendingPeer(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts,
+    /// <summary>The SDK's six derived digits: what the owner compares between the phone and this window.</summary>
+    string PairingCode = "");
+
+/// <summary>
+/// How much a pinned peer may ask for. Two levels, because the product has two answers: a paired device reads,
+/// and a partner does a little more - and each extra capability is a decision, not a default.
+/// </summary>
+public enum OmniPeerTier
+{
+    Paired,
+    TrustedPartner
+}
+
+/// <summary>A pinned key and what it is allowed to do.</summary>
+public sealed record OmniPinnedPeer(string Fingerprint, OmniPeerTier Tier)
+{
+    public string TierName => Tier == OmniPeerTier.TrustedPartner ? "trusted_partner" : "paired";
+}
 
 /// <summary>
 /// The peer keys this machine will talk to, and the ones it has been asked about.
@@ -27,8 +45,28 @@ public static class OmniPeerStore
 
     public static bool IsFingerprint(string? value) => value is not null && FingerprintShape.IsMatch(value.Trim());
 
+    /// <summary>
+    /// The pins, with their tier. A line is <c>fingerprint</c> (a pin written before tiers existed, which is
+    /// a PAIRED peer) or <c>fingerprint&lt;TAB&gt;tier</c>. Reading both is what makes an upgrade not lose a
+    /// pairing that was already approved.
+    /// </summary>
+    public static IReadOnlyList<OmniPinnedPeer> PinnedPeers(string directory)
+    {
+        var pins = new List<OmniPinnedPeer>();
+        foreach (var line in ReadLines(PinsPath(directory)))
+        {
+            var parts = line.Split('\t');
+            if (!IsFingerprint(parts[0])) continue;
+            var tier = parts.Length > 1 && parts[1].Trim().Equals("trusted_partner", StringComparison.OrdinalIgnoreCase)
+                ? OmniPeerTier.TrustedPartner
+                : OmniPeerTier.Paired;
+            pins.Add(new OmniPinnedPeer(parts[0].ToLowerInvariant(), tier));
+        }
+        return pins.GroupBy(p => p.Fingerprint).Select(g => g.First()).ToList();
+    }
+
     public static IReadOnlyList<string> Pinned(string directory) =>
-        ReadLines(PinsPath(directory)).Select(line => line.ToLowerInvariant()).Distinct().ToList();
+        PinnedPeers(directory).Select(p => p.Fingerprint).ToList();
 
     public static IReadOnlyList<string> Rejected(string directory) =>
         ReadLines(RejectedPath(directory)).Select(line => line.ToLowerInvariant()).Distinct().ToList();
@@ -45,7 +83,8 @@ public static class OmniPeerStore
                 PeerId: parts[1],
                 FirstSeen: parts[2],
                 LastSeen: parts[3],
-                Attempts: int.TryParse(parts[4], out var attempts) ? attempts : 1));
+                Attempts: int.TryParse(parts[4], out var attempts) ? attempts : 1,
+                PairingCode: parts.Length > 5 ? parts[5] : ""));
         }
         return pending;
     }
@@ -54,7 +93,7 @@ public static class OmniPeerStore
     /// The owner's yes: this fingerprint may connect from now on. The pin is written here, which is the
     /// only place in the product that writes one.
     /// </summary>
-    public static bool Approve(string directory, string fingerprint, out string error)
+    public static bool Approve(string directory, string fingerprint, out string error, OmniPeerTier tier = OmniPeerTier.Paired)
     {
         error = "";
         var clean = (fingerprint ?? "").Trim().ToLowerInvariant();
@@ -67,12 +106,9 @@ public static class OmniPeerStore
         try
         {
             Directory.CreateDirectory(directory);
-            var pins = Pinned(directory).ToList();
-            if (!pins.Contains(clean))
-            {
-                pins.Add(clean);
-                File.WriteAllLines(PinsPath(directory), pins);
-            }
+            var pins = PinnedPeers(directory).Where(p => p.Fingerprint != clean).ToList();
+            pins.Add(new OmniPinnedPeer(clean, tier));
+            File.WriteAllLines(PinsPath(directory), pins.Select(p => p.Fingerprint + "\t" + p.TierName));
             Forget(directory, clean);
             return true;
         }

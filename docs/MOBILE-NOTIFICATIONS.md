@@ -22,9 +22,13 @@ is not: **Web Push, with VAPID, sent by this bridge.**
 2. It fetches `GET /m/push/key` - the VAPID public key, session-gated like everything else on the page.
 3. It subscribes through `PushManager` and posts `{endpoint, keys}` to `POST /m/push`. The subscription is
    bound to **the session's device**, never to a device id the caller names.
-4. `PushNotifier` sweeps every ten seconds: a request that is waiting and was not waiting before is a push
-   to every subscription on the list. A `404`/`410` from the push service means the phone is gone, and the
-   subscription is dropped.
+4. `PushNotifier` sweeps every ten seconds for two kinds of news, and pushes once for either:
+   - **a request that is waiting and was not waiting before** - the owner's answer is needed;
+   - **a top-level task that reached a final state** (`Completed`, `Failed`, `Canceled`) and was not final
+     last sweep - keyed by id and state, so a failure retried into a success is news twice, and a batch's
+     steps are not separate news.
+
+   A `404`/`410` from the push service means the phone is gone, and the subscription is dropped.
 5. The service worker's `push` handler shows one notification tagged `bridge` (five events in a minute are
    one notification), and a tap opens `/m`.
 

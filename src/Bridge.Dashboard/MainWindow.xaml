@@ -455,6 +455,7 @@
                                                         <TextBlock Text="{Binding Fingerprint}" FontFamily="Consolas" FontSize="12"
                                                                    TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
+                                                        <TextBlock Text="{Binding Code}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                     <Button Grid.Column="1" Content="Approve key" Command="{Binding ApproveCommand}"
                                                             Margin="10,0,6,0" VerticalAlignment="Center" />

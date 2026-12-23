@@ -52,8 +52,9 @@ public class OmniPairingTests : IDisposable
 
         Assert.Equal(new[] { Fingerprint }, OmniPeerStore.Pinned(_directory));
         Assert.Empty(OmniPeerStore.Pending(_directory));
-        // The answer is written down: a pin with no journal entry is a change nobody can account for.
-        Assert.Equal(Fingerprint, File.ReadAllText(OmniPeerStore.PinsPath(_directory)).Trim());
+        // The answer is written down with the tier it was approved at: a pin with no record of what it
+        // allows is a change nobody can account for.
+        Assert.Equal(Fingerprint + "\tpaired", File.ReadAllText(OmniPeerStore.PinsPath(_directory)).Trim());
     }
 
     [Fact]

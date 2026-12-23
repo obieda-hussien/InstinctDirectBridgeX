@@ -900,7 +900,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task AnswerOmniPeerAsync(OmniPendingPeerRow row, bool approve)
     {
-        var answer = await _api.AnswerOmniPeerAsync(row.Fingerprint, approve);
+        var answer = await _api.AnswerOmniPeerAsync(row.Fingerprint, approve, approve ? null : null);
         if (answer is null)
         {
             ErrorText = "Could not answer about that device: " + (_api.LastError ?? "no answer")

@@ -16,6 +16,9 @@ public sealed class OmniPendingPeerRow
         PeerId = string.IsNullOrWhiteSpace(row.PeerId) ? "a device with no name" : row.PeerId!;
         Short = row.Fingerprint.Length <= 16 ? row.Fingerprint : row.Fingerprint.Substring(0, 16) + "...";
         When = Describe(row.LastSeen, row.Attempts);
+        // The six digits are what makes pairing two steps: the owner compares this with what the phone shows
+        // before he approves anything. Empty when the peer did not present one.
+        Code = string.IsNullOrWhiteSpace(row.PairingCode) ? "" : "code " + row.PairingCode + " - it must match the phone";
         ApproveCommand = new RelayCommand(() => _ = answer(this, true));
         RejectCommand = new RelayCommand(() => _ = answer(this, false));
     }
@@ -24,6 +27,7 @@ public sealed class OmniPendingPeerRow
     public string PeerId { get; }
     public string Short { get; }
     public string When { get; }
+    public string Code { get; }
     public RelayCommand ApproveCommand { get; }
     public RelayCommand RejectCommand { get; }
 

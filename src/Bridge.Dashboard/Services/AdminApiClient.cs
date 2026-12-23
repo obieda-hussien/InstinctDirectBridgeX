@@ -144,10 +144,10 @@ public sealed class AdminApiClient : IDisposable
         => GetAsync<OmniPeersDto>("/omni/peers", ct);
 
     /// <summary>The owner's answer about one fingerprint. Approving is what writes the pin.</summary>
-    public Task<OmniPeerAnswerDto?> AnswerOmniPeerAsync(string fingerprint, bool approve, CancellationToken ct = default)
+    public Task<OmniPeerAnswerDto?> AnswerOmniPeerAsync(string fingerprint, bool approve, string? tier = null, CancellationToken ct = default)
         => SendAsync<OmniPeerAnswerDto>(HttpMethod.Post,
             approve ? "/omni/peers/approve" : "/omni/peers/reject",
-            JsonContent.Create(new { fingerprint }), ct);
+            JsonContent.Create(new { fingerprint, tier }), ct);
 
     public Task<List<ConnectionRowDto>?> GetConnectionsAsync(int limit = 100, CancellationToken ct = default)
         => GetAsync<List<ConnectionRowDto>>("/connections?limit=" + limit, ct);
@@ -371,10 +371,12 @@ public sealed record SavedTaskResultDto(SavedTaskDto? Task, string? Removed, str
 
 public sealed record MobileEnableResultDto(bool Enabled, bool Previous, string? Config, string? Error);
 
-public sealed record OmniPeerDto(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts);
+public sealed record OmniPeerDto(string Fingerprint, string PeerId, string FirstSeen, string LastSeen, int Attempts, string? PairingCode);
+
+public sealed record OmniPinnedDto(string Fingerprint, string Tier);
 
 public sealed record OmniPeersDto(
-    IReadOnlyList<string>? Pinned,
+    IReadOnlyList<OmniPinnedDto>? Pinned,
     IReadOnlyList<OmniPeerDto>? Pending,
     IReadOnlyList<string>? Rejected);
 

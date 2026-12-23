@@ -45,6 +45,32 @@ than of a review.
 Both files hold public values only - SHA-256 fingerprints and peer ids - and both are plain text on
 purpose: the owner can read them without a tool, and neither is a secret.
 
+## Two steps: verify, then approve
+
+Pairing has two halves and they answer different questions.
+
+**Verification** is the SDK's six-digit code, derived from both long-lived public keys (`TransportCrypto.pairingCode`).
+It proves the phone and this machine are looking at the same two keys. The sidecar records it with the pending
+peer, the dashboard shows it under the device name - "code 482913 - it must match the phone" - and the owner
+compares it with what his phone displays before he approves anything.
+
+**Consent** is the approval: pressing *Approve key* writes the pin. The code cannot approve, and a peer that
+presents the right code and the wrong key is still refused.
+
+## Tiers: a pin says how much, not only who
+
+`pinned-fingerprints.txt` holds one line per approved key: `fingerprint` (a pin written before tiers existed,
+which is `PAIRED`) or `fingerprint<TAB>tier`. Two tiers exist:
+
+| Tier | What it buys | How it is reached |
+| --- | --- | --- |
+| `paired` | the read-only `desktop.*` trio | the default approval |
+| `trusted_partner` | the same today; the place a named extra capability is added, one line at a time | an explicit approval at that tier |
+
+`Capabilities.forTier` in the sidecar is the mapping, and it is deliberately a `when` over two names rather than
+a wildcard: a new capability is a decision, not something that appears because a tier exists. The SDK's own
+`chatSandbox` ceiling still applies underneath, so a mislabelled record cannot widen anything.
+
 ## Where the transport key lives
 
 `identity.json` used to hold the P-256 private key as hex, with `setReadable`/`setWritable` as its only

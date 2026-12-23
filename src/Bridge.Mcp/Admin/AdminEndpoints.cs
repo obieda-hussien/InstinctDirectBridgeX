@@ -86,7 +86,7 @@ public static class AdminEndpoints
             var directory = OmniPeerStore.DirectoryFor(options);
             return Results.Json(new
             {
-                pinned = OmniPeerStore.Pinned(directory),
+                pinned = OmniPeerStore.PinnedPeers(directory).Select(p => new { fingerprint = p.Fingerprint, tier = p.TierName }),
                 pending = OmniPeerStore.Pending(directory),
                 rejected = OmniPeerStore.Rejected(directory)
             });
@@ -95,12 +95,15 @@ public static class AdminEndpoints
         group.MapPost("/omni/peers/approve", (PeerDecision request) =>
         {
             var fingerprint = request?.Fingerprint ?? "";
-            if (!OmniPeerStore.Approve(OmniPeerStore.DirectoryFor(options), fingerprint, out var error))
+            var tier = string.Equals(request?.Tier, "trusted_partner", StringComparison.OrdinalIgnoreCase)
+                ? OmniPeerTier.TrustedPartner
+                : OmniPeerTier.Paired;
+            if (!OmniPeerStore.Approve(OmniPeerStore.DirectoryFor(options), fingerprint, out var error, tier))
                 return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
             var clean = fingerprint.Trim().ToLowerInvariant();
             audit.Record("dashboard", "omni.peer", "approved", target: clean,
-                detail: "the owner pinned a peer key");
-            return Results.Json(new { approved = clean });
+                detail: "the owner pinned a peer key as " + (tier == OmniPeerTier.TrustedPartner ? "trusted partner" : "paired"));
+            return Results.Json(new { approved = clean, tier = tier == OmniPeerTier.TrustedPartner ? "trusted_partner" : "paired" });
         });
 
         group.MapPost("/omni/peers/reject", (PeerDecision request) =>
@@ -631,7 +634,7 @@ public sealed record ElevationChange(bool? Enabled);
 public sealed record ConfirmationDecision(string? Decision);
 
 /// <summary>Which peer key the owner is answering about.</summary>
-public sealed record PeerDecision(string? Fingerprint);
+public sealed record PeerDecision(string? Fingerprint, string? Tier);
 
 /// <summary>Whether the phone page should be on.</summary>
 public sealed record MobileEnable(bool? Enabled);
