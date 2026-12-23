@@ -145,7 +145,7 @@ try {
   // the sentence is the part a person actually reads before pressing a button.
   const row = await page.evaluate((id) => {
     const button = document.querySelector(`button[data-decision="approve"][data-id="${id}"]`);
-    const cell = button && button.closest('td');
+    const cell = button && button.closest('[data-request]');
     return cell ? cell.innerText : '';
   }, asked[1]);
   check(/[\u0600-\u06FF]/.test(row), 'the waiting request is explained in Arabic, not in a tool name', row.slice(0, 160));

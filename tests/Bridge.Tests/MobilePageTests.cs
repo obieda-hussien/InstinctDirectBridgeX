@@ -179,7 +179,8 @@ public sealed class MobilePageTests : IDisposable
         // Every new route is under the page path, so the tunnel origin's allow-list covers them with the
         // page's own entry - and they exist only while the page does.
         foreach (var path in new[] { MobilePage.ManifestPath, MobilePage.ServiceWorkerPath,
-                                     MobilePage.Icon192Path, MobilePage.Icon512Path })
+                                     MobilePage.Icon192Path, MobilePage.Icon512Path,
+                                     MobilePage.Icon512MaskablePath, MobilePage.Icon180Path })
         {
             Assert.StartsWith(MobilePage.Path, path);
             Assert.False(TunnelOriginAllowList.Allows(BridgeOptions.CreateDefault(), path));
@@ -194,7 +195,15 @@ public sealed class MobilePageTests : IDisposable
         // browser job caught.
         Assert.Equal("/m/", manifest.GetProperty("scope").GetString());
         Assert.Equal("standalone", manifest.GetProperty("display").GetString());
-        Assert.Equal(2, manifest.GetProperty("icons").GetArrayLength());
+        // Two "any" icons and one maskable: Android crops a home-screen icon to its own shape, and a mark
+        // drawn for the crop keeps its edges where a full-square one loses them.
+        Assert.Equal(3, manifest.GetProperty("icons").GetArrayLength());
+        Assert.Equal("/m", manifest.GetProperty("id").GetString());
+        Assert.Equal("en", manifest.GetProperty("lang").GetString());
+        var purposes = manifest.GetProperty("icons").EnumerateArray()
+            .Select(icon => icon.GetProperty("purpose").GetString()).ToArray();
+        Assert.Contains("any", purposes);
+        Assert.Contains("maskable", purposes);
 
         // The worker exists to make the page installable and does nothing else: a cached page would show
         // state that is no longer true, and would outlive the session that was allowed to see it.
@@ -205,7 +214,7 @@ public sealed class MobilePageTests : IDisposable
 
         // Both icons are real PNGs, not placeholder bytes: a broken icon makes the install prompt lie about
         // the app, and an empty one makes it fail silently on some launchers.
-        foreach (var base64 in new[] { MobilePage.Icon192, MobilePage.Icon512 })
+        foreach (var base64 in new[] { MobilePage.Icon192, MobilePage.Icon512, MobilePage.Icon512Maskable, MobilePage.Icon180 })
         {
             var bytes = Convert.FromBase64String(base64);
             Assert.True(bytes.Length > 200, "the icon is too small to be an image");
@@ -227,6 +236,12 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("apple-mobile-web-app-capable", html);
         Assert.Contains("apple-touch-icon", html);
         Assert.Contains("theme-color", html);
+        // iOS reads its own flag, Chrome reads the standard one, and both have to be there: one of them
+        // missing is a page that installs as a bookmark with a browser bar on that platform.
+        Assert.Contains("apple-mobile-web-app-capable", html);
+        Assert.Contains("name=\"mobile-web-app-capable\"", html);
+        Assert.Contains(MobilePage.Icon180Path, html);
+        Assert.Contains("data-loading=\"1\"", html);
         // A finger is not a mouse, and 16px is the size below which iOS zooms the page on focus.
         Assert.Contains("min-height:44px", html);
         Assert.Contains("font-size:16px", html);
