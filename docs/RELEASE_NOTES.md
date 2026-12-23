@@ -14,13 +14,29 @@ already been consumed. The sidecar never printed its hello, and the bridge repor
 It read one pipe with one reader now. The identity and the catalogue are read through the same
 `BufferedReader`, which is what the host has been writing to all along.
 
-## What this is not
+## The dashboard called a running bridge "unreachable"
 
-This is the sidecar's defect, and it explains the OmniLink panel. It does **not** explain a dashboard that
-cannot reach `/admin` at all: the two are separate listeners on the same process, and the log lines showing
-`/m/state.json` answering `401` quickly prove the process was up and serving. If the admin API is still
-unreachable after this build, the next thing to read is
-`%LOCALAPPDATA%\InstinctBridgeX\logs\` - the newest file there names the failure.
+The dashboard talks to the host over HTTPS on loopback and trusts the certificate only when its thumbprint
+matches the one the host writes to `certs/bridge-thumbprint.txt`. After an upgrade that file and the running
+host can briefly disagree, and the dashboard turned that into a single generic line - "Cannot reach
+https://127.0.0.1:8787/admin" - about a process that was up and answering in a millisecond. It now re-reads
+the pin once before giving up, and when the pin still does not match it says so, with both short thumbprints,
+instead of reporting an offline bridge.
+
+If the admin API is still unreachable after this build, the newest file in
+`%LOCALAPPDATA%\InstinctBridgeX\logs\` names the failure.
+
+## An upgrade is now a test, not a hope
+
+`UpgradeBootTests` boots the whole host over a data directory left by 1.7.0 - mobile enabled, a plaintext
+`omni/identity.json`, a pin with no tier - and requires `/admin/status` to answer. An upgrade that breaks the
+admin listener fails here instead of on your desktop.
+
+## 409 and 401 on `/m` are not failures
+
+`/m/state.json` answering `409` means the session exists and no state key is registered yet.
+`/m/statekey` answering `401` means the request carried no device cookie - expected for a phone paired
+before 1.4.0 hardened sessions. Re-pairing the phone clears it.
 
 ## Rolling back, if it is still wrong
 
@@ -33,13 +49,15 @@ The installer keeps user data across versions, so going back loses nothing:
 
 ## Also in this release
 
-- 460 tests pass on this build.
+- 461 tests pass on this build.
 
 ---
 
-# Release notes - v1.9.0
+# Release notes - next version (unreleased)
 
-Published 2026-12-23 as tag `v1.9.0`, cut from `main`. `Directory.Build.props` says 1.9.0 / 1.9.0.
+Written for 1.9.0, which was prepared and then held when 1.8.0 broke the sidecar. The code is on
+`main`; the version numbers below are not what ships next (1.8.1 does), so read the heading as "the release
+after 1.8.1".
 
 ## Pairing is two steps, and a pin says how much
 
