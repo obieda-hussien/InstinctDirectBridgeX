@@ -14,8 +14,14 @@ namespace Bridge.Dashboard.Services;
 /// </summary>
 public static class PairingQr
 {
-    /// <summary>Six pixels per module: big enough to scan off a screen, small enough to sit in the card.</summary>
-    public const int PixelsPerModule = 6;
+    /// <summary>
+    /// Twelve pixels per module. Six was small enough to look right and too small to read reliably: Windows
+    /// draws the window at a fraction of a scale, so a 246-pixel image lands on a 215-pixel rectangle, and
+    /// at 5.2 pixels per module the module edges stop landing on pixel boundaries and a camera - or a
+    /// decoder - sees a code with the wrong cells in it. At twelve, the same scaling error is a rounding
+    /// detail rather than a different code.
+    /// </summary>
+    public const int PixelsPerModule = 12;
 
     /// <summary>The link the QR carries. Empty when there is no code or no public origin yet.</summary>
     public static string LinkFor(string? origin, string? code)
