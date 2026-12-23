@@ -4,7 +4,7 @@ A Windows bridge that lets an Instinct drive the machine over MCP: shell, filesy
 desktop, installed applications, the network, and durable multi-step tasks. Loopback only, HTTPS,
 OAuth 2.1 with PKCE, per-tool permissions, and an audit journal for everything.
 
-**Status: 1.0.0 published; 1.1.0 prepared on the branch and not published.** Everything below has been run, not just compiled, with the gaps
+**Status: 1.1.0 published; 1.2.0 in progress on the branch.** Everything below has been run, not just compiled, with the gaps
 named at the end.
 
 - The shipping host and the dashboard have run on a Windows machine, in CI, on every push. 42 of the

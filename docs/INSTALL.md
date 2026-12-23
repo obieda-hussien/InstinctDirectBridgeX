@@ -82,7 +82,7 @@ Every tool call, every refusal and every profile change lands in the **Execution
 
 ## 6. Uninstall
 
-Settings > Apps > Installed apps > **Instinct Direct Bridge X (pre-release)** > Uninstall. Or run
+Settings > Apps > Installed apps > **Instinct Direct Bridge X** > Uninstall. Or run
 `Uninstall.exe` in the program folder.
 
 Uninstalling removes the program and shortcuts but **keeps your data directory**, because it holds the

@@ -28,6 +28,14 @@ ${StrStr}
   !define ASSEMBLYVERSION "0.0.0"
 !endif
 
+; The one entry this product has ever been listed under in Apps and Features, and the name it used
+; before 1.2.0. The key path has not changed since 0.7.x, so the old name is a value inside the same
+; key - but a machine that upgraded has to end up with one clean entry, not an entry that still calls
+; itself a pre-release because nothing rewrote it.
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX"
+!define PRODUCT_NAME "Instinct Direct Bridge X"
+!define LEGACY_PRODUCT_NAME "Instinct Direct Bridge X (pre-release)"
+
 ; The OmniLink sidecar and the Java runtime it runs on, built by scripts/build-omni-runtime.ps1.
 ; Empty means "no OmniLink in this build", which keeps the installer buildable without a JDK on the
 ; build machine - but a release is always built with it, so the feature is never a thing the user has
@@ -216,7 +224,7 @@ Section "Bridge" SecBridge
     Call VerifyShippedFileVersion
   !endif
 
-  ; A visible console window is deliberate in this pre-release: it shows the MCP endpoint and the
+  ; A visible console window is deliberate: it shows the MCP endpoint and the
   ; dashboard token path, and closing it stops the bridge.
   CreateDirectory "$SMPROGRAMS\Instinct Direct Bridge X"
   CreateShortCut "$SMPROGRAMS\Instinct Direct Bridge X\Start bridge.lnk" "$INSTDIR\InstinctBridgeX.exe" "" "$INSTDIR\InstinctBridgeX.exe" 0
@@ -226,12 +234,22 @@ Section "Bridge" SecBridge
   CreateShortCut "$DESKTOP\Instinct Bridge Dashboard.lnk" "$INSTDIR\InstinctBridgeXDashboard.exe"
 
   WriteRegStr HKCU "Software\InstinctDirectBridgeX" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "DisplayName" "Instinct Direct Bridge X (pre-release)"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "Publisher" "Instinct"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "UninstallString" "$INSTDIR\Uninstall.exe"
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" "NoRepair" 1
+  ; Renamed from "Instinct Direct Bridge X (pre-release)". The old key is removed first rather than
+  ; overwritten in place: an upgrade that only rewrote DisplayName would leave whatever else the old
+  ; version put there (an UninstallString, NoModify/NoRepair flags, a stale EstimatedSize) and the
+  ; machine would carry two generations of the same entry's values. Delete, then write one entry.
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "DisplayName"
+  ${If} $0 == "${LEGACY_PRODUCT_NAME}"
+    DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  ${EndIf}
+
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${PRODUCT_NAME}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Instinct"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 SectionEnd
@@ -281,7 +299,7 @@ Section "Uninstall"
   ; Start with Windows is opt-in and per-user; removing it here means an uninstall cannot leave a
   ; machine that keeps launching a program that is no longer installed.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "InstinctDirectBridgeX"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX"
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "Software\InstinctDirectBridgeX"
 
   ; The uninstaller cannot remove the directory it is running from: Windows keeps its own executable open

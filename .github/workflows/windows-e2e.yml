@@ -185,6 +185,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
           $install = Join-Path $env:LOCALAPPDATA "InstinctDirectBridgeX"
           $report = Join-Path $env:RUNNER_TEMP "installer-report.txt"
           function Say($text) { $text | Tee-Object -FilePath $report -Append | Write-Host }
@@ -222,6 +223,12 @@ jobs:
           $uninstallKeys = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*Instinct*" }
           foreach ($key in $uninstallKeys) { Say ("  registry: " + $key.DisplayName + " " + $key.DisplayVersion) }
+          # One entry, and it says what the product is now called. The old name carried a "(pre-release)"
+          # suffix that 1.2.0 drops; an entry still carrying it means the rename never reached a machine.
+          if (@($uninstallKeys).Count -ne 1) { throw ("Apps and Features shows " + @($uninstallKeys).Count + " entries for this product, expected 1") }
+          if ($uninstallKeys[0].DisplayName -ne "Instinct Direct Bridge X") { throw ("the uninstall entry still calls itself '" + $uninstallKeys[0].DisplayName + "'") }
+          if ($uninstallKeys[0].DisplayVersion -ne $version) { throw ("the uninstall entry reports " + $uninstallKeys[0].DisplayVersion + ", expected " + $version) }
+          Say "  registry: one entry, clean name, correct version"
 
           Say "== start the bridge from the install =="
           $bridge = Join-Path $install "InstinctBridgeX.exe"
@@ -309,14 +316,19 @@ jobs:
 
           $previous = Join-Path $env:RUNNER_TEMP "previous-setup.exe"
           $headers = @{ Authorization = "Bearer ${{ github.token }}"; Accept = "application/vnd.github+json" }
-          # The fixture is the published 0.7.2-pre installer, the build the owner actually runs. When it is
-          # not published - releases deleted, or a day when that artifact is gone - this step says SKIP and
-          # stops. It does not pass quietly and it does not fail the run: an upgrade path nobody can test is
-          # a gap to write down, not a defect in the build under test.
+          # The fixture is the last build that was actually published - whatever it is - and never the
+          # version under test. That keeps this step running release after release instead of pointing at
+          # a fixed old release that eventually gets deleted, which is what turned it into a SKIP. When
+          # there is nothing published yet, it says SKIP and stops: an upgrade path nobody can test is a
+          # gap to write down, not a defect in the build under test.
+          $underTest = "v" + ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
           try {
-            $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases/tags/v0.7.2-pre"
+            $releases = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases?per_page=20"
+            $release = @($releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -ne $underTest -and ($_.assets | Where-Object { $_.name -like "*.exe" }) })[0]
+            if (-not $release) { throw "no published release to upgrade from" }
+            Write-Host ("upgrading from: " + $release.tag_name)
           } catch {
-            $why = "SKIP: the 0.7.2-pre installer is not published, so the upgrade path was not tested in this run (" + $_.Exception.Message + ")"
+            $why = "SKIP: no earlier published installer to upgrade from, so the upgrade path was not tested in this run (" + $_.Exception.Message + ")"
             Write-Host $why
             "### Upgrade path: SKIPPED" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
             ("- " + $why) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
@@ -397,6 +409,18 @@ jobs:
           Check ($logAfter.Count -ge $logBefore.Count) "the journal kept every row it had ($($logBefore.Count) -> $($logAfter.Count))"
           $survived = @($logAfter | Where-Object { $_.ts -eq $oldestTs })
           Check ($survived.Count -ge 1) "the oldest pre-upgrade journal row is still there"
+
+          # The rename, proved on a machine that actually upgraded: the entry the previous build wrote
+          # said "Instinct Direct Bridge X (pre-release)", and after this installer there must be one
+          # entry, under the clean name, reporting the new version. Two entries would mean the old one
+          # was left behind pointing at a path the new install owns.
+          $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*Instinct*" })
+          foreach ($entry in $entries) { Say ("  uninstall entry after upgrade: " + $entry.DisplayName + " " + $entry.DisplayVersion) }
+          $newVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          Check ($entries.Count -eq 1) "Apps and Features shows one entry after the upgrade, not two ($($entries.Count))"
+          Check ($entries[0].DisplayName -eq "Instinct Direct Bridge X") "the upgraded entry carries the clean name ($($entries[0].DisplayName))"
+          Check ($entries[0].DisplayVersion -eq $newVersion) "the upgraded entry reports $newVersion ($($entries[0].DisplayVersion))"
 
           # The two switches are new in this build, so what can be shown here is that they persist across a
           # restart of the upgraded host: off, restart, still off.

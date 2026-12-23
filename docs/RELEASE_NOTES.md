@@ -1,8 +1,31 @@
-# Release notes - v1.1.0
+# Release notes - v1.2.0
 
-Prepared 2026-12-23 on `feature/omni-o3`. **Not published:** there is no tag, no release and no installer
-asset for this version yet. `Directory.Build.props` says 1.1.0 / 1.1.0, and the branch builds and tests
-green on that number.
+In progress on `feature/omni-o3`. **Not published:** no tag, no release, no installer for this version.
+
+## The name in Apps and Features, and the machine that already has the old one
+
+Since 0.7.x the product has been listed as **Instinct Direct Bridge X (pre-release)**. The suffix was honest
+when it was written and is wrong now: 1.1.0 is published, installed and running, and the word "pre-release"
+in the list of installed programs tells the person uninstalling it that this is a test build they can throw
+away.
+
+1.2.0 renames the entry to **Instinct Direct Bridge X**. The part that makes this a migration rather than a
+string change is the machine that already has the old name: the uninstall key is the same key it has always
+been, so simply writing the new name over it would leave whatever else the old version wrote in place - a
+stale `UninstallString`, `NoModify`/`NoRepair` flags, no `InstallLocation`. The installer now reads the
+existing entry, and if it carries the old name it deletes the key and writes one clean entry: one name, one
+version, one uninstall string, and an `InstallLocation` that points where the product actually is.
+
+The upgrade test that proves it now runs. It used to point at the 0.7.2-pre release, which was deleted, so
+it reported SKIP on every run since 1.0.0. It now upgrades from **the last published build, whatever that
+is**, and after the upgrade it asserts three things about Apps and Features: exactly one entry for this
+product, that entry carrying the clean name, and it reporting the new version. The upgrade path therefore
+stops being a gap that gets written down each release and becomes something every release proves.
+
+# Release notes - v1.1.0 (published 2026-12-23)
+
+Published 2026-12-23 as tag `v1.1.0` on commit `72b88f0`, with `InstinctDirectBridgeX-1.1.0-setup.exe`
+attached to the release. `Directory.Build.props` said 1.1.0 / 1.1.0 for that build.
 
 ## What 1.1.0 is
 
