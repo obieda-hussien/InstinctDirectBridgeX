@@ -62,6 +62,10 @@ public sealed record MobileView(
 public static class MobilePage
 {
     public const string Path = "/m";
+    /// <summary>Nothing on this page needs a large body: a key is a few hundred bytes and an answer is
+    /// smaller still. Anything bigger is refused before it is read.</summary>
+    public const long MaxBodyBytes = 8 * 1024;
+
     /// <summary>Where a pairing code is redeemed. Under Path, so the allow-list covers it with one entry.</summary>
     public const string PairPath = Path + "/pair";
 
@@ -141,6 +145,11 @@ public static class MobilePage
             if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
                 return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
 
+            // A key is a few hundred bytes. Reading an unbounded body to then reject it is the kind of
+            // detail that turns one request into a memory problem.
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Json(new { error = "that body is too large" }, statusCode: 413);
+
             string? body;
             using (var reader = new StreamReader(context.Request.Body))
                 body = await reader.ReadToEndAsync();
@@ -177,6 +186,9 @@ public static class MobilePage
             var pending = confirmations.Find(id);
             if (pending is null || pending.State != "pending")
                 return Results.Json(new { error = "that request is not waiting any more" }, statusCode: 404);
+
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Json(new { error = "that body is too large" }, statusCode: 413);
 
             string? decision = null, signature = null;
             try

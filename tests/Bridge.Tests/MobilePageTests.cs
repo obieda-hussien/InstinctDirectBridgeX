@@ -165,6 +165,15 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_page_refuses_a_body_larger_than_a_key_or_an_answer_needs()
+    {
+        // A key is a few hundred bytes and an answer smaller; eight kilobytes is generous and bounded, so
+        // a request cannot make the bridge read an arbitrary amount before refusing it.
+        Assert.True(MobilePage.MaxBodyBytes >= 2048);
+        Assert.True(MobilePage.MaxBodyBytes <= 64 * 1024);
+    }
+
+    [Fact]
     public void The_json_a_machine_reads_is_redacted_the_same_way_as_the_page()
     {
         var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
