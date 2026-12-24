@@ -127,11 +127,56 @@ public static class FileInbox
         return candidate;
     }
 
+    /// <summary>
+    /// Everything the inbox is holding: the files that landed, and the staged bytes of transfers that have not
+    /// finished. Staging counts because it is the same disk: a peer that opens a hundred transfers and never
+    /// commits them would otherwise fill the drive without ever adding a file to the inbox.
+    /// </summary>
     private static long CurrentInboxBytes(FileInboxPolicy policy)
     {
-        if (!Directory.Exists(policy.InboxDirectory)) return 0;
-        return Directory.EnumerateFiles(policy.InboxDirectory, "*", SearchOption.TopDirectoryOnly)
-            .Sum(file => new FileInfo(file).Length);
+        long total = 0;
+        if (Directory.Exists(policy.InboxDirectory))
+        {
+            total += Directory.EnumerateFiles(policy.InboxDirectory, "*", SearchOption.TopDirectoryOnly)
+                .Sum(file => new FileInfo(file).Length);
+        }
+        var staging = StagingDirectory(policy);
+        if (Directory.Exists(staging))
+        {
+            total += Directory.EnumerateFiles(staging, "*.part", SearchOption.TopDirectoryOnly)
+                .Sum(file => new FileInfo(file).Length);
+        }
+        return total;
+    }
+
+    /// <summary>
+    /// Drops staged transfers nobody is going to finish. A peer that disconnects mid-transfer leaves a
+    /// <c>.part</c> behind on purpose - that is what makes resuming work - but an abandoned one is disk that
+    /// belongs to nobody, so it goes after a day.
+    /// </summary>
+    public static int PruneStaging(FileInboxPolicy policy, DateTimeOffset now, TimeSpan? olderThan = null)
+    {
+        lock (Gate)
+        {
+            var staging = StagingDirectory(policy);
+            if (!Directory.Exists(staging)) return 0;
+            var cutoff = now - (olderThan ?? TimeSpan.FromHours(24));
+            var removed = 0;
+            foreach (var file in Directory.EnumerateFiles(staging, "*.part", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) > cutoff.UtcDateTime) continue;
+                    File.Delete(file);
+                    removed++;
+                }
+                catch (IOException)
+                {
+                    // In use, or gone already: either way the next sweep sees it again.
+                }
+            }
+            return removed;
+        }
     }
 
     /// <summary>

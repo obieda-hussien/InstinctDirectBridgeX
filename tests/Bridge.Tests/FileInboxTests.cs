@@ -227,4 +227,40 @@ public class FileInboxTests : IDisposable
         Assert.Equal(4096, parsed.RootElement.GetProperty("bytes").GetInt64());
         Assert.Equal("/inbox/report final.pdf", parsed.RootElement.GetProperty("path").GetString());
     }
+
+    [Fact]
+    public void Staged_bytes_count_against_the_inbox_limit()
+    {
+        // Otherwise a peer opens transfers it never finishes and fills the disk without one file landing.
+        var limited = new FileInboxPolicy
+        {
+            InboxDirectory = Path.Combine(_root, "limited-inbox"),
+            MaxFileBytes = 1024 * 1024,
+            MaxInboxBytes = 1500
+        };
+        var all = new byte[1024];
+        FileInbox.Open(limited, "t1", "one.bin", all.Length, Hash(all));
+        FileInbox.Chunk(limited, "t1", 0, all, Hash(all));
+
+        var second = FileInbox.Open(limited, "t2", "two.bin", all.Length, Hash(all));
+
+        Assert.False(second.Accepted);
+        Assert.Equal("inbox_full", second.Code);
+    }
+
+    [Fact]
+    public void An_abandoned_staged_transfer_is_dropped_after_a_day()
+    {
+        var policy = Policy();
+        var all = "abcdef"u8.ToArray();
+        FileInbox.Open(policy, "t1", "note.txt", 6, Hash(all));
+        FileInbox.Chunk(policy, "t1", 0, all[..3], Hash(all[..3]));
+        var part = Path.Combine(FileInbox.StagingDirectory(policy), "t1.part");
+        Assert.True(File.Exists(part));
+
+        // A day later, nobody is coming back for it.
+        Assert.Equal(0, FileInbox.PruneStaging(policy, DateTimeOffset.UtcNow.AddHours(2), TimeSpan.FromHours(24)));
+        Assert.Equal(1, FileInbox.PruneStaging(policy, DateTimeOffset.UtcNow.AddDays(2), TimeSpan.FromHours(24)));
+        Assert.False(File.Exists(part));
+    }
 }

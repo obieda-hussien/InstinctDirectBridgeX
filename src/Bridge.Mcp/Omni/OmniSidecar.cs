@@ -374,6 +374,11 @@ public sealed class OmniSidecarHost : BackgroundService
             {
                 InboxDirectory = Path.Combine(dataDirectory, "..", "inbox")
             };
+            // Abandoned staged transfers are disk that belongs to nobody: the sweep runs once at startup, so a
+            // machine that was off for a week does not keep a half-file for ever.
+            var pruned = FileInbox.PruneStaging(policy, DateTimeOffset.UtcNow);
+            if (pruned > 0) _log.LogInformation("OmniLink: dropped {Count} abandoned transfer(s)", pruned);
+
             var bridge = new OmniTransferBridge(policy, new OmniTransferApprovals(_confirmations!), (tool, target, detail) =>
                 _audit?.Record("omni", "transfer", "allowed", toolName: tool, target: target, detail: detail));
 
