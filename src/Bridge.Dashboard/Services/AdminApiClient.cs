@@ -258,6 +258,19 @@ public sealed class AdminApiClient : IDisposable
     public Task<ConfirmationStateDto?> GetConfirmationsAsync(CancellationToken ct = default)
         => GetAsync<ConfirmationStateDto>("/confirmations", ct);
 
+    public async Task<IReadOnlyList<GrantDto>> GetGrantsAsync(CancellationToken ct = default)
+    {
+        var response = await GetAsync<GrantListDto>("/grants", ct);
+        return response?.Grants ?? new List<GrantDto>();
+    }
+
+    public Task<GrantCreatedDto?> CreateGrantAsync(string tool, string? target, int minutes, CancellationToken ct = default)
+        => SendAsync<GrantCreatedDto>(HttpMethod.Post, "/grants",
+            JsonContent.Create(new { tool, target, minutes }), ct);
+
+    public Task<GrantRevokedDto?> RevokeGrantAsync(string id, CancellationToken ct = default)
+        => SendAsync<GrantRevokedDto>(HttpMethod.Post, "/grants/" + Uri.EscapeDataString(id) + "/revoke", null, ct);
+
     public async Task<IReadOnlyList<FileTransferDto>> GetTransfersAsync(CancellationToken ct = default)
         => await GetAsync<List<FileTransferDto>>("/transfers", ct) ?? new List<FileTransferDto>();
 
@@ -390,6 +403,9 @@ public sealed record ConfirmationStateDto(
 
 public sealed record ConfirmationAnswerDto(string Id, string State);
 
+/// <summary>A standing grant as the dashboard shows it: one tool, one target, and when it stops.</summary>
+public sealed record GrantDto(string Id, string Tool, string? Target, string CreatedAt, string ExpiresAt, int Uses);
+
 /// <summary>A file that arrived from a peer: what it is, how big, and which device sent it.</summary>
 public sealed record FileTransferDto(string Ts, string Peer, string File, long Bytes, string Path);
 
@@ -426,3 +442,9 @@ public sealed record OmniStatusDto(
     int? ProtocolVersion,
     IReadOnlyList<string>? Capabilities,
     string? Reason);
+
+public sealed record GrantListDto(IReadOnlyList<GrantDto>? Grants, int MaxMinutes, int MaxGrants);
+
+public sealed record GrantCreatedDto(GrantDto? Grant, string? Error);
+
+public sealed record GrantRevokedDto(string? Revoked, string? Error);

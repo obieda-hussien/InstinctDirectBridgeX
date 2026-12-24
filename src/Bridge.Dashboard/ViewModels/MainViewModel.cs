@@ -27,6 +27,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>Files that arrived from a paired device, newest first. Read from the journal, never a cache.</summary>
     public ObservableCollection<ReceivedFile> Transfers { get; } = new();
+
+    /// <summary>The permissions that let a change through without asking, and their end times.</summary>
+    public ObservableCollection<StandingGrantRow> Grants { get; } = new();
+
+    private string _grantTool = "";
+    public string GrantTool { get => _grantTool; set => Set(ref _grantTool, value); }
+
+    private string _grantTarget = "";
+    public string GrantTarget { get => _grantTarget; set => Set(ref _grantTarget, value); }
+
+    private string _grantMinutes = "60";
+    public string GrantMinutes { get => _grantMinutes; set => Set(ref _grantMinutes, value); }
+
+    private string _grantsHint = "";
+    public string GrantsHint { get => _grantsHint; private set => Set(ref _grantsHint, value); }
+
+    public RelayCommand CreateGrantCommand { get; private set; } = null!;
     public ObservableCollection<TaskRowDto> Tasks { get; } = new();
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
@@ -60,6 +77,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearTunnelHostnameCommand = new RelayCommand(() => _ = ClearTunnelHostnameAsync());
         DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
+        CreateGrantCommand = new RelayCommand(() => _ = CreateGrantAsync());
         CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
         CopyMobileLinkCommand = new RelayCommand(() => _ = CopyMobileLinkAsync());
         RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
@@ -860,6 +878,52 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         };
 
         await RefreshTransfersAsync();
+        await RefreshGrantsAsync();
+    }
+
+    /// <summary>
+    /// The grants, and the two things he can do to one. A grant is the only way past a tap, so this list has to
+    /// show exactly what it covers and when it stops - and the way to end one is on the row itself.
+    /// </summary>
+    private async Task RefreshGrantsAsync()
+    {
+        var live = await _api.GetGrantsAsync();
+        var rows = live.Select(grant => new StandingGrantRow(grant, RevokeGrantAsync)).ToList();
+
+        var unchanged = rows.Count == Grants.Count && rows.Select(r => r.Id).SequenceEqual(Grants.Select(g => g.Id));
+        if (!unchanged) Replace(Grants, rows);
+
+        GrantsHint = Grants.Count switch
+        {
+            0 => "Nothing runs without asking. Every change waits for you.",
+            1 => "One permission runs without asking, until the time beside it.",
+            _ => Grants.Count + " permissions run without asking, until the times beside them."
+        };
+    }
+
+    private async Task CreateGrantAsync()
+    {
+        var minutes = int.TryParse(GrantMinutes, out var value) ? value : 60;
+        var result = await _api.CreateGrantAsync(GrantTool?.Trim() ?? "", GrantTarget?.Trim(), minutes);
+        if (result?.Error is { Length: > 0 } error)
+        {
+            GrantsHint = error;
+            return;
+        }
+        GrantTool = "";
+        GrantTarget = "";
+        await RefreshGrantsAsync();
+    }
+
+    private async Task RevokeGrantAsync(StandingGrantRow row)
+    {
+        var result = await _api.RevokeGrantAsync(row.Id);
+        if (result?.Error is { Length: > 0 } error)
+        {
+            GrantsHint = error;
+            return;
+        }
+        await RefreshGrantsAsync();
     }
 
     /// <summary>
