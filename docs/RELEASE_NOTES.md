@@ -1,3 +1,66 @@
+# Release notes - v1.9.0
+
+Published 2026-12-24 as tag `v1.9.0`, cut from `main`. `Directory.Build.props` says 1.9.0 / 1.9.0.
+
+This release builds on 1.8.1, so the sidecar fix and the dashboard's certificate pin are in it. If you are
+coming from 1.8.0 or earlier, read the 1.8.1 notes too.
+
+## Pairing is two steps, and a pin says how much
+
+Pairing used to be one decision: approve a fingerprint and the peer is trusted. That answered "who" and
+never "how much", and it left the SDK's derived code - the one thing that proves both ends are looking at
+the same two keys - unread.
+
+**Verification** is now visible. The sidecar records the SDK's six-digit code with the pending peer, and the
+dashboard shows it beside the device: "code 482913 - it must match the phone". The owner compares it with
+what his phone displays before he approves anything. The code cannot approve; a peer that presents the right
+code and the wrong key is still refused.
+
+**Consent** writes a tier. `pinned-fingerprints.txt` holds `fingerprint` (a pin from before tiers, read as
+`paired`) or `fingerprint<TAB>tier`:
+
+| Tier | What it buys | How it is reached |
+| --- | --- | --- |
+| `paired` | the read-only `desktop.*` trio | **Approve key** |
+| `trusted_partner` | the same today; where a named extra capability is added, one line at a time | **Approve as partner** |
+
+`Capabilities.forTier` is the mapping, and it is a `when` over two names rather than a wildcard: a new
+capability is a decision, not something that appears because a tier exists. The SDK's `chatSandbox` ceiling
+still applies underneath, so a mislabelled record cannot widen anything.
+
+## A finished task rings the phone too
+
+The notification channel had one event - a request waiting for an answer. It now has two: a top-level task
+that reached `Completed`, `Failed` or `Canceled` and was not final at the previous sweep is news as well.
+Keyed by id and state, so a failure retried into a success is news twice, and a batch's steps are not
+separate news. Same doorbell: no payload, the page fetches the sealed state and says what happened.
+
+## The upgrade from 1.8.1 is tested, not hoped for
+
+`UpgradeFrom181Tests` boots the whole host over a data directory that 1.8.1 left behind - phone page on,
+the identity on disk, a pin that already carries its tier, and a phone that agreed to be woken - and
+requires three things: `/admin/status` answers, the pairing is still there at the tier it was approved at,
+and the push subscription survives. `UpgradeBootTests` still covers the 1.7.0 shape, where the pin has no
+tier at all.
+
+## Also in this release
+
+- 462 tests pass on this build.
+- `docs/OMNI-PAIRING.md` and `docs/MOBILE-NOTIFICATIONS.md` describe both changes; `OMNI-O2-DECISIONS.md`
+  marks decisions 2 and 4 as shipped.
+- mDNS discovery stays designed and **off**: `BRIDGE_OMNI_ANNOUNCE=1` is still the only way it would turn on.
+
+## If something is wrong after the upgrade
+
+The installer keeps user data across versions. To go back: quit the bridge from Task Manager
+(`InstinctBridgeX.exe` -> End task), run the 1.8.1 installer over it, and start it again. The data directory,
+the paired phones and the tunnel settings are untouched.
+
+If the dashboard cannot reach `/admin`, the newest file in `%LOCALAPPDATA%\InstinctBridgeX\logs\` names the
+failure - send that rather than a guess.
+
+---
+
 # Release notes - v1.8.1
 
 Published 2026-12-23 as tag `v1.8.1`, cut from `main`. `Directory.Build.props` says 1.8.1 / 1.8.1.
@@ -50,52 +113,6 @@ The installer keeps user data across versions, so going back loses nothing:
 ## Also in this release
 
 - 461 tests pass on this build.
-
----
-
-# Release notes - next version (unreleased)
-
-Written for 1.9.0, which was prepared and then held when 1.8.0 broke the sidecar. The code is on
-`main`; the version numbers below are not what ships next (1.8.1 does), so read the heading as "the release
-after 1.8.1".
-
-## Pairing is two steps, and a pin says how much
-
-Pairing used to be one decision: approve a fingerprint and the peer is trusted. That answered "who" and
-never "how much", and it left the SDK's derived code - the one thing that proves both ends are looking at
-the same two keys - unread.
-
-**Verification** is now visible. The sidecar records the SDK's six-digit code with the pending peer, and the
-dashboard shows it beside the device: "code 482913 - it must match the phone". The owner compares it with
-what his phone displays before he approves anything. The code cannot approve; a peer that presents the right
-code and the wrong key is still refused.
-
-**Consent** writes a tier. `pinned-fingerprints.txt` holds `fingerprint` (a pin from before tiers, read as
-`paired`) or `fingerprint<TAB>tier`:
-
-| Tier | What it buys | How it is reached |
-| --- | --- | --- |
-| `paired` | the read-only `desktop.*` trio | **Approve key** |
-| `trusted_partner` | the same today; where a named extra capability is added, one line at a time | **Approve as partner** |
-
-`Capabilities.forTier` is the mapping, and it is a `when` over two names rather than a wildcard: a new
-capability is a decision, not something that appears because a tier exists. The SDK's `chatSandbox` ceiling
-still applies underneath, so a mislabelled record cannot widen anything.
-
-## A finished task rings the phone too
-
-The notification channel had one event - a request waiting for an answer. It now has two: a top-level task
-that reached `Completed`, `Failed` or `Canceled` and was not final at the previous sweep is news as well.
-Keyed by id and state, so a failure retried into a success is news twice, and a batch's steps are not
-separate news. Same doorbell: no payload, the page fetches the sealed state and says what happened.
-
-## Also in this release
-
-- 460 tests pass on this build.
-- `docs/OMNI-PAIRING.md` and `docs/MOBILE-NOTIFICATIONS.md` describe both changes; `OMNI-O2-DECISIONS.md`
-  marks decisions 2 and 4 as shipped.
-- mDNS discovery stays designed and **off**: `BRIDGE_OMNI_ANNOUNCE=1` is still the only way it would turn on,
-  and nothing turns it on today.
 
 ---
 
