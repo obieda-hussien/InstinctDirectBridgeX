@@ -18,6 +18,12 @@ import java.io.File
  * the TCP listener, and the capability answers. It never executes a Windows operation.
  */
 fun main(args: Array<String>) {
+    // The sending half, for the end-to-end test: one file, one connection, then exit. A real peer with a real
+    // key over the real transport, because a receiver tested only against itself proves nothing.
+    if (args.contains("--send")) {
+        kotlin.system.exitProcess(sendOnce(args))
+    }
+
     val dataDir = File(option(args, "--data") ?: defaultDataDir())
     dataDir.mkdirs()
     val port = option(args, "--port")?.toIntOrNull() ?: OmniTransportConstants.DEFAULT_PORT
