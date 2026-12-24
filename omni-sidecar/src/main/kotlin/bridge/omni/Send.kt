@@ -33,12 +33,6 @@ fun sendOnce(args: Array<String>): Int {
     val file = File(path)
     if (!file.isFile) return usage("no file at " + path)
 
-    if (args.contains("--print-fingerprint")) {
-        println("{\"kind\":\"fingerprint\",\"value\":\"" + identity.publicKeySha256() + "\",\"peerId\":\"" + identity.peerId + "\"}")
-        System.out.flush()
-        return 0
-    }
-
     val host = to.substringBeforeLast(':', to)
     val port = to.substringAfterLast(':', "49371").toIntOrNull() ?: 49371
 
@@ -49,6 +43,12 @@ fun sendOnce(args: Array<String>): Int {
     // first connection: a key made fresh per run could only ever be refused. --print-fingerprint writes the key
     // and stops, so the test can pin it and then send.
     val identity = loadOrMakeKey(option(args, "--key"))
+    if (args.contains("--print-fingerprint")) {
+        println("{\"kind\":\"fingerprint\",\"value\":\"" + identity.publicKeySha256() + "\",\"peerId\":\"" + identity.peerId + "\"}")
+        System.out.flush()
+        return 0
+    }
+
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "sender-peers.json"))
     val admission = PeerAdmissionHandler { candidate ->
         if (candidate.publicKeySha256.lowercase() == pin) {
