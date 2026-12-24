@@ -1,0 +1,153 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Bridge.Core.Security;
+
+/// <summary>
+/// The protocol between the sidecar and the host for one incoming file.
+///
+/// The sidecar owns the transport; the host owns the policy, the confirmation gate and the journal. A transfer
+/// therefore crosses that boundary four times, once per SDK capability, and this class is the host's side of
+/// it: one JSON frame in, one JSON frame out, no state of its own.
+///
+/// Chunk bytes do not travel in the frame. The sidecar writes the chunk to a file in the staging directory and
+/// sends its path; the host checks that the path really is inside the staging directory before it reads a
+/// byte. Base64 in a pipe would mean a 4 MB chunk becomes a 5.6 MB line held twice in memory, and a line
+/// protocol that big is a way to make the host slow on purpose.
+///
+/// Frames:
+/// <code>
+/// {"kind":"transfer","op":"open","transferId":"...","fileName":"...","totalBytes":123,"sha256":"...",
+///  "peerId":"phone-1","tier":"trusted_partner"}
+/// {"kind":"transfer","op":"chunk","transferId":"...","offset":0,"chunkPath":"...","chunkSha256":"..."}
+/// {"kind":"transfer","op":"commit","transferId":"...","fileName":"...","totalBytes":123,"sha256":"..."}
+/// {"kind":"transfer","op":"cancel","transferId":"..."}
+/// </code>
+/// Every reply is <c>{"ok":bool,"code":"...","message":"...","nextOffset":n,"path":"..."}</c>.
+/// </summary>
+public sealed class OmniTransferBridge
+{
+    private readonly FileInboxPolicy _policy;
+    private readonly ITransferApprovals _approvals;
+    private readonly Action<string, string, string>? _journal;
+
+    /// <param name="journal">Writes the audit row: (tool, target, detail). The bridge passes its journal; a
+    /// test passes a list. A transfer that lands without a row is a transfer nobody can review.</param>
+    public OmniTransferBridge(FileInboxPolicy policy, ITransferApprovals approvals, Action<string, string, string>? journal = null)
+    {
+        _policy = policy;
+        _approvals = approvals;
+        _journal = journal;
+    }
+
+    /// <summary>Answers one frame. A frame that cannot be read is refused, never thrown: a peer must not be
+    /// able to take the host down with a malformed line.</summary>
+    public string Handle(string line)
+    {
+        JsonObject? frame;
+        try
+        {
+            frame = JsonNode.Parse(line) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return Reply(FileInboxResult.No("bad_frame", "the frame is not JSON"));
+        }
+
+        if (frame is null || !string.Equals(Text(frame, "kind"), "transfer", StringComparison.Ordinal))
+            return Reply(FileInboxResult.No("bad_frame", "not a transfer frame"));
+
+        var op = Text(frame, "op");
+        var transferId = Text(frame, "transferId");
+        return op switch
+        {
+            "open" => Reply(TransferAdmission.Open(_policy, _approvals, Text(frame, "peerId"), Text(frame, "tier"),
+                transferId, Text(frame, "fileName"), Long(frame, "totalBytes"), Text(frame, "sha256"))),
+            "chunk" => Reply(Chunk(frame, transferId)),
+            "commit" => Commit(frame, transferId),
+            "cancel" => Cancel(transferId),
+            _ => Reply(FileInboxResult.No("unknown_op", "unknown transfer operation"))
+        };
+    }
+
+    private FileInboxResult Chunk(JsonObject frame, string transferId)
+    {
+        var path = Text(frame, "chunkPath");
+        if (!InsideStaging(path, out var full))
+            return FileInboxResult.No("chunk_path_refused", "a chunk is read from the staging directory and nowhere else");
+        if (!File.Exists(full))
+            return FileInboxResult.No("chunk_missing", "the chunk file is not there");
+
+        try
+        {
+            var bytes = File.ReadAllBytes(full);
+            return FileInbox.Chunk(_policy, transferId, Long(frame, "offset"), bytes, Text(frame, "chunkSha256"));
+        }
+        finally
+        {
+            // The chunk file exists only to carry these bytes across the process boundary.
+            try { File.Delete(full); } catch (IOException) { /* the staging sweep takes it */ }
+        }
+    }
+
+    private string Commit(JsonObject frame, string transferId)
+    {
+        var fileName = Text(frame, "fileName");
+        var totalBytes = Long(frame, "totalBytes");
+        var result = FileInbox.Commit(_policy, transferId, fileName, totalBytes, Text(frame, "sha256"));
+        if (result.Accepted)
+        {
+            var (tool, target, detail) = TransferAdmission.Journal(Text(frame, "peerId"), fileName, totalBytes, result.Path);
+            _journal?.Invoke(tool, target, detail);
+        }
+        return Reply(result);
+    }
+
+    private string Cancel(string transferId)
+    {
+        FileInbox.Cancel(_policy, transferId);
+        return Reply(FileInboxResult.Yes());
+    }
+
+    /// <summary>A chunk path is accepted only when it resolves inside the staging directory. Comparing the
+    /// resolved full path is what makes <c>..\..\Windows\...</c> fail, not a string prefix check.</summary>
+    private bool InsideStaging(string path, out string full)
+    {
+        full = "";
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var staging = Path.GetFullPath(FileInbox.StagingDirectory(_policy));
+            var candidate = Path.GetFullPath(path);
+            if (!candidate.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            full = candidate;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static string Text(JsonObject frame, string name)
+    {
+        try { return frame[name]?.GetValue<string>() ?? ""; }
+        catch (Exception) { return ""; }
+    }
+
+    private static long Long(JsonObject frame, string name)
+    {
+        try { return frame[name]?.GetValue<long>() ?? 0; }
+        catch (Exception) { return 0; }
+    }
+
+    private static string Reply(FileInboxResult result) =>
+        new JsonObject
+        {
+            ["ok"] = result.Accepted,
+            ["code"] = result.Code,
+            ["message"] = result.Message,
+            ["nextOffset"] = result.NextOffset,
+            ["path"] = result.Path
+        }.ToJsonString();
+}

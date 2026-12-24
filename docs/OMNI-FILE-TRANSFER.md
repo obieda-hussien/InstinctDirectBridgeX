@@ -47,10 +47,31 @@ trail - is enforced:
 Approval is per transfer, per the owner's decision on 2026-12-24: every file is a tap. A named grant for a
 folder is possible later under decision 3 and would still write a journal row per use.
 
+## The frame protocol between the sidecar and the host
+
+The sidecar owns the transport; the host owns the policy, the gate and the journal. `OmniTransferBridge` is
+the host's side of that boundary: one JSON frame in, one out, no state of its own.
+
+```json
+{"kind":"transfer","op":"open","transferId":"...","fileName":"report.pdf","totalBytes":123,
+ "sha256":"...","peerId":"phone-1","tier":"trusted_partner"}
+{"kind":"transfer","op":"chunk","transferId":"...","offset":0,"chunkPath":"<staging>/chunk-1.bin","chunkSha256":"..."}
+{"kind":"transfer","op":"commit","transferId":"...","fileName":"report.pdf","totalBytes":123,"sha256":"..."}
+{"kind":"transfer","op":"cancel","transferId":"..."}
+```
+
+Every reply is `{"ok":bool,"code":"...","message":"...","nextOffset":n,"path":"..."}`.
+
+Chunk bytes are handed over as a file in the staging directory, not as base64 in the frame: a 4 MB chunk would
+become a 5.6 MB line held twice in memory, and the host checks the resolved path is inside staging before it
+reads a byte. A malformed frame, an unknown operation, a chunk path outside staging and a commit with no
+transfer all come back as a refusal - a peer cannot take the host down with a line.
+
 ## What is not built yet
 
-- **The sidecar does not answer the transfer capabilities.** The policy exists; the Kotlin side that would
-  call it is the next piece, and it is the larger one.
+- **The sidecar does not answer the transfer capabilities.** The policy, the door and the frame protocol exist;
+  the Kotlin side that would send these frames - and the host loop that reads them off the pipe - is the next
+  piece, and it is the larger one.
 - **No journal row per transfer.** `TransferAdmission.Journal` produces the line (tool, target, peer, file,
   bytes, path); the call that writes it is not wired to the gate yet.
 - **No tier binding in the sidecar.** `TransferAdmission` enforces `trusted_partner`, but the capability is
