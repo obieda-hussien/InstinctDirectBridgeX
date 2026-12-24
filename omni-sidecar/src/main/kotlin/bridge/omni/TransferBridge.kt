@@ -159,9 +159,12 @@ object Insight {
             return null
         }
         if (!candidate.isDirectory) return null
-        return roots.map { it.canonicalFile }.firstOrNull {
+        val inside = roots.map { it.canonicalFile }.any {
             candidate == it || candidate.path.startsWith(it.path + File.separator)
         }
+        // The folder that was asked for, not the root that allowed it: returning the root would quietly list a
+        // different directory than the one the peer named, and the test that caught it was the nested case.
+        return if (inside) candidate else null
     }
 
     private fun q(value: String): String {
