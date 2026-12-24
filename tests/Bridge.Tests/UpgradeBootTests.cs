@@ -47,6 +47,9 @@ public class UpgradeBootTests : IDisposable
             var options = BridgeOptions.CreateDefault();
             options.DataDirectory = directory;
             options.Server.Port = FreePort();
+            // The tunnel-origin listener has its own fixed default (8788). Two tests booting a host at the same
+            // time fight over it, and the loser fails on a port that has nothing to do with what it is testing.
+            options.Tunnel.OriginPort = FreePort();
             options.Server.RequireHttps = false;
             options.Server.EnableDashboardApi = false;
             options.Mobile.Enabled = true;
