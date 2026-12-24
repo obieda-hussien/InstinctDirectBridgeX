@@ -156,15 +156,21 @@ public sealed class OmniTransferBridge
         catch (Exception) { return 0; }
     }
 
+    /// <summary>
+    /// The reply, in the shape the SDK's own reply types expect: <c>accepted</c>, <c>nextOffset</c>,
+    /// <c>code</c>, <c>message</c>, <c>storedPath</c>. The sidecar passes it straight back to the peer, so a
+    /// field named differently here is a transfer that fails to parse on the wire - which is exactly what the
+    /// end-to-end test caught.
+    /// </summary>
     private static string Reply(string requestId, FileInboxResult result) =>
         new JsonObject
         {
             ["kind"] = "transfer.reply",
             ["id"] = requestId,
-            ["ok"] = result.Accepted,
+            ["accepted"] = result.Accepted,
             ["code"] = result.Code,
             ["message"] = result.Message,
             ["nextOffset"] = result.NextOffset,
-            ["path"] = result.Path
+            ["storedPath"] = result.Path
         }.ToJsonString();
 }

@@ -104,7 +104,7 @@ object Transfers {
         stagingDirectory: File
     ): String {
         if (link == null)
-            return "{\"ok\":false,\"code\":\"transfers_unsupported\",\"message\":\"this bridge cannot receive files\"}"
+            return "{\"accepted\":false,\"code\":\"transfers_unsupported\",\"message\":\"this bridge cannot receive files\"}"
 
         val payload = message.payload.toString(Charsets.UTF_8)
         val op = message.capability.substringAfter("_transfer.")
@@ -135,11 +135,56 @@ object Transfers {
             fields["chunkPath"] = chunkFile.absolutePath
         }
 
-        return link.request("transfer", fields)
+        val reply = link.request("transfer", fields)
+        // The host's reply carries its own bookkeeping (kind, id) and the SDK's reply types do not ignore
+        // unknown fields, so the answer is rebuilt in exactly the shape the peer's parser expects.
+        return when (op) {
+            "commit" -> "{\"accepted\":" + bool(reply, "accepted") +
+                ",\"storedPath\":" + quoted(reply, "storedPath") +
+                ",\"code\":" + quoted(reply, "code") +
+                ",\"message\":" + quoted(reply, "message") + "}"
+            "open" -> "{\"accepted\":" + bool(reply, "accepted") +
+                ",\"nextOffset\":" + number(reply, "nextOffset") +
+                ",\"code\":" + quoted(reply, "code") +
+                ",\"message\":" + quoted(reply, "message") + "}"
+            else -> "{\"accepted\":" + bool(reply, "accepted") +
+                ",\"nextOffset\":" + number(reply, "nextOffset") +
+                ",\"code\":" + quoted(reply, "code") +
+                ",\"message\":" + quoted(reply, "message") + "}"
+        }
+    }
+
+    private fun bool(json: String, name: String): String =
+        if (json.contains("\"" + name + "\":true")) "true" else "false"
+
+    private fun number(json: String, name: String): String {
+        val marker = "\"" + name + "\":"
+        val at = json.indexOf(marker)
+        if (at < 0) return "0"
+        var i = at + marker.length
+        val start = i
+        while (i < json.length && (json[i].isDigit() || json[i] == '-')) i++
+        return if (i == start) "0" else json.substring(start, i)
+    }
+
+    private fun quoted(json: String, name: String): String {
+        val value = fieldOf(json, name)
+        val out = StringBuilder("\"")
+        for (c in value) {
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c < ' ' -> out.append(' ')
+                else -> out.append(c)
+            }
+        }
+        return out.append('"').toString()
     }
 
     private fun refusal(code: String, message: String): String =
-        "{\"ok\":false,\"code\":\"$code\",\"message\":\"$message\"}"
+        "{\"accepted\":false,\"code\":\"$code\",\"message\":\"$message\"}"
 
     /** A field out of the SDK's JSON payload, without pulling a parser into the sidecar for four strings. */
     private fun text(json: String, name: String): String {

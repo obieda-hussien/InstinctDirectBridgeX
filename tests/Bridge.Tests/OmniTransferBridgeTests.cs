@@ -58,7 +58,7 @@ public class OmniTransferBridgeTests : IDisposable
         var bytes = "hello"u8.ToArray();
 
         var open = JsonNode.Parse(bridge.Handle(Open().ToJsonString()))!;
-        Assert.True(open["ok"]!.GetValue<bool>());
+        Assert.True(open["accepted"]!.GetValue<bool>());
 
         var chunkPath = WriteChunk(bridge, bytes);
         var chunk = JsonNode.Parse(bridge.Handle(new JsonObject
@@ -66,7 +66,7 @@ public class OmniTransferBridgeTests : IDisposable
             ["kind"] = "transfer", ["op"] = "chunk", ["transferId"] = "t1", ["offset"] = 0,
             ["chunkPath"] = chunkPath, ["chunkSha256"] = Hash(bytes)
         }.ToJsonString()))!;
-        Assert.True(chunk["ok"]!.GetValue<bool>());
+        Assert.True(chunk["accepted"]!.GetValue<bool>());
         Assert.False(File.Exists(chunkPath)); // the chunk file is consumed
 
         var commit = JsonNode.Parse(bridge.Handle(new JsonObject
@@ -75,8 +75,8 @@ public class OmniTransferBridgeTests : IDisposable
             ["totalBytes"] = 5, ["sha256"] = Hash(bytes), ["peerId"] = "phone-1"
         }.ToJsonString()))!;
 
-        Assert.True(commit["ok"]!.GetValue<bool>());
-        Assert.Equal("hello", File.ReadAllText(commit["path"]!.GetValue<string>()));
+        Assert.True(commit["accepted"]!.GetValue<bool>());
+        Assert.Equal("hello", File.ReadAllText(commit["storedPath"]!.GetValue<string>()));
         var row = Assert.Single(_journal);
         Assert.Equal("omni.file.receive", row.Tool);
         Assert.Equal("report.pdf", row.Target);
@@ -87,7 +87,7 @@ public class OmniTransferBridgeTests : IDisposable
     public void A_malformed_frame_is_refused_and_nothing_throws()
     {
         var reply = JsonNode.Parse(Bridge().Handle("{ this is not json"))!;
-        Assert.False(reply["ok"]!.GetValue<bool>());
+        Assert.False(reply["accepted"]!.GetValue<bool>());
         Assert.Equal("bad_frame", reply["code"]!.GetValue<string>());
     }
 
