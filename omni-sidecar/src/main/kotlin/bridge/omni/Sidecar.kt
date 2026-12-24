@@ -156,7 +156,10 @@ object Capabilities {
     fun forTier(tier: String): Set<String> = when (tier) {
         // A trusted partner reads and may send files. A paired device reads, and never writes: the file
         // capabilities are not in its set at all, so the transport refuses them before any code runs.
-        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES
+        // Files are not advertised yet: the owner's rule is that a capability is announced after a real
+        // end-to-end transfer between two machines, not before. BRIDGE_OMNI_TRANSFER=1 turns the set on for
+        // that test and stays the only way it turns on until then.
+        "trusted_partner" -> if (System.getenv("BRIDGE_OMNI_TRANSFER") == "1") INBOUND + Transfers.CAPABILITIES else INBOUND
         else -> INBOUND
     }
 
