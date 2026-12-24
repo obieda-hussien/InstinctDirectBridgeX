@@ -269,8 +269,12 @@
                             <TextBlock Text="{Binding WaitingHint}" Style="{StaticResource MutedText}"
                                        TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
 
-                            <TextBlock Text="FILES RECEIVED" Foreground="{StaticResource AccentCyan}" FontSize="12"
-                                       FontWeight="SemiBold" Margin="0,14,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <TextBlock Text="FILES RECEIVED" Foreground="{StaticResource AccentCyan}" FontSize="12"
+                                           FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Button Content="Open inbox" Command="{Binding OpenInboxCommand}" Margin="12,0,0,0"
+                                        Padding="10,2" />
+                            </StackPanel>
                             <ItemsControl ItemsSource="{Binding Transfers}" Margin="0,8,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>

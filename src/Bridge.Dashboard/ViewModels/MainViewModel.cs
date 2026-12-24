@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Bridge.Core.Contracts;
+using System.IO;
 using Bridge.Dashboard.Services;
 
 namespace Bridge.Dashboard.ViewModels;
@@ -44,6 +45,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string GrantsHint { get => _grantsHint; private set => Set(ref _grantsHint, value); }
 
     public RelayCommand CreateGrantCommand { get; private set; } = null!;
+
+    /// <summary>Opens the inbox folder, so "a file arrived" is one click from being seen.</summary>
+    public RelayCommand OpenInboxCommand { get; private set; } = null!;
     public ObservableCollection<TaskRowDto> Tasks { get; } = new();
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
@@ -78,6 +82,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTunnelAgentCommand = new RelayCommand(() => _ = DownloadTunnelAgentAsync());
         CreatePairingCommand = new RelayCommand(() => _ = CreatePairingAsync());
         CreateGrantCommand = new RelayCommand(() => _ = CreateGrantAsync());
+        OpenInboxCommand = new RelayCommand(OpenInbox);
         CopyAgentPromptCommand = new RelayCommand(() => _ = CopyAgentPromptAsync());
         CopyMobileLinkCommand = new RelayCommand(() => _ = CopyMobileLinkAsync());
         RegenerateMobileLinkCommand = new RelayCommand(() => _ = RegenerateMobileLinkAsync());
@@ -953,6 +958,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             1 => "One file has arrived. It is in the inbox folder, and its arrival is in the journal.",
             _ => Transfers.Count + " files have arrived. They are in the inbox folder, and each arrival is in the journal."
         };
+    }
+
+    /// <summary>
+    /// Opens the folder files land in. It is the one action on this card that is not about a decision: the
+    /// owner reads "a file arrived" and the next thing he wants is the file.
+    /// </summary>
+    private void OpenInbox()
+    {
+        try
+        {
+            var data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var inbox = Path.Combine(data, "InstinctBridgeX", "inbox");
+            Directory.CreateDirectory(inbox);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = inbox,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception error)
+        {
+            TransfersHint = "The inbox folder could not be opened: " + error.Message;
+        }
     }
 
     private static string Size(long bytes) => bytes switch
