@@ -190,7 +190,10 @@ public static class AdminEndpoints
         group.MapGet("/transfers", (int? limit) =>
         {
             var rows = audit.Tail(Math.Clamp(limit ?? 200, 1, 1000))
-                .Where(e => string.Equals(e.ToolName, OmniTransferApprovals.Tool, StringComparison.OrdinalIgnoreCase))
+                // Only the rows the receiver wrote: the approval for a transfer carries the same tool name, and
+                // an approval is not a file that arrived.
+                .Where(e => string.Equals(e.ToolName, OmniTransferApprovals.Tool, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(e.Action, "transfer", StringComparison.OrdinalIgnoreCase))
                 .Select(e =>
                 {
                     string peer = "", file = "", path = "";

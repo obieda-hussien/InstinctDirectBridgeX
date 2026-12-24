@@ -104,12 +104,14 @@ grep -q 'name_refused' "$WORK/case2.json" || fail "case 2: an .exe was not refus
 
 say "case 3: the same name twice does not overwrite"
 FIRST_HASH="$(sha256sum "$INBOX/small.bin" | cut -d' ' -f1)"
-head -c 2048 /dev/urandom > "$WORK/small2.bin"
-send_with_approval "$WORK/small2.bin" "e2e-second" > "$WORK/case3.json" || true
+# The same name, different bytes: the second one has to land beside the first, never on top of it.
+head -c 2048 /dev/urandom > "$WORK/small-again/small.bin" 2>/dev/null || { mkdir -p "$WORK/small-again"; head -c 2048 /dev/urandom > "$WORK/small-again/small.bin"; }
+send_with_approval "$WORK/small-again/small.bin" "e2e-second" > "$WORK/case3.json" || true
 echo "[e2e] case3 sender: $(cat "$WORK/case3.json")"
 echo "[e2e] case3 inbox: $(ls -l "$INBOX" | tail -n +2)"
 [ "$(sha256sum "$INBOX/small.bin" | cut -d' ' -f1)" = "$FIRST_HASH" ] || fail "case 3: the first file changed"
-[ -e "$INBOX/small2.bin" ] || fail "case 3: the second file did not land under its own name"
+[ -e "$INBOX/small (2).bin" ] || fail "case 3: the second file did not land as 'small (2).bin'"
+[ "$(sha256sum "$INBOX/small (2).bin" | cut -d' ' -f1)" != "$FIRST_HASH" ] || fail "case 3: the second file is a copy of the first"
 
 say "journal rows"
 admin "http://127.0.0.1:$PORT/admin/transfers" | tee "$WORK/journal.json"
