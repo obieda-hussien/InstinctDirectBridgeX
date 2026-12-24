@@ -33,15 +33,22 @@ fun sendOnce(args: Array<String>): Int {
     val file = File(path)
     if (!file.isFile) return usage("no file at " + path)
 
+    if (args.contains("--print-fingerprint")) {
+        println("{\"kind\":\"fingerprint\",\"value\":\"" + identity.publicKeySha256() + "\",\"peerId\":\"" + identity.peerId + "\"}")
+        System.out.flush()
+        return 0
+    }
+
     val host = to.substringBeforeLast(':', to)
     val port = to.substringAfterLast(':', "49371").toIntOrNull() ?: 49371
 
     val dataDir = File(option(args, "--data") ?: defaultDataDir())
     dataDir.mkdirs()
 
-    // A fresh identity per run: the receiver approves this key once, by fingerprint, and a test that reuses a
-    // key would hide the case where a stranger is refused.
-    val identity = JvmEcSigningIdentity.generate("sender-" + System.nanoTime(), PeerRole.DESKTOP)
+    // The key lives in a file the caller names, because the receiver has to pin this fingerprint *before* the
+    // first connection: a key made fresh per run could only ever be refused. --print-fingerprint writes the key
+    // and stops, so the test can pin it and then send.
+    val identity = loadOrMakeKey(option(args, "--key"))
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "sender-peers.json"))
     val admission = PeerAdmissionHandler { candidate ->
         if (candidate.publicKeySha256.lowercase() == pin) {
@@ -82,6 +89,25 @@ fun sendOnce(args: Array<String>): Int {
     } finally {
         connection.close()
     }
+}
+
+/**
+ * The sender's key: loaded from the file the caller names, or made and written there.
+ *
+ * It is a test peer's key in a temporary directory, and it is written as JSON on purpose so a second run of the
+ * test uses the same identity - which is the only way a receiver can have pinned it in advance.
+ */
+private fun loadOrMakeKey(path: String?): JvmEcSigningIdentity {
+    if (path.isNullOrBlank()) return JvmEcSigningIdentity.generate("sender-" + System.nanoTime(), PeerRole.DESKTOP)
+    val file = File(path)
+    if (file.exists()) {
+        val text = file.readText()
+        if (text.isNotBlank()) return JvmEcSigningIdentity.import(IdentityStore.parse(text))
+    }
+    val made = JvmEcSigningIdentity.generate("sender-" + System.nanoTime(), PeerRole.DESKTOP)
+    file.parentFile?.mkdirs()
+    file.writeText(IdentityStore.toJson(made.export()))
+    return made
 }
 
 private fun sha256Of(file: File): String {
