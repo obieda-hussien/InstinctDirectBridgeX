@@ -174,8 +174,10 @@ object Capabilities {
     /** What this machine may send to the phone: the answers to its own questions, and nothing else. */
     val OUTBOUND = setOf(ANSWER)
 
-    fun answer(message: TransportMessage, catalog: String, link: HostLink?, peerId: String, tier: String,
-               staging: java.io.File): String =
+    // The defaults are what a caller that knows nothing about transfers gets: no link, no peer, the paired
+    // set, and a staging directory that is never used because no transfer can be asked for.
+    fun answer(message: TransportMessage, catalog: String, link: HostLink? = null, peerId: String = "",
+               tier: String = "paired", staging: java.io.File = java.io.File(".")): String =
         when {
             message.capability in Transfers.CAPABILITIES ->
                 Transfers.handle(link, message, peerId, tier, staging)
