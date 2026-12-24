@@ -158,7 +158,7 @@ fun main(args: Array<String>) {
     Thread.currentThread().join()
 }
 
-private fun option(args: Array<String>, name: String): String? {
+internal fun option(args: Array<String>, name: String): String? {
     val i = args.indexOf(name)
     return if (i >= 0 && i + 1 < args.size) args[i + 1] else null
 }
@@ -166,7 +166,7 @@ private fun option(args: Array<String>, name: String): String? {
 private fun peerId(): String =
     "bridge-" + (System.getenv("COMPUTERNAME") ?: "windows").lowercase().replace(Regex("[^a-z0-9-]"), "-")
 
-private fun defaultDataDir(): String =
+internal fun defaultDataDir(): String =
     System.getenv("LOCALAPPDATA")?.let { it + "\\InstinctDirectBridgeX\\omni" } ?: "./omni-data"
 
 object Capabilities {
