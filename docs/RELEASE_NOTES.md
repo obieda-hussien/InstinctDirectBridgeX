@@ -1,3 +1,61 @@
+# Release notes - v1.10.0
+
+Published 2026-12-24 as tag `v1.10.0`, cut from `main`. `Directory.Build.props` says 1.10.0 / 1.10.0.
+
+## A trusted partner can send you a file
+
+Files arrive the way everything else does: through the confirmation gate. A trusted partner may send a file;
+a paired peer may only read. Every file is one tap - confirmations must be on, and switching them off does not
+wave a transfer through, it refuses it.
+
+Where a file may land is decided before a byte is written:
+
+| Rule | What it means |
+| --- | --- |
+| One inbox | `%LOCALAPPDATA%\InstinctBridgeX\inbox\`, and nothing outside it. |
+| A name is refused, not repaired | A path, a drive letter, `..`, a control character or a device name (`CON`, `LPT1`) is a refusal. |
+| Executable shapes are refused | `.exe`, `.dll`, `.msi`, `.bat`, `.ps1`, `.js`, `.vbs`, `.lnk`, `.reg` and friends never land. The inbox is a folder you open. |
+| Nothing is overwritten | A second `report.pdf` becomes `report (2).pdf`. |
+| Bytes are staged, then proven | Chunks land in a `.part` file; only a commit whose whole-file SHA-256 matches moves it into the inbox. |
+| Every arrival is a row | `/admin/transfers` and the dashboard's **FILES RECEIVED** list read back from the journal. |
+
+It is not announced on trust: it was tested end to end with two real processes over a real socket - a 1 KB file
+landing with the hash it was sent with, an `.exe` refused by name, and a second file with the same name landing
+beside the first (`tests/transfer_e2e.sh`, green 2026-12-24).
+
+## Standing grants, and where a grant may not go
+
+Per-call approval is still the default. A grant is the exception: one tool, one named target, at most four
+hours, and a journal row every time it is used. A grant never covers a delete, a command, or a write with no
+named target. The dashboard has a **STANDING GRANTS** card with a revoke on every row.
+
+## The pins moved into the SDK's trust records
+
+Pairing used to be a text file beside the sidecar. At startup the pins are migrated into the transport's own
+trust records, at the tier they were approved at, and the old file is renamed to `.migrated` rather than
+deleted. A pin with no peer id is counted and left alone rather than guessed at.
+
+## The identity, off Windows
+
+DPAPI still owns the key on Windows. Elsewhere the sidecar keeps it in the SDK's encrypted store, with the
+passphrase arriving in `BRIDGE_OMNI_IDENTITY_PASSPHRASE` and never on a command line. No passphrase means no
+store and a key that is not kept - `/admin/status` says which of `dpapi`, `sdk-encrypted` or `ephemeral` is in
+use, so the two stores can never both be on.
+
+## Also in this release
+
+- The upgrade from 1.9.0 is tested: the host boots over a 1.9.0 data directory and `/admin/status` answers.
+- `/admin/transfers` lists arrivals; `/admin/grants` lists, creates and revokes grants.
+- mDNS discovery stays designed and **off**: there is no responder in either codebase.
+
+## If something is wrong after the upgrade
+
+The installer keeps user data across versions. To go back: quit the bridge from Task Manager
+(`InstinctBridgeX.exe` -> End task), run the 1.9.0 installer over it, and start it again. The data directory,
+the paired devices and the tunnel settings are untouched. The inbox folder is untouched too.
+
+---
+
 # Release notes - v1.9.0
 
 Published 2026-12-24 as tag `v1.9.0`, cut from `main`. `Directory.Build.props` says 1.9.0 / 1.9.0.
