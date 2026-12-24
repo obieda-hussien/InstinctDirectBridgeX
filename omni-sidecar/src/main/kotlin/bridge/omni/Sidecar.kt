@@ -55,9 +55,24 @@ fun main(args: Array<String>) {
     // the dashboard. There is no window in which an unknown key is trusted - not even the first one, which
     // is exactly what "trust on first use" used to do: whoever connected before the owner did became the
     // machine he trusted.
+    // The pins move into the SDK's own trust records at startup, once. An upgrade keeps every pairing, and
+    // the old file is renamed rather than deleted so a wrong migration can be undone by hand.
+    val migrated = PeerTrust.migrate(pinFile, pendingFile, trustStore)
+    if (migrated.moved) {
+        System.err.println(
+            """{"kind":"migration","pins":"trust-records","written":${migrated.written},""" +
+                """"already":${migrated.already},"skipped":${migrated.skipped}}"""
+        )
+    }
+
     val admission = PeerAdmissionHandler { candidate ->
         val fingerprint = candidate.publicKeySha256.lowercase()
+        // The pin file is the owner's latest answer, because that is still where an approval is written; the
+        // trust store is the record for everything that has been migrated out of it. A pin that reappears
+        // after a migration is a newer decision than the record, so it wins - and it is never the other way
+        // round, or a re-approval at a new tier would be ignored for ever.
         val tier = Pins.tierOf(pinFile, fingerprint)
+            ?: PeerTrust.findByFingerprint(trustStore, fingerprint)?.let { PeerTrust.tierOf(it) }
         if (tier != null) {
             tiers[fingerprint] = tier
             // The tier is the owner's answer, and it decides what this peer may ask for. A paired device reads;
