@@ -70,7 +70,9 @@ fun sendOnce(args: Array<String>): Int {
     val connection = OmniMultiplexedConnection(session)
     try {
         val manifest = TransferManifest(
-            transferId = "e2e-" + System.currentTimeMillis(),
+            // A caller may name the transfer id: an approval is keyed by it, so a retry after the owner taps
+            // approve has to be the same transfer, not a new one.
+            transferId = option(args, "--transfer-id") ?: ("e2e-" + System.currentTimeMillis()),
             fileName = file.name,
             totalBytes = file.length(),
             sha256 = sha256Of(file)
