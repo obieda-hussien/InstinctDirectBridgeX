@@ -38,6 +38,39 @@ public class UpgradeFrom181Tests : IDisposable
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
+    /// <summary>
+    /// A free loopback port, and the host started on it.
+    ///
+    /// Picking a port by binding to 0 and closing is a race: xUnit runs test classes in parallel, and another
+    /// class can take the port in the moment between the close and our own bind. The CI run that first caught
+    /// this failed with "address already in use" - so the port is picked and the host is started in the same
+    /// step, and a lost race retries on a new port instead of failing the build.
+    /// </summary>
+    private static async Task<(BridgeHostResult Built, BridgeOptions Options, int Port)> StartHostAsync(string directory, Action<BridgeOptions>? tweak = null)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = directory;
+            options.Server.Port = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = false;
+            options.Mobile.Enabled = true;
+            tweak?.Invoke(options);
+
+            var built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                return (built, options, options.Server.Port);
+            }
+            catch (IOException) when (attempt < 8)
+            {
+                await built.App.DisposeAsync();
+            }
+        }
+    }
+
     [Fact]
     public async Task An_upgrade_from_181_answers_and_keeps_the_pairing_and_the_subscription()
     {
@@ -65,20 +98,12 @@ public class UpgradeFrom181Tests : IDisposable
         Directory.CreateDirectory(certs);
         File.WriteAllText(Path.Combine(certs, "bridge-thumbprint.txt"), "AABBCCDDEEFF00112233445566778899AABBCCDD");
 
-        var options = BridgeOptions.CreateDefault();
-        options.DataDirectory = _directory;
-        options.Server.Port = FreePort();
-        options.Server.RequireHttps = false;
-        options.Server.EnableDashboardApi = false;
-        options.Mobile.Enabled = true;
-
-        var built = BridgeHost.Build(Array.Empty<string>(), options: options);
-        await built.App.StartAsync();
+        var (built, _, port) = await StartHostAsync(_directory);
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", built.AdminToken);
-            var response = await http.GetAsync("http://127.0.0.1:" + options.Server.Port + "/admin/status");
+            var response = await http.GetAsync("http://127.0.0.1:" + port + "/admin/status");
             var body = await response.Content.ReadAsStringAsync();
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
