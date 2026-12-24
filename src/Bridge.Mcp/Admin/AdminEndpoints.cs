@@ -363,6 +363,34 @@ public static class AdminEndpoints
             return Results.Json(new { removed = id });
         });
 
+        // Standing grants: the owner's answer to "do not ask me about this one again for the next hour".
+        // Per-call stays the default; a grant is named, has an end, and every use is a journal row.
+        group.MapGet("/grants", () => Results.Json(new
+        {
+            grants = GrantStore.ReadAll(options.DataDirectory)
+                .Select(g => new { id = g.Id, tool = g.Tool, target = g.Target, createdAt = g.CreatedAt, expiresAt = g.ExpiresAt, uses = g.Uses }),
+            maxMinutes = GrantStore.MaxMinutes,
+            maxGrants = GrantStore.MaxGrants
+        }));
+
+        group.MapPost("/grants", (StandingGrantRequest request) =>
+        {
+            var grant = GrantStore.Add(options.DataDirectory, request?.Tool, request?.Target,
+                request?.Minutes ?? 60, DateTimeOffset.UtcNow, out var error);
+            if (grant is null) return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
+            audit.Record("dashboard", "grant", "created", toolName: grant.Tool, target: grant.Target ?? "",
+                detail: "until " + grant.ExpiresAt.ToString("O"));
+            return Results.Json(new { grant });
+        });
+
+        group.MapPost("/grants/{id}/revoke", (string id) =>
+        {
+            if (!GrantStore.Revoke(options.DataDirectory, id))
+                return Results.Json(new { error = "no grant with that id" }, statusCode: StatusCodes.Status404NotFound);
+            audit.Record("dashboard", "grant", "revoked", target: id, detail: "the owner ended it");
+            return Results.Json(new { revoked = id });
+        });
+
         // The confirmation gate, from the owner's side: what is waiting for him, and the two answers. A
         // change to the machine arrives here as a request with a tool and a target, not as a sentence the
         // dashboard has to interpret.
@@ -672,3 +700,6 @@ public sealed record MobileEnable(bool? Enabled);
 
 /// <summary>What the owner wants the phone to be able to start.</summary>
 public sealed record SavedTaskRequest(string? Name, string? Tool, string? Arguments);
+
+/// <summary>What the dashboard sends to make a standing grant: this tool, this target, for this long.</summary>
+public sealed record StandingGrantRequest(string? Tool, string? Target, int? Minutes);

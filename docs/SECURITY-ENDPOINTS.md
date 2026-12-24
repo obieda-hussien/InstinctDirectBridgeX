@@ -198,3 +198,7 @@ and it is loopback-only and gated by the dashboard token.
 What it deliberately does not show: any token, any tool argument, any file path outside the install
 directory, the capability list, or the fingerprint of the OmniLink peer. Every field is HTML-encoded
 before it is printed, because a device name and a journal detail are text that came from somewhere else.
+
+## Standing grants
+
+`GET/POST /admin/grants`, `POST /admin/grants/{id}/revoke` on the loopback admin surface. A grant names one tool and one target, expires within four hours, never covers a delete or a command, and every use writes a journal row.

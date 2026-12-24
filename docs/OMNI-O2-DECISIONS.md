@@ -40,7 +40,10 @@ but it changes the wording of the pairing UI, which is why it is a decision and 
 **Decided: per-call is the record of truth; a standing grant is allowed only as a named, narrow, expiring
 permission that still writes a journal row every time it is used.**
 
-*Shipped:* per-call, with a server-side list of what a phone may never answer (1.6.0). Grants are open.
+*Shipped:* per-call, with a server-side list of what a phone may never answer (1.6.0), and now grants
+(`GrantStore`, 1.9.x on `main`): per-call stays the default, and a grant names one tool and one target, ends
+within four hours, and writes a journal row on every use. A grant never covers a delete, a command, or a write
+with no named target.
 
 Why: per-call is what the bridge has and it is what an audit needs - every irreversible act, one row. The
 SDK's grant ledger is genuinely useful for "let this peer read status for an hour", and refusing it outright

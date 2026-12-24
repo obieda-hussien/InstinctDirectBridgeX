@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Bridge.Core.Configuration;
 using Bridge.Core.Logging;
+using Bridge.Core.Security;
 using Bridge.Mcp.Runtime;
 
 namespace Bridge.Mcp.Security;
@@ -110,7 +111,23 @@ public static class ToolGuard
                 && ConfirmationGate.NeedsConfirmation(call.Name, call.Arguments))
             {
                 var confirmTarget = ConfirmationGate.ConfirmationTarget(call.Name, call.Target, call.Arguments);
-                if (!confirm.Consume(call.Name, confirmTarget, call.ArgsHash, out var approved))
+                if (confirm.Consume(call.Name, confirmTarget, call.ArgsHash, out var approved))
+                {
+                    journal.Record(actor, "authorization", "confirmed", call.Name, target: confirmTarget,
+                        detail: "owner approved " + approved!.Id + " (" + who + ")",
+                        correlationId: call.Id, argsHash: call.ArgsHash);
+                }
+                else if (GrantStore.TryUse(runtime.Options.DataDirectory, call.Name, confirmTarget,
+                    DateTimeOffset.UtcNow, out var granted))
+                {
+                    // The one way past a tap: a grant the owner made by name, with an end. It is still a row,
+                    // and the row says which grant was spent - a use nobody can see is the thing this feature
+                    // was designed not to be.
+                    journal.Record(actor, "authorization", "granted", call.Name, target: confirmTarget,
+                        detail: "standing grant " + granted!.Id + " used (" + who + ")",
+                        correlationId: call.Id, argsHash: call.ArgsHash);
+                }
+                else
                 {
                     // A refusal or an expiry is an answer the caller has to see. Asking again and again
                     // without ever saying "he said no" leaves a session waiting on something that is not
@@ -139,9 +156,6 @@ public static class ToolGuard
                     return;
                 }
 
-                journal.Record(actor, "authorization", "confirmed", call.Name, target: confirmTarget,
-                    detail: "owner approved " + approved!.Id + " (" + who + ")",
-                    correlationId: call.Id, argsHash: call.ArgsHash);
             }
 
             if (result.IsAllowed) continue;
