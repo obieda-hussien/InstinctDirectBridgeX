@@ -96,6 +96,11 @@ object Transfers {
 
     val CAPABILITIES = setOf("_transfer.open", "_transfer.chunk", "_transfer.commit", "_transfer.cancel")
 
+    /** What a transfer announced at open, kept until its commit, because the commit carries only the id. */
+    private data class Manifest(val fileName: String, val totalBytes: String, val sha256: String)
+
+    private val manifests = java.util.concurrent.ConcurrentHashMap<String, Manifest>()
+
     fun handle(
         link: HostLink?,
         message: com.omnilink.transport.TransportMessage,
@@ -106,29 +111,43 @@ object Transfers {
         if (link == null)
             return "{\"accepted\":false,\"code\":\"transfers_unsupported\",\"message\":\"this bridge cannot receive files\"}"
 
-        val payload = message.payload.toString(Charsets.UTF_8)
         val op = message.capability.substringAfter("_transfer.")
+
+        // Each capability carries its payload differently, and the SDK is the authority on which: `open` sends
+        // the manifest as JSON, `chunk` sends the raw bytes with the facts in metadata, and `commit` sends the
+        // transfer id as a bare string. Reading all three as JSON is what made the first chunk arrive empty.
+        val payload = message.payload.toString(Charsets.UTF_8)
+        val transferId = when (op) {
+            "open" -> text(payload, "transferId")
+            "commit" -> payload.trim()
+            else -> message.metadata["transferId"] ?: ""
+        }
+        if (op == "open") {
+            // The commit carries only the id, so what was announced at open is kept until then.
+            manifests[transferId] = Manifest(text(payload, "fileName"), text(payload, "totalBytes"), text(payload, "sha256"))
+        }
+        val manifest = manifests[transferId]
         val fields = mutableMapOf(
             "op" to op,
             "peerId" to peerId,
             "tier" to tier,
-            "transferId" to text(payload, "transferId"),
-            "fileName" to text(payload, "fileName"),
-            "totalBytes" to text(payload, "totalBytes"),
-            "sha256" to text(payload, "sha256")
+            "transferId" to transferId,
+            "fileName" to (manifest?.fileName ?: ""),
+            "totalBytes" to (manifest?.totalBytes ?: "0"),
+            "sha256" to (manifest?.sha256 ?: "")
         )
 
         if (op == "chunk") {
-            val offset = text(payload, "offset")
-            val data = text(payload, "data")
-            val chunkSha = text(payload, "chunkSha256")
+            val offset = message.metadata["offset"] ?: "0"
+            val chunkSha = message.metadata["chunkSha256"] ?: ""
+            val data = java.util.Base64.getEncoder().encodeToString(message.payload)
             // The staging directory is the host's, known to this process from its own data directory - never
             // a path the peer sent. The host re-checks it anyway before it reads a byte.
             val staging = stagingDirectory
             // The host owns the staging directory; a chunk that arrives with no directory is refused here
             // rather than written somewhere of the peer's choosing.
             if (!staging.isDirectory) return refusal("chunk_path_refused", "no staging directory for this chunk")
-            val chunkFile = File(staging, "chunk-" + text(payload, "transferId").take(64) + "-" + offset + ".bin")
+            val chunkFile = File(staging, "chunk-" + transferId.take(64) + "-" + offset + ".bin")
             chunkFile.writeBytes(java.util.Base64.getDecoder().decode(data))
             fields["offset"] = offset
             fields["chunkSha256"] = chunkSha
