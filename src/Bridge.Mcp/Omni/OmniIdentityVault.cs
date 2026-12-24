@@ -30,6 +30,28 @@ public static class OmniIdentityVault
     /// <summary>True when this platform can keep a key at rest without writing it in the clear.</summary>
     public static bool Available => OperatingSystem.IsWindows();
 
+    /// <summary>The environment variable that carries the passphrase for the portable store.</summary>
+    public const string PortablePassphraseVariable = "BRIDGE_OMNI_IDENTITY_PASSPHRASE";
+
+    /// <summary>
+    /// Which store is keeping the identity, in the words the status page uses.
+    ///
+    /// Decision 1: DPAPI on Windows, the SDK's encrypted store elsewhere, and never both. "ephemeral" is a
+    /// real answer, not a failure - it means the key is made per run and not kept, which is what happens on a
+    /// platform with no DPAPI and no passphrase to encrypt with.
+    /// </summary>
+    public static string StoreKind =>
+        StoreKindFor(Available, Environment.GetEnvironmentVariable(PortablePassphraseVariable));
+
+    /// <summary>The rule itself, pure, so the choice can be pinned by a test on any platform.</summary>
+    public static string StoreKindFor(bool dpapiAvailable, string? passphrase) =>
+        dpapiAvailable ? "dpapi"
+            : string.IsNullOrWhiteSpace(passphrase) ? "ephemeral"
+            : "sdk-encrypted";
+
+    /// <summary>Where the portable store lives, when it is the one in use.</summary>
+    public static string PortablePath(string directory) => Path.Combine(directory, "identity.enc");
+
     /// <summary>
     /// The identity JSON to hand the sidecar, or null when there is none yet. A legacy plaintext file is
     /// sealed and removed on the way: an upgrade must not leave the old one behind.

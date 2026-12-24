@@ -16,7 +16,10 @@ public sealed record BridgeStatusDto(
     int ConnectionsActive,
     string? LastAuditAt,
     DeviceDto? Device,
-    NetworkSummaryDto? Network);
+    NetworkSummaryDto? Network,
+    /// <summary>Where the OmniLink identity is kept: "dpapi", "sdk-encrypted", or "ephemeral" for a key that
+    /// is made per run and not kept. Never two stores at once.</summary>
+    string? IdentityStore = null);
 
 public sealed record DeviceDto(
     string Id,

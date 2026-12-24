@@ -34,7 +34,11 @@ fun main(args: Array<String>) {
     // secret. This process never writes it to a file: a key in a text file is a key in every backup, every
     // sync client and every support bundle, and an ACL is a promise about who is logged in, not about who
     // can read a file.
-    val identity = loadIdentity(args, pipe)
+    // Off Windows there is no DPAPI, and a private key in a file is what the vault exists to avoid. The
+    // portable half of decision 1 is the SDK's own password-encrypted store: the host passes its path and the
+    // passphrase arrives in the environment, so neither is ever a command line argument (a command line is
+    // readable by every process on the machine).
+    val identity = loadPortableIdentity(args) ?: loadIdentity(args, pipe)
 
     // Second line on the same pipe: what the host can actually do. The sidecar answers `desktop.tools` from
     // this and nothing else, so the phone sees the machine's real catalogue instead of an empty list, and a
@@ -326,6 +330,32 @@ object Pending {
  * catalogue rather than an error: a sidecar that refuses to start because a list was malformed takes the
  * whole peer down for a cosmetic reason.
  */
+/**
+ * The SDK's encrypted store, when the host asked for it.
+ *
+ * No passphrase means no store: making one up would be a lock with the key taped to it. The host reports
+ * "ephemeral" in that case, so the owner can see the key is not being kept rather than guess.
+ */
+private fun loadPortableIdentity(args: Array<String>): JvmEcSigningIdentity? {
+    val path = option(args, "--identity-store") ?: return null
+    val passphrase = System.getenv("BRIDGE_OMNI_IDENTITY_PASSPHRASE")
+    if (passphrase.isNullOrBlank()) return null
+
+    val store = com.omnilink.transport.EncryptedJvmIdentityStore(File(path))
+    val password = passphrase.toCharArray()
+    try {
+        if (File(path).exists()) {
+            return store.load(password)
+        }
+        val made = JvmEcSigningIdentity.generate(peerId(), PeerRole.DESKTOP)
+        store.save(made, password)
+        System.err.println("""{"kind":"identity-store","store":"sdk-encrypted","path":""" + """ + path.replace("\\", "/") + ""}")
+        return made
+    } finally {
+        password.fill('\u0000')
+    }
+}
+
 private fun loadCatalog(args: Array<String>, pipe: java.io.BufferedReader?): String {
     if (!args.contains("--catalog-stdin") || pipe == null) return ""
     val line = pipe.readLine() ?: return ""

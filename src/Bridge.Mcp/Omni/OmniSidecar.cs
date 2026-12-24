@@ -205,6 +205,17 @@ public sealed class OmniSidecarHost : BackgroundService
         startInfo.ArgumentList.Add("--port");
         startInfo.ArgumentList.Add(Port().ToString());
 
+        // Off Windows there is no DPAPI, so the sidecar keeps the key in the SDK's encrypted store. The path
+        // is an argument and the passphrase stays in the environment: a command line is readable by every
+        // process on the machine, and this is the one secret the sidecar needs.
+        if (!OmniIdentityVault.Available && OmniIdentityVault.StoreKind == "sdk-encrypted")
+        {
+            startInfo.ArgumentList.Add("--identity-store");
+            startInfo.ArgumentList.Add(OmniIdentityVault.PortablePath(dataDirectory));
+            startInfo.Environment[OmniIdentityVault.PortablePassphraseVariable] =
+                Environment.GetEnvironmentVariable(OmniIdentityVault.PortablePassphraseVariable) ?? "";
+        }
+
         try
         {
             _process = Process.Start(startInfo);

@@ -9,7 +9,12 @@ so the choice can be argued with later. What has actually shipped of them is not
 **Decided: DPAPI on Windows, the SDK's `EncryptedJvmIdentityStore` elsewhere, chosen at startup and reported
 in `/admin/status`. Never both.**
 
-*Shipped:* the DPAPI half (1.5.0). The portable half is open.
+*Shipped:* the DPAPI half (1.5.0), and now the portable half: off Windows the sidecar keeps the key in the
+SDK's `EncryptedJvmIdentityStore`, with the path passed as an argument and the passphrase arriving in
+`BRIDGE_OMNI_IDENTITY_PASSPHRASE` (never a command line, which every process on the machine can read).
+No passphrase means no store and an ephemeral key, reported as `ephemeral` in `/admin/status` - a lock with
+the key taped to it is worse than saying the key is not being kept. `identityStore` in `/admin/status` says
+which of the three is in use, so the two stores can never both be on.
 
 Why: DPAPI binds the key to the Windows account with no passphrase to derive from, which is the strongest
 thing available on the platform the product ships on. The SDK's store needs a passphrase or a derived

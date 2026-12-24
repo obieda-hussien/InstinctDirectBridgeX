@@ -139,7 +139,8 @@ public static class AdminEndpoints
                 ConnectionsActive: runtime.ConnectionsActive,
                 LastAuditAt: audit.LastTimestamp(),
                 Device: device,
-                Network: LastNetwork(db));
+                Network: LastNetwork(db),
+                IdentityStore: OmniIdentityVault.StoreKind);
             return Results.Json(status);
         });
 
