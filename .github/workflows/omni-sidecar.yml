@@ -32,7 +32,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: omni-sidecar-jar
-          path: omni-sidecar/build/libs/omni-sidecar-*-all.jar
+          path: omni-sidecar/build/libs/*.jar
           if-no-files-found: error
       - name: Publish the test report
         if: always()
