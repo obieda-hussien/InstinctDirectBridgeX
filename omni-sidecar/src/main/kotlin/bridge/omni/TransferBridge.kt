@@ -92,6 +92,112 @@ class HostLink(private val pipe: BufferedReader) {
  * temporary home, and a megabyte of base64 on a line protocol is a way to make both processes slow. The file
  * lives in the host's own staging directory, and the host checks that before it reads it.
  */
+/**
+ * The capabilities a trusted partner may ask for beyond reading status: what this machine is, and what is in
+ * a folder the owner already owns. Neither can change anything, and the listing is a listing - names, sizes
+ * and times, never a file's contents.
+ *
+ * A folder listing still asks: it goes to the host's confirmation gate first, because "which files does he
+ * have" is his information, not the peer's. Without a host to ask, the answer is no.
+ */
+object Insight {
+
+    /** The only places a listing may look. Home-relative, resolved, and nothing else. */
+    private val ALLOWED_ROOTS = listOf("Documents", "Desktop", "Downloads", "Pictures", "inbox")
+
+    private const val MaxEntries = 200
+
+    fun info(): String =
+        "{\"ok\":true,\"platform\":" + q(System.getProperty("os.name") ?: "unknown") +
+            ",\"arch\":" + q(System.getProperty("os.arch") ?: "unknown") +
+            ",\"java\":" + q(System.getProperty("java.version") ?: "unknown") +
+            ",\"machine\":" + q(System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "unknown") +
+            ",\"user\":" + q(System.getenv("USERNAME") ?: System.getenv("USER") ?: "unknown") + "}"
+
+    fun folders(link: HostLink?, payload: String, peerId: String): String {
+        if (link == null) return "{\"ok\":false,\"error\":\"no_host\"}"
+
+        val asked = text(payload, "path")
+        val root = resolve(asked, defaultRoots()) ?: return "{\"ok\":false,\"error\":\"outside_the_allowed_folders\"}"
+
+        // The owner's answer first: a listing of his files is his to allow, once per request.
+        val approval = link.request("approve", mapOf(
+            "tool" to "omni.folders.list",
+            "target" to root.absolutePath,
+            "peerId" to peerId
+        ))
+        if (!approval.contains("\"accepted\":true")) {
+            return "{\"ok\":false,\"error\":\"approval_required\",\"detail\":" +
+                q(fieldOf(approval, "message")) + "}"
+        }
+
+        val entries = root.listFiles()?.sortedBy { it.name.lowercase() }?.take(MaxEntries) ?: emptyList()
+        val body = entries.joinToString(",") {
+            "{\"name\":" + q(it.name) + ",\"directory\":" + it.isDirectory +
+                ",\"bytes\":" + (if (it.isDirectory) 0 else it.length()) +
+                ",\"modified\":" + q(java.time.Instant.ofEpochMilli(it.lastModified()).toString()) + "}"
+        }
+        return "{\"ok\":true,\"path\":" + q(root.absolutePath) + ",\"entries\":[" + body + "]}"
+    }
+
+    private fun defaultRoots(): List<File> {
+        val home = File(System.getProperty("user.home") ?: ".").canonicalFile
+        return ALLOWED_ROOTS.map { File(home, it) }
+    }
+
+    /**
+     * A folder is allowed only when it is one of the owner's own, or inside one of them. Pure and injectable,
+     * so the rule can be pinned by a test with temporary directories instead of the runner's home.
+     */
+    internal fun resolve(asked: String, roots: List<File>): File? {
+        if (asked.isBlank()) return null
+        val base = File(System.getProperty("user.home") ?: ".").canonicalFile
+        val candidate = try {
+            val file = File(asked)
+            (if (file.isAbsolute) file else File(base, asked)).canonicalFile
+        } catch (e: Exception) {
+            return null
+        }
+        if (!candidate.isDirectory) return null
+        return roots.map { it.canonicalFile }.firstOrNull {
+            candidate == it || candidate.path.startsWith(it.path + File.separator)
+        }
+    }
+
+    private fun q(value: String): String {
+        val out = StringBuilder("\"")
+        for (c in value) {
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c < ' ' -> out.append(' ')
+                else -> out.append(c)
+            }
+        }
+        return out.append('"').toString()
+    }
+
+    private fun text(json: String, name: String): String {
+        val marker = "\"" + name + "\""
+        val at = json.indexOf(marker)
+        if (at < 0) return ""
+        val colon = json.indexOf(':', at + marker.length)
+        if (colon < 0) return ""
+        var i = colon + 1
+        while (i < json.length && json[i] == ' ') i++
+        if (i >= json.length || json[i] != '"') return ""
+        val out = StringBuilder()
+        i++
+        while (i < json.length && json[i] != '"') {
+            if (json[i] == '\\' && i + 1 < json.length) { i++; out.append(json[i]) } else out.append(json[i])
+            i++
+        }
+        return out.toString()
+    }
+}
+
 object Transfers {
 
     val CAPABILITIES = setOf("_transfer.open", "_transfer.chunk", "_transfer.commit", "_transfer.cancel")

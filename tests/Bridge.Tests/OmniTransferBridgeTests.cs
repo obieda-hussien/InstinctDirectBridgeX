@@ -167,4 +167,32 @@ public class OmniTransferBridgeTests : IDisposable
     {
         Assert.True(OmniTransferBridge.LooksLikeTransferFrame("""{"kind":"transfer","op":"open"}"""));
     }
+
+    [Fact]
+    public void An_approval_frame_is_answered_with_yes_when_the_owner_already_approved_it()
+    {
+        var reply = JsonNode.Parse(Bridge(new Approvals { Pending = null }).Handle(
+            """{"kind":"transfer","id":"r1","op":"approve","tool":"omni.folders.list","target":"C:\\Users\\o\\Documents","peerId":"phone-1"}"""))!;
+
+        Assert.True(reply["accepted"]!.GetValue<bool>());
+        Assert.Equal("r1", reply["id"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void An_approval_frame_says_which_request_is_waiting()
+    {
+        var reply = JsonNode.Parse(Bridge(new Approvals { Pending = "req-7" }).Handle(
+            """{"kind":"transfer","id":"r2","op":"approve","tool":"omni.folders.list","target":"C:\\Users\\o\\Documents","peerId":"phone-1"}"""))!;
+
+        Assert.False(reply["accepted"]!.GetValue<bool>());
+        Assert.Equal("approval_required", reply["code"]!.GetValue<string>());
+        Assert.Contains("req-7", reply["message"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void An_approval_frame_without_a_tool_is_refused()
+    {
+        var reply = JsonNode.Parse(Bridge().Handle("""{"kind":"transfer","id":"r3","op":"approve"}"""))!;
+        Assert.Equal("bad_request", reply["code"]!.GetValue<string>());
+    }
 }

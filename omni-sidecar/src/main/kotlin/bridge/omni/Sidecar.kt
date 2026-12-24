@@ -173,6 +173,10 @@ object Capabilities {
     /** What a paired device may ask this machine for. Read-only reports only, on purpose. */
     val INBOUND = setOf("desktop.status", "desktop.tools", "desktop.ping")
 
+    /** What a trusted partner may ask for beyond the read-only trio: what the machine is, and what is in a
+     * folder the owner owns. Both read; neither changes anything, and the listing asks first. */
+    val INSIGHT = setOf("desktop.info", "desktop.folders")
+
     /**
      * The capability set a tier buys. PAIRED is the read-only trio above; TRUSTED_PARTNER adds nothing today -
      * the peer answers the same three - but the set is where a new capability is added, one line at a time,
@@ -184,7 +188,7 @@ object Capabilities {
         // Files are announced now because a real transfer has run: two processes, a real socket, real bytes,
         // a 1 KB file landing with its hash, an .exe refused by name, and a second file with the same name
         // landing beside the first (tests/transfer_e2e.sh, green on 2026-12-24).
-        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES
+        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES + INSIGHT
         else -> INBOUND
     }
 
@@ -209,6 +213,9 @@ object Capabilities {
         when {
             message.capability in Transfers.CAPABILITIES ->
                 Transfers.handle(link, message, peerId, tier, staging)
+            message.capability == "desktop.info" -> Insight.info()
+            message.capability == "desktop.folders" ->
+                Insight.folders(link, message.payload.toString(Charsets.UTF_8), peerId)
             else -> when (message.capability) {
                 "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
                 "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog

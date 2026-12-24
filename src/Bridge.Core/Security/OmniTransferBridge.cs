@@ -81,6 +81,9 @@ public sealed class OmniTransferBridge
             "chunk" => Reply(requestId, Chunk(frame, transferId)),
             "commit" => Commit(requestId, frame, transferId),
             "cancel" => Reply(requestId, Cancel(transferId)),
+            // A capability that is not a transfer but still needs the owner's answer uses the same door: the
+            // gate decides, and the sidecar gets an answer it can act on.
+            "approve" => Reply(requestId, Approve(Text(frame, "tool"), Text(frame, "target"), Text(frame, "peerId"))),
             _ => Reply(requestId, FileInboxResult.No("unknown_op", "unknown transfer operation"))
         };
     }
@@ -116,6 +119,19 @@ public sealed class OmniTransferBridge
             _journal?.Invoke(tool, target, detail);
         }
         return Reply(requestId, result);
+    }
+
+    /// <summary>
+    /// Asks the owner about one call, by tool and target. Approved and spent means yes once; anything else
+    /// means no, with the request id so the peer can be told what is waiting.
+    /// </summary>
+    private FileInboxResult Approve(string tool, string target, string peerId)
+    {
+        if (string.IsNullOrWhiteSpace(tool)) return FileInboxResult.No("bad_request", "an approval names a tool");
+        var request = _approvals.Request(tool, target, 0, "", peerId);
+        return request is null
+            ? FileInboxResult.Yes()
+            : FileInboxResult.No("approval_required", request);
     }
 
     private FileInboxResult Cancel(string transferId)
