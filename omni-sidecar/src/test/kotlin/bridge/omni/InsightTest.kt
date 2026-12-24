@@ -11,7 +11,11 @@ import org.junit.Test
  */
 class InsightTest {
 
-    private fun tempRoot(): File = File.createTempFile("insight", "").let { it.delete(); it.mkdirs(); it }
+    private fun tempRoot(): File {
+        val root = File(System.getProperty("java.io.tmpdir"), "insight-" + java.util.UUID.randomUUID())
+        check(root.mkdirs()) { "could not make a temporary directory at " + root }
+        return root
+    }
 
     @Test
     fun a_folder_inside_an_allowed_root_is_allowed() {
@@ -19,14 +23,16 @@ class InsightTest {
         val documents = File(root, "Documents").apply { mkdirs() }
         val inside = File(documents, "reports").apply { mkdirs() }
 
-        assertEquals(inside.canonicalFile, Insight.resolve(inside.absolutePath, listOf(documents)))
+        // Compared by canonical path: the runner's temporary directory can itself be a link, and comparing
+        // File objects compares paths, not the thing they point at.
+        assertEquals(inside.canonicalPath, Insight.resolve(inside.absolutePath, listOf(documents))?.canonicalPath)
     }
 
     @Test
     fun the_root_itself_is_allowed() {
         val root = tempRoot()
         val documents = File(root, "Documents").apply { mkdirs() }
-        assertEquals(documents.canonicalFile, Insight.resolve(documents.absolutePath, listOf(documents)))
+        assertEquals(documents.canonicalPath, Insight.resolve(documents.absolutePath, listOf(documents))?.canonicalPath)
     }
 
     @Test
