@@ -24,6 +24,10 @@ import java.io.File
  */
 object PeerTrust {
 
+    /** The transport trust level a tier maps to. The SDK's own names, not a rank this code invents. */
+    fun levelFor(tier: String): TransportTrustLevel =
+        if (tier == "trusted_partner") TransportTrustLevel.TRUSTED_PARTNER else TransportTrustLevel.PAIRED
+
     /** What a tier's capability set looks like on a trust record. */
     fun capabilitiesFor(tier: String): Set<String> = Capabilities.forTier(tier)
 
@@ -90,7 +94,7 @@ object PeerTrust {
                 PeerTrustRecord(
                     peerId = peerId,
                     publicKeySha256 = fingerprint,
-                    trustLevel = TransportTrustLevel.TRUSTED,
+                    trustLevel = levelFor(tier),
                     inboundCapabilities = capabilitiesFor(tier),
                     outboundCapabilities = Capabilities.OUTBOUND,
                     notes = "tier=" + tier + "; migrated from pinned-fingerprints.txt"

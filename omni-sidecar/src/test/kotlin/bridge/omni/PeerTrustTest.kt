@@ -92,7 +92,7 @@ class PeerTrustTest {
             PeerTrustRecord(
                 peerId = "peer-a",
                 publicKeySha256 = "AA11",
-                trustLevel = com.omnilink.transport.TransportTrustLevel.TRUSTED,
+                trustLevel = com.omnilink.transport.TransportTrustLevel.PAIRED,
                 inboundCapabilities = PeerTrust.capabilitiesFor("paired")
             )
         )
