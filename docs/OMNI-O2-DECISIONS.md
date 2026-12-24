@@ -69,7 +69,11 @@ the bridge to read it. One to two days.
 
 ## 5. Do we take the SDK's file transfer?
 
-**Decided: yes, and not before the destination policy exists.** Nothing shipped.
+**Decided: yes, and not before the destination policy exists.** *Shipped:* the destination policy
+(`FileInbox`, 1.9.x on `main`, `docs/OMNI-FILE-TRANSFER.md`) - one inbox directory, names refused rather than
+repaired, executable shapes refused, nothing overwritten, staging `.part` files, whole-file hash checked
+before a file lands. The sidecar does not answer the transfer capabilities yet, and the capability is not
+advertised until it does.
 
 Why: the SDK ships bounded chunks, per-chunk and whole-file SHA-256, resumable `.part` files, size
 enforcement and path sanitisation. Writing that again would be the worst kind of duplication. But a receiver
