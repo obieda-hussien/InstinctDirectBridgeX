@@ -49,7 +49,7 @@ say "sender fingerprint $FP"
 printf '%s\ttrusted_partner\n' "$FP" > "$DATA/omni/pinned-fingerprints.txt"
 
 say "starting the bridge"
-dotnet run --project "$ROOT/src/Bridge.Mcp" -c Debug -- --data="$DATA" > "$WORK/host.log" 2>&1 &
+dotnet run --project "$ROOT/src/Bridge.TestHost" -c Debug -- --data="$DATA" --port="$PORT" > "$WORK/host.log" 2>&1 &
 HOST_PID=$!
 trap 'kill $HOST_PID 2>/dev/null || true' EXIT
 
