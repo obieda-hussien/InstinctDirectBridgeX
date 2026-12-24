@@ -63,22 +63,25 @@ public sealed class OmniTransferBridge
         }
         catch (JsonException)
         {
-            return Reply(FileInboxResult.No("bad_frame", "the frame is not JSON"));
+            return Reply("", FileInboxResult.No("bad_frame", "the frame is not JSON"));
         }
 
         if (frame is null || !string.Equals(Text(frame, "kind"), "transfer", StringComparison.Ordinal))
-            return Reply(FileInboxResult.No("bad_frame", "not a transfer frame"));
+            return Reply("", FileInboxResult.No("bad_frame", "not a transfer frame"));
 
         var op = Text(frame, "op");
         var transferId = Text(frame, "transferId");
+        // The reply carries the request id back. Without it the sidecar has no way to match an answer to the
+        // question it asked, and a transfer waits until it times out with the answer sitting in the pipe.
+        var requestId = Text(frame, "id");
         return op switch
         {
-            "open" => Reply(TransferAdmission.Open(_policy, _approvals, Text(frame, "peerId"), Text(frame, "tier"),
+            "open" => Reply(requestId, TransferAdmission.Open(_policy, _approvals, Text(frame, "peerId"), Text(frame, "tier"),
                 transferId, Text(frame, "fileName"), Long(frame, "totalBytes"), Text(frame, "sha256"))),
-            "chunk" => Reply(Chunk(frame, transferId)),
-            "commit" => Commit(frame, transferId),
-            "cancel" => Cancel(transferId),
-            _ => Reply(FileInboxResult.No("unknown_op", "unknown transfer operation"))
+            "chunk" => Reply(requestId, Chunk(frame, transferId)),
+            "commit" => Commit(requestId, frame, transferId),
+            "cancel" => Reply(requestId, Cancel(transferId)),
+            _ => Reply(requestId, FileInboxResult.No("unknown_op", "unknown transfer operation"))
         };
     }
 
@@ -102,7 +105,7 @@ public sealed class OmniTransferBridge
         }
     }
 
-    private string Commit(JsonObject frame, string transferId)
+    private string Commit(string requestId, JsonObject frame, string transferId)
     {
         var fileName = Text(frame, "fileName");
         var totalBytes = Long(frame, "totalBytes");
@@ -112,13 +115,13 @@ public sealed class OmniTransferBridge
             var (tool, target, detail) = TransferAdmission.Journal(Text(frame, "peerId"), fileName, totalBytes, result.Path);
             _journal?.Invoke(tool, target, detail);
         }
-        return Reply(result);
+        return Reply(requestId, result);
     }
 
-    private string Cancel(string transferId)
+    private FileInboxResult Cancel(string transferId)
     {
         FileInbox.Cancel(_policy, transferId);
-        return Reply(FileInboxResult.Yes());
+        return FileInboxResult.Yes();
     }
 
     /// <summary>A chunk path is accepted only when it resolves inside the staging directory. Comparing the
@@ -153,9 +156,11 @@ public sealed class OmniTransferBridge
         catch (Exception) { return 0; }
     }
 
-    private static string Reply(FileInboxResult result) =>
+    private static string Reply(string requestId, FileInboxResult result) =>
         new JsonObject
         {
+            ["kind"] = "transfer.reply",
+            ["id"] = requestId,
             ["ok"] = result.Accepted,
             ["code"] = result.Code,
             ["message"] = result.Message,
