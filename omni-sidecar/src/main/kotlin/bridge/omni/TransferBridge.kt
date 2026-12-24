@@ -32,7 +32,7 @@ class HostLink(private val pipe: BufferedReader) {
             try {
                 while (true) {
                     val line = pipe.readLine() ?: break
-                    val id = field(line, "id")
+                    val id = fieldOf(line, "id")
                     if (id.isBlank()) continue
                     replies[id] = line
                     pending.remove(id)?.countDown()
@@ -175,13 +175,14 @@ object Transfers {
         return json.substring(start, i)
     }
 
-    /** A field out of a reply frame the host wrote. */
-    private fun field(json: String, name: String): String {
-        val marker = "\"" + name + "\":\""
-        val at = json.indexOf(marker)
-        if (at < 0) return ""
-        val start = at + marker.length
-        val end = json.indexOf('"', start)
-        return if (end < 0) "" else json.substring(start, end)
-    }
+}
+
+/** A field out of a reply frame the host wrote. File-level so both the reader and the object can use it. */
+private fun fieldOf(json: String, name: String): String {
+    val marker = "\"" + name + "\":\""
+    val at = json.indexOf(marker)
+    if (at < 0) return ""
+    val start = at + marker.length
+    val end = json.indexOf('"', start)
+    return if (end < 0) "" else json.substring(start, end)
 }
