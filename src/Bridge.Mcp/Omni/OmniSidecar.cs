@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Bridge.Core.Configuration;
 using Bridge.Core.Domain;
+using Bridge.Core.Logging;
+using Bridge.Core.Security;
+using Bridge.Mcp.Security;
 using Bridge.Mcp.Runtime;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -103,14 +106,19 @@ public sealed class OmniSidecarHost : BackgroundService
 
     private readonly BridgeOptions _options;
     private readonly ILogger<OmniSidecarHost> _log;
+    private readonly ConfirmationGate? _confirmations;
+    private readonly AuditJournal? _audit;
     private Process? _process;
     private ChildProcessGuard? _guard;
     private volatile OmniSidecarState _state = OmniSidecarState.Starting();
 
-    public OmniSidecarHost(BridgeOptions options, ILogger<OmniSidecarHost> log)
+    public OmniSidecarHost(BridgeOptions options, ILogger<OmniSidecarHost> log,
+        ConfirmationGate? confirmations = null, AuditJournal? audit = null)
     {
         _options = options;
         _log = log;
+        _confirmations = confirmations;
+        _audit = audit;
     }
 
     public OmniSidecarState State => _state;
@@ -268,6 +276,12 @@ public sealed class OmniSidecarHost : BackgroundService
         _log.LogInformation("OmniLink: listening on {Bind}:{Port} as {Peer} (fingerprint {Fingerprint})",
             BindAddress(), hello.Port, hello.PeerId, Shorten(hello.Fingerprint));
 
+        // From here on the pipe carries transfer frames: the sidecar owns the transport and the host owns the
+        // policy, so a file arriving is four frames. Started only after the hello has been read, so this can
+        // never be the thing that swallows the startup line - that mistake is what 1.8.0 shipped.
+        if (_confirmations is not null)
+            _ = Task.Run(() => PumpTransfers(process, dataDirectory, stoppingToken), CancellationToken.None);
+
         try
         {
             await process.WaitForExitAsync(stoppingToken).ConfigureAwait(false);
@@ -331,6 +345,45 @@ public sealed class OmniSidecarHost : BackgroundService
         catch (OperationCanceledException)
         {
             return (null, identity);
+        }
+    }
+
+    /// <summary>
+    /// Answers the sidecar's transfer frames until the process goes away.
+    ///
+    /// Every failure here is contained: a frame the host cannot read is a refusal written back, and a broken
+    /// pipe ends the pump. The bridge must never fail to start, or stop working, because a file transfer went
+    /// wrong - and it must never take the sidecar's stdout away from anything else that reads it.
+    /// </summary>
+    private async Task PumpTransfers(Process process, string dataDirectory, CancellationToken stoppingToken)
+    {
+        try
+        {
+            var policy = new FileInboxPolicy
+            {
+                InboxDirectory = Path.Combine(dataDirectory, "..", "inbox")
+            };
+            var bridge = new OmniTransferBridge(policy, new OmniTransferApprovals(_confirmations!), (tool, target, detail) =>
+                _audit?.Record("omni", "transfer", "allowed", toolName: tool, target: target, detail: detail));
+
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                var line = await process.StandardOutput.ReadLineAsync(stoppingToken).ConfigureAwait(false);
+                if (line is null) return;
+                if (!OmniTransferBridge.LooksLikeTransferFrame(line)) continue;
+
+                var reply = bridge.Handle(line);
+                await process.StandardInput.WriteLineAsync(reply).ConfigureAwait(false);
+                await process.StandardInput.FlushAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down.
+        }
+        catch (Exception error)
+        {
+            _log.LogDebug(error, "OmniLink: the transfer pump stopped; transfers will be refused until a restart");
         }
     }
 

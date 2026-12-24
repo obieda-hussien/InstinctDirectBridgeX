@@ -41,6 +41,10 @@ fun main(args: Array<String>) {
     // tool added on the desktop appears without a second place to update.
     val catalog = loadCatalog(args, pipe)
 
+    // The tier the owner approved, per fingerprint, so a session can be told what it may ask for without
+    // reading the pin file again for every message.
+    val tiers = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     val trustStore = JsonFilePeerTrustStore(File(dataDir, "peers.json"))
     val pinFile = File(dataDir, "pinned-fingerprints.txt")
     val pendingFile = File(dataDir, "pending-peers.txt")
@@ -55,6 +59,7 @@ fun main(args: Array<String>) {
         val fingerprint = candidate.publicKeySha256.lowercase()
         val tier = Pins.tierOf(pinFile, fingerprint)
         if (tier != null) {
+            tiers[fingerprint] = tier
             // The tier is the owner's answer, and it decides what this peer may ask for. A paired device reads;
             // a trusted partner reads and may ask for the named extras. Neither can ask for anything that is
             // not in the set, and the set is smaller than what the transport would allow.
@@ -76,6 +81,16 @@ fun main(args: Array<String>) {
         }
     }
 
+    // The host's staging directory: beside the data directory the host gave us, not somewhere of the peer's
+    // choosing. The host re-checks the resolved path before it reads a chunk.
+    val staging = File(dataDir, "../inbox/.staging").canonicalFile
+    staging.mkdirs()
+
+    // Started after the two startup lines have been read through the same reader: the reply pump must not be
+    // running while the identity and the catalogue are still on their way.
+    val link = pipe?.let { HostLink(it) }
+    link?.start()
+
     val server = OmniTcpServer(
         identity = identity,
         trustStore = trustStore,
@@ -88,7 +103,9 @@ fun main(args: Array<String>) {
         try {
             while (true) {
                 val message = session.receive()
-                val answer = Capabilities.answer(message, catalog)
+                val peerFingerprint = session.peerTrust.publicKeySha256.lowercase()
+                val peerTier = tiers[peerFingerprint] ?: "paired"
+                val answer = Capabilities.answer(message, catalog, link, session.remotePeerId, peerTier, staging)
                 session.sendUtf8(
                     capability = Capabilities.ANSWER,
                     text = answer,
@@ -137,7 +154,9 @@ object Capabilities {
      * each one a decision the owner made rather than a default that appeared.
      */
     fun forTier(tier: String): Set<String> = when (tier) {
-        "trusted_partner" -> INBOUND
+        // A trusted partner reads and may send files. A paired device reads, and never writes: the file
+        // capabilities are not in its set at all, so the transport refuses them before any code runs.
+        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES
         else -> INBOUND
     }
 
@@ -155,12 +174,18 @@ object Capabilities {
     /** What this machine may send to the phone: the answers to its own questions, and nothing else. */
     val OUTBOUND = setOf(ANSWER)
 
-    fun answer(message: TransportMessage, catalog: String): String = when (message.capability) {
-        "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
-        "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog
-        "desktop.ping" -> """{"ok":true,"pong":true}"""
-        else -> """{"ok":false,"error":"unknown_capability","capability":""" + message.capability + """"}"""
-    }
+    fun answer(message: TransportMessage, catalog: String, link: HostLink?, peerId: String, tier: String,
+               staging: java.io.File): String =
+        when {
+            message.capability in Transfers.CAPABILITIES ->
+                Transfers.handle(link, message, peerId, tier, staging)
+            else -> when (message.capability) {
+                "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
+                "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog
+                "desktop.ping" -> """{"ok":true,"pong":true}"""
+                else -> """{"ok":false,"error":"unknown_capability","capability":""" + message.capability + """"}"""
+            }
+        }
 }
 
 object Pins {

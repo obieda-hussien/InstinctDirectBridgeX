@@ -1,0 +1,187 @@
+package bridge.omni
+
+import java.io.BufferedReader
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The sidecar's side of a file transfer.
+ *
+ * The transport belongs to this process; the policy, the owner's approval and the journal belong to the host.
+ * So a transfer is not decided here - it is asked about, one frame at a time, over the pipe the host already
+ * opened to hand over the identity. This class is that pipe: it writes a request line and waits for the reply
+ * with the same id.
+ *
+ * The reader is the **same** [BufferedReader] the startup lines were read through. A second wrapper over the
+ * same stream would buffer the reply and hang the transfer - the defect 1.8.0 shipped as "never reported a
+ * usable identity", and not a mistake worth making twice in the same file.
+ */
+class HostLink(private val pipe: BufferedReader) {
+
+    private val pending = ConcurrentHashMap<String, CountDownLatch>()
+    private val replies = ConcurrentHashMap<String, String>()
+    private val started = CountDownLatch(1)
+    private var counter = 0
+
+    /** Starts reading replies. Called once, after the startup lines have been consumed. */
+    fun start() {
+        Thread {
+            started.countDown()
+            try {
+                while (true) {
+                    val line = pipe.readLine() ?: break
+                    val id = field(line, "id")
+                    if (id.isBlank()) continue
+                    replies[id] = line
+                    pending.remove(id)?.countDown()
+                }
+            } catch (closed: Exception) {
+                // The host went away; every waiting request times out on its own.
+            }
+        }.apply { isDaemon = true; name = "omni-host-link" }.start()
+        started.await(2, TimeUnit.SECONDS)
+    }
+
+    /**
+     * Sends one frame and waits for its reply. A timeout is an answer too: the caller refuses the transfer
+     * rather than hanging the peer's session.
+     */
+    fun request(kind: String, fields: Map<String, String>, timeoutSeconds: Long = 60): String {
+        val id = "x" + (++counter)
+        val latch = CountDownLatch(1)
+        pending[id] = latch
+        val frame = StringBuilder("{\"kind\":\"")
+        frame.append(kind).append("\",\"id\":\"").append(id).append('"')
+        for ((key, value) in fields) frame.append(",\"").append(key).append("\":").append(quote(value))
+        frame.append('}')
+        println(frame)
+        System.out.flush()
+
+        val answered = latch.await(timeoutSeconds, TimeUnit.SECONDS)
+        pending.remove(id)
+        if (!answered) return "{\"ok\":false,\"code\":\"host_timeout\",\"message\":\"the bridge did not answer\"}"
+        return replies.remove(id) ?: "{\"ok\":false,\"code\":\"host_timeout\",\"message\":\"the bridge did not answer\"}"
+    }
+
+    private fun quote(value: String): String {
+        if (value.isEmpty()) return "\"\""
+        val numeric = value.toLongOrNull()
+        if (numeric != null) return numeric.toString()
+        val out = StringBuilder("\"")
+        for (c in value) {
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c == '\t' -> out.append("\\t")
+                c < ' ' -> out.append(' ')
+                else -> out.append(c)
+            }
+        }
+        return out.append('"').toString()
+    }
+}
+
+/**
+ * Turns one SDK transfer capability into the frames the host understands.
+ *
+ * The chunk is handed over as a file, not as text in the frame: the transport already gives the bytes a
+ * temporary home, and a megabyte of base64 on a line protocol is a way to make both processes slow. The file
+ * lives in the host's own staging directory, and the host checks that before it reads it.
+ */
+object Transfers {
+
+    val CAPABILITIES = setOf("_transfer.open", "_transfer.chunk", "_transfer.commit", "_transfer.cancel")
+
+    fun handle(
+        link: HostLink?,
+        message: com.omnilink.transport.TransportMessage,
+        peerId: String,
+        tier: String,
+        stagingDirectory: File
+    ): String {
+        if (link == null)
+            return "{\"ok\":false,\"code\":\"transfers_unsupported\",\"message\":\"this bridge cannot receive files\"}"
+
+        val payload = message.payload.toString(Charsets.UTF_8)
+        val op = message.capability.substringAfter("_transfer.")
+        val fields = mutableMapOf(
+            "op" to op,
+            "peerId" to peerId,
+            "tier" to tier,
+            "transferId" to text(payload, "transferId"),
+            "fileName" to text(payload, "fileName"),
+            "totalBytes" to text(payload, "totalBytes"),
+            "sha256" to text(payload, "sha256")
+        )
+
+        if (op == "chunk") {
+            val offset = text(payload, "offset")
+            val data = text(payload, "data")
+            val chunkSha = text(payload, "chunkSha256")
+            // The staging directory is the host's, known to this process from its own data directory - never
+            // a path the peer sent. The host re-checks it anyway before it reads a byte.
+            val staging = stagingDirectory
+            // The host owns the staging directory; a chunk that arrives with no directory is refused here
+            // rather than written somewhere of the peer's choosing.
+            if (!staging.isDirectory) return refusal("chunk_path_refused", "no staging directory for this chunk")
+            val chunkFile = File(staging, "chunk-" + text(payload, "transferId").take(64) + "-" + offset + ".bin")
+            chunkFile.writeBytes(java.util.Base64.getDecoder().decode(data))
+            fields["offset"] = offset
+            fields["chunkSha256"] = chunkSha
+            fields["chunkPath"] = chunkFile.absolutePath
+        }
+
+        return link.request("transfer", fields)
+    }
+
+    private fun refusal(code: String, message: String): String =
+        "{\"ok\":false,\"code\":\"$code\",\"message\":\"$message\"}"
+
+    /** A field out of the SDK's JSON payload, without pulling a parser into the sidecar for four strings. */
+    private fun text(json: String, name: String): String {
+        val marker = "\"" + name + "\""
+        val at = json.indexOf(marker)
+        if (at < 0) return ""
+        val colon = json.indexOf(':', at + marker.length)
+        if (colon < 0) return ""
+        var i = colon + 1
+        while (i < json.length && json[i] == ' ') i++
+        if (i >= json.length) return ""
+        if (json[i] == '"') {
+            val out = StringBuilder()
+            i++
+            while (i < json.length && json[i] != '"') {
+                if (json[i] == '\\' && i + 1 < json.length) {
+                    i++
+                    when (json[i]) {
+                        'n' -> out.append('\n')
+                        't' -> out.append('\t')
+                        'r' -> out.append('\r')
+                        else -> out.append(json[i])
+                    }
+                } else {
+                    out.append(json[i])
+                }
+                i++
+            }
+            return out.toString()
+        }
+        val start = i
+        while (i < json.length && (json[i].isDigit() || json[i] == '-' || json[i] == '.')) i++
+        return json.substring(start, i)
+    }
+
+    /** A field out of a reply frame the host wrote. */
+    private fun field(json: String, name: String): String {
+        val marker = "\"" + name + "\":\""
+        val at = json.indexOf(marker)
+        if (at < 0) return ""
+        val start = at + marker.length
+        val end = json.indexOf('"', start)
+        return if (end < 0) "" else json.substring(start, end)
+    }
+}

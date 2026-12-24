@@ -150,4 +150,21 @@ public class OmniTransferBridgeTests : IDisposable
         Assert.Equal("no_transfer", reply["code"]!.GetValue<string>());
         Assert.Empty(_journal);
     }
+
+    [Theory]
+    [InlineData("""{"kind":"hello","peerId":"bridge-x","fingerprint":"abc","port":49371,"protocolVersion":2,"capabilities":[]}""")]
+    [InlineData("""{"kind":"identity","json":{"peerId":"bridge-x"}}""")]
+    [InlineData("""{"kind":"error","message":"bind failed"}""")]
+    [InlineData("")]
+    public void A_line_that_is_not_a_transfer_frame_is_left_alone(string line)
+    {
+        // The pump must never swallow the hello: that is exactly how 1.8.0 lost its sidecar.
+        Assert.False(OmniTransferBridge.LooksLikeTransferFrame(line));
+    }
+
+    [Fact]
+    public void A_transfer_frame_is_recognised()
+    {
+        Assert.True(OmniTransferBridge.LooksLikeTransferFrame("""{"kind":"transfer","op":"open"}"""));
+    }
 }

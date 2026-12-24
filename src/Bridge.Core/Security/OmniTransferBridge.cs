@@ -40,6 +40,18 @@ public sealed class OmniTransferBridge
         _journal = journal;
     }
 
+    /// <summary>
+    /// Whether a line on the sidecar's stdout is a transfer frame at all.
+    ///
+    /// The pipe carries three kinds of line: the hello, an identity line on a first run, and transfer frames.
+    /// This test decides which one the pump answers, and it is deliberately narrow - anything that is not a
+    /// transfer frame is left alone, because the line that must never be swallowed is the hello.
+    /// </summary>
+    public static bool LooksLikeTransferFrame(string? line) =>
+        line is not null
+        && line.Contains("\"kind\"", StringComparison.Ordinal)
+        && line.Contains("\"transfer\"", StringComparison.Ordinal);
+
     /// <summary>Answers one frame. A frame that cannot be read is refused, never thrown: a peer must not be
     /// able to take the host down with a malformed line.</summary>
     public string Handle(string line)
