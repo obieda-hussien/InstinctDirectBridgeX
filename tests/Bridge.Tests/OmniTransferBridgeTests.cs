@@ -195,4 +195,21 @@ public class OmniTransferBridgeTests : IDisposable
         var reply = JsonNode.Parse(Bridge().Handle("""{"kind":"transfer","id":"r3","op":"approve"}"""))!;
         Assert.Equal("bad_request", reply["code"]!.GetValue<string>());
     }
+
+    [Fact]
+    public void A_peer_cannot_open_transfers_faster_than_it_may()
+    {
+        var bridge = Bridge();
+        FileInboxResult last = FileInboxResult.Yes();
+        for (var i = 0; i < OmniTransferBridge.MaxOpensPerMinute; i++)
+        {
+            var frame = Open(id: "t" + i).ToJsonString();
+            var reply = JsonNode.Parse(bridge.Handle(frame))!;
+            Assert.True(reply["accepted"]!.GetValue<bool>(), "open " + i + " should be allowed");
+        }
+
+        var refused = JsonNode.Parse(bridge.Handle(Open(id: "one-too-many").ToJsonString()))!;
+        Assert.False(refused["accepted"]!.GetValue<bool>());
+        Assert.Equal("too_many_transfers", refused["code"]!.GetValue<string>());
+    }
 }

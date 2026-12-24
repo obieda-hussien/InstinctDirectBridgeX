@@ -31,6 +31,15 @@ public sealed class OmniTransferBridge
     private readonly ITransferApprovals _approvals;
     private readonly Action<string, string, string>? _journal;
 
+    /// <summary>
+    /// How many transfers one peer may open in a minute. A trusted peer is trusted, not unlimited: the quota
+    /// bounds what lands, and this bounds how often it can ask, so a peer that opens a hundred transfers to
+    /// see what happens is refused rather than queued.
+    /// </summary>
+    public const int MaxOpensPerMinute = 10;
+
+    private readonly Dictionary<string, Queue<DateTimeOffset>> _opens = new(StringComparer.Ordinal);
+
     /// <param name="journal">Writes the audit row: (tool, target, detail). The bridge passes its journal; a
     /// test passes a list. A transfer that lands without a row is a transfer nobody can review.</param>
     public OmniTransferBridge(FileInboxPolicy policy, ITransferApprovals approvals, Action<string, string, string>? journal = null)
@@ -76,8 +85,7 @@ public sealed class OmniTransferBridge
         var requestId = Text(frame, "id");
         return op switch
         {
-            "open" => Reply(requestId, TransferAdmission.Open(_policy, _approvals, Text(frame, "peerId"), Text(frame, "tier"),
-                transferId, Text(frame, "fileName"), Long(frame, "totalBytes"), Text(frame, "sha256"))),
+            "open" => Reply(requestId, OpenWithLimit(Text(frame, "peerId"), frame, transferId)),
             "chunk" => Reply(requestId, Chunk(frame, transferId)),
             "commit" => Commit(requestId, frame, transferId),
             "cancel" => Reply(requestId, Cancel(transferId)),
@@ -86,6 +94,27 @@ public sealed class OmniTransferBridge
             "approve" => Reply(requestId, Approve(Text(frame, "tool"), Text(frame, "target"), Text(frame, "peerId"))),
             _ => Reply(requestId, FileInboxResult.No("unknown_op", "unknown transfer operation"))
         };
+    }
+
+    /// <summary>An open, counted against this peer's allowance for the last minute.</summary>
+    private FileInboxResult OpenWithLimit(string peerId, JsonObject frame, string transferId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_opens)
+        {
+            if (!_opens.TryGetValue(peerId, out var recent))
+            {
+                recent = new Queue<DateTimeOffset>();
+                _opens[peerId] = recent;
+            }
+            while (recent.Count > 0 && now - recent.Peek() > TimeSpan.FromMinutes(1)) recent.Dequeue();
+            if (recent.Count >= MaxOpensPerMinute)
+                return FileInboxResult.No("too_many_transfers", "this peer is opening transfers faster than it may");
+            recent.Enqueue(now);
+        }
+
+        return TransferAdmission.Open(_policy, _approvals, peerId, Text(frame, "tier"),
+            transferId, Text(frame, "fileName"), Long(frame, "totalBytes"), Text(frame, "sha256"));
     }
 
     private FileInboxResult Chunk(JsonObject frame, string transferId)
