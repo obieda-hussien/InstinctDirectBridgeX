@@ -31,15 +31,30 @@ overwrite something the owner cares about. So the bridge owns the destination an
 All of it is enforced inside `FileInbox`, not by its callers: `Open`, `Chunk`, `Commit` and `Cancel` are the
 only ways in, and `NameRefusal` is pure so every refusal is pinned by a test.
 
+## Who may send one: the door
+
+`TransferAdmission` (`src/Bridge.Core/Security/TransferAdmission.cs`) is the door in front of the inbox, and it
+is where the owner's standing rule - no new write path from a phone without a confirmation gate and an audit
+trail - is enforced:
+
+| Check | Result |
+| --- | --- |
+| Peer tier is `trusted_partner` | A `paired` peer reads; it does not send files. `tier_refused`. |
+| Confirmations are switched on | Off is a preference about being interrupted, not consent to a write path: `confirmations_off`. |
+| The name passes the inbox's rules | A name that would be refused is refused before the owner is asked about it. |
+| The owner approved **this** transfer | The request is keyed by a fingerprint of transfer id, name, size and hash, so approving `report.pdf` cannot be spent on a different file with the same name. `approval_required` carries the request id. |
+
+Approval is per transfer, per the owner's decision on 2026-12-24: every file is a tap. A named grant for a
+folder is possible later under decision 3 and would still write a journal row per use.
+
 ## What is not built yet
 
 - **The sidecar does not answer the transfer capabilities.** The policy exists; the Kotlin side that would
   call it is the next piece, and it is the larger one.
-- **No journal row per transfer.** `FileInbox.JournalDetail` produces the line (peer, file, bytes, path); the
-  gate entry that writes it is not wired.
-- **No tier binding.** When the capability is advertised it must be `trusted_partner` only, and each peer's
-  transfer permission must be a named entry in `Capabilities.forTier` like every other capability - never
-  something that appears because a tier exists.
+- **No journal row per transfer.** `TransferAdmission.Journal` produces the line (tool, target, peer, file,
+  bytes, path); the call that writes it is not wired to the gate yet.
+- **No tier binding in the sidecar.** `TransferAdmission` enforces `trusted_partner`, but the capability is
+  still not in `Capabilities.forTier`, so nothing advertises it yet.
 - **No dashboard surface.** "A 40 MB file arrived" has to be visible where the owner looks, next to the
   confirmation gate's rows.
 
