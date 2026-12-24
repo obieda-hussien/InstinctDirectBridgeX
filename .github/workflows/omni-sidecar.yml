@@ -24,6 +24,16 @@ jobs:
         working-directory: omni-sidecar
         run: |
           gradle --no-daemon --console=plain test
+      - name: Build the one jar the Windows app ships
+        working-directory: omni-sidecar
+        run: |
+          gradle --no-daemon --console=plain fatJar
+      - name: Publish the sidecar jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: omni-sidecar-jar
+          path: omni-sidecar/build/libs/omni-sidecar-*-all.jar
+          if-no-files-found: error
       - name: Publish the test report
         if: always()
         uses: actions/upload-artifact@v4
