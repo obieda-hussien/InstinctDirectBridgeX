@@ -76,8 +76,10 @@ transfer all come back as a refusal - a peer cannot take the host down with a li
   bytes, path); the call that writes it is not wired to the gate yet.
 - **No tier binding in the sidecar.** `TransferAdmission` enforces `trusted_partner`, but the capability is
   still not in `Capabilities.forTier`, so nothing advertises it yet.
-- **No dashboard surface.** "A 40 MB file arrived" has to be visible where the owner looks, next to the
-  confirmation gate's rows.
+- **The dashboard surface exists, unverified visually.** `/admin/transfers` reads arrivals back out of the
+  journal and the dashboard shows them in the card where the owner answers requests: the name it landed
+  under, the size, the device, and when. It has not been seen with a real arrival yet - the probe can only
+  capture the empty state until a transfer has actually run.
 
 Until those exist the capability is not advertised at all, which is the same posture as discovery: absent,
 not merely disabled.
