@@ -24,6 +24,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     public ObservableCollection<PermissionRowDto> Permissions { get; } = new();
     public ObservableCollection<WaitingConfirmation> Waiting { get; } = new();
+
+    /// <summary>Files that arrived from a paired device, newest first. Read from the journal, never a cache.</summary>
+    public ObservableCollection<ReceivedFile> Transfers { get; } = new();
     public ObservableCollection<TaskRowDto> Tasks { get; } = new();
     public ObservableCollection<LogRowDto> Log { get; } = new();
 
@@ -129,6 +132,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _waitingHint = "Nothing is waiting for you.";
     public string WaitingHint { get => _waitingHint; private set => Set(ref _waitingHint, value); }
+
+    private string _transfersHint = "";
+    public string TransfersHint { get => _transfersHint; private set => Set(ref _transfersHint, value); }
 
     private string _omniFingerprint = "-";
     public string OmniFingerprint { get => _omniFingerprint; private set => Set(ref _omniFingerprint, value); }
@@ -852,7 +858,47 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             1 => "One change is waiting for your answer. It stays refused until you answer or it expires.",
             _ => Waiting.Count + " changes are waiting for your answer. Each one is refused until you answer it."
         };
+
+        await RefreshTransfersAsync();
     }
+
+    /// <summary>
+    /// The files that arrived. A file is a write to this machine, so it belongs next to the requests the owner
+    /// answers rather than in a log tab: "a 40 MB file arrived from phone-1" is the sentence he needs to read.
+    /// </summary>
+    private async Task RefreshTransfersAsync()
+    {
+        var arrivals = await _api.GetTransfersAsync();
+        var rows = arrivals
+            .Take(8)
+            .Select(row => new ReceivedFile(
+                row.File,
+                Size(row.Bytes),
+                string.IsNullOrWhiteSpace(row.Peer) ? "unknown device" : row.Peer,
+                ShortTime(row.Ts)))
+            .ToList();
+
+        // Only replace when the list actually changed: a row appearing under the cursor is a row he cannot click.
+        var unchanged = rows.Count == Transfers.Count
+            && rows.Select(r => r.File + r.When).SequenceEqual(Transfers.Select(t => t.File + t.When));
+        if (!unchanged) Replace(Transfers, rows);
+
+        TransfersHint = Transfers.Count switch
+        {
+            0 => "No files have arrived from a paired device.",
+            1 => "One file has arrived. It is in the inbox folder, and its arrival is in the journal.",
+            _ => Transfers.Count + " files have arrived. They are in the inbox folder, and each arrival is in the journal."
+        };
+    }
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 0 => "?",
+        < 1024 => bytes + " B",
+        < 1024 * 1024 => (bytes / 1024.0).ToString("0.#") + " KB",
+        < 1024L * 1024 * 1024 => (bytes / (1024.0 * 1024)).ToString("0.#") + " MB",
+        _ => (bytes / (1024.0 * 1024 * 1024)).ToString("0.##") + " GB"
+    };
 
     private async Task SetElevationAsync(bool enabled)
     {

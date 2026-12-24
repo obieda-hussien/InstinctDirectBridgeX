@@ -72,3 +72,6 @@ public sealed record NetworkSummaryDto(
     bool MappedPort,
     string? ReachabilityNote,
     string CheckedAt);
+
+/// <summary>One file that arrived from a peer, as the dashboard shows it: what, how big, and from which device.</summary>
+public sealed record FileTransferRowDto(string Ts, string Peer, string File, long Bytes, string Path);

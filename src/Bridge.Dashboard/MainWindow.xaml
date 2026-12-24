@@ -267,6 +267,37 @@
                             </ItemsControl>
                             <TextBlock Text="{Binding WaitingHint}" Style="{StaticResource MutedText}"
                                        TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
+
+                            <TextBlock Text="FILES RECEIVED" Foreground="{StaticResource AccentCyan}" FontSize="12"
+                                       FontWeight="SemiBold" Margin="0,14,0,0" />
+                            <ItemsControl ItemsSource="{Binding Transfers}" Margin="0,8,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{Binding File}" FontWeight="SemiBold" FontSize="13"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Peer}" Style="{StaticResource MutedText}"
+                                                               Margin="0,2,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding Size}" Style="{StaticResource MutedText}"
+                                                           VerticalAlignment="Center" Margin="10,0,10,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding When}" Style="{StaticResource CardLabel}"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{Binding TransfersHint}" Style="{StaticResource MutedText}"
+                                       TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
 

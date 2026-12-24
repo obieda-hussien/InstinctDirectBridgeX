@@ -80,7 +80,7 @@ public class OmniTransferBridgeTests : IDisposable
         var row = Assert.Single(_journal);
         Assert.Equal("omni.file.receive", row.Tool);
         Assert.Equal("report.pdf", row.Target);
-        Assert.Contains("peer=phone-1", row.Detail);
+        Assert.Contains("\"peer\":\"phone-1\"", row.Detail);
     }
 
     [Fact]

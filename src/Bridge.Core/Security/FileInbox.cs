@@ -237,7 +237,17 @@ public static class FileInbox
         }
     }
 
-    /// <summary>What the journal records about a finished transfer. Never the bytes, only what and where.</summary>
+    /// <summary>
+    /// What the journal records about a finished transfer: one JSON object, never the bytes. JSON because the
+    /// dashboard has to read this back into a row - a file name may contain spaces, and a delimiter that a
+    /// name can contain is not a delimiter.
+    /// </summary>
     public static string JournalDetail(string peerId, string fileName, long bytes, string path) =>
-        "peer=" + peerId + " file=" + Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(fileName)) + " bytes=" + bytes + " path=" + path;
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            peer = peerId ?? "",
+            file = fileName ?? "",
+            bytes,
+            path = path ?? ""
+        });
 }

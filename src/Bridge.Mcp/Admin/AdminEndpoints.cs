@@ -183,6 +183,37 @@ public static class AdminEndpoints
             return Results.Json(rows);
         });
 
+        // Files that arrived from a peer. Read back out of the journal rather than a second store: the journal
+        // is already the record of what happened, and a file that landed without a row there is a file nobody
+        // can review. The detail is the JSON the receiver wrote.
+        group.MapGet("/transfers", (int? limit) =>
+        {
+            var rows = audit.Tail(Math.Clamp(limit ?? 200, 1, 1000))
+                .Where(e => string.Equals(e.ToolName, OmniTransferApprovals.Tool, StringComparison.OrdinalIgnoreCase))
+                .Select(e =>
+                {
+                    string peer = "", file = "", path = "";
+                    long bytes = 0;
+                    try
+                    {
+                        using var detail = JsonDocument.Parse(e.Detail);
+                        var root = detail.RootElement;
+                        if (root.TryGetProperty("peer", out var p)) peer = p.GetString() ?? "";
+                        if (root.TryGetProperty("file", out var f)) file = f.GetString() ?? "";
+                        if (root.TryGetProperty("path", out var pa)) path = pa.GetString() ?? "";
+                        if (root.TryGetProperty("bytes", out var b) && b.TryGetInt64(out var value)) bytes = value;
+                    }
+                    catch (JsonException)
+                    {
+                        // An older row, or one written by hand: still worth showing, with what it says.
+                        file = e.Detail;
+                    }
+                    return new FileTransferRowDto(e.Ts.ToString("O"), peer, file, bytes, path);
+                })
+                .ToList();
+            return Results.Json(rows);
+        });
+
         group.MapGet("/log", (int? limit) =>
         {
             var rows = audit.Tail(Math.Clamp(limit ?? 200, 1, 1000))

@@ -196,4 +196,35 @@ public class FileInboxTests : IDisposable
         Assert.False(FileInbox.Open(policy, "../escape", "note.txt", 3, Hash("abc"u8.ToArray())).Accepted);
         Assert.False(FileInbox.Open(policy, "", "note.txt", 3, Hash("abc"u8.ToArray())).Accepted);
     }
+
+    [Fact]
+    public void A_name_longer_than_a_name_may_be_is_refused()
+    {
+        Assert.NotNull(FileInbox.NameRefusal(new string('a', 201) + ".txt"));
+        Assert.Null(FileInbox.NameRefusal(new string('a', 190) + ".txt"));
+    }
+
+    [Fact]
+    public void A_zero_byte_file_is_refused_rather_than_stored()
+    {
+        // An empty file is not a transfer: it is a manifest with nothing behind it, and accepting one would
+        // put a 0-byte file in the inbox that the owner cannot tell from a truncated one.
+        var policy = Policy();
+        var open = FileInbox.Open(policy, "t1", "empty.txt", 0, Hash(Array.Empty<byte>()));
+
+        Assert.False(open.Accepted);
+        Assert.Equal("size_refused", open.Code);
+    }
+
+    [Fact]
+    public void The_journal_line_is_json_the_dashboard_can_read_back()
+    {
+        var detail = FileInbox.JournalDetail("phone-1", "report final.pdf", 4096, "/inbox/report final.pdf");
+        using var parsed = System.Text.Json.JsonDocument.Parse(detail);
+
+        Assert.Equal("phone-1", parsed.RootElement.GetProperty("peer").GetString());
+        Assert.Equal("report final.pdf", parsed.RootElement.GetProperty("file").GetString());
+        Assert.Equal(4096, parsed.RootElement.GetProperty("bytes").GetInt64());
+        Assert.Equal("/inbox/report final.pdf", parsed.RootElement.GetProperty("path").GetString());
+    }
 }

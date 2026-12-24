@@ -258,6 +258,9 @@ public sealed class AdminApiClient : IDisposable
     public Task<ConfirmationStateDto?> GetConfirmationsAsync(CancellationToken ct = default)
         => GetAsync<ConfirmationStateDto>("/confirmations", ct);
 
+    public async Task<IReadOnlyList<FileTransferDto>> GetTransfersAsync(CancellationToken ct = default)
+        => await GetAsync<List<FileTransferDto>>("/transfers", ct) ?? new List<FileTransferDto>();
+
     public Task<ConfirmationAnswerDto?> AnswerConfirmationAsync(string id, bool approve, CancellationToken ct = default)
         => SendAsync<ConfirmationAnswerDto>(HttpMethod.Post, "/confirmations/" + Uri.EscapeDataString(id),
             JsonContent.Create(new { decision = approve ? "approve" : "decline" }), ct);
@@ -386,6 +389,9 @@ public sealed record ConfirmationStateDto(
     IReadOnlyList<string>? Covered);
 
 public sealed record ConfirmationAnswerDto(string Id, string State);
+
+/// <summary>A file that arrived from a peer: what it is, how big, and which device sent it.</summary>
+public sealed record FileTransferDto(string Ts, string Peer, string File, long Bytes, string Path);
 
 public sealed record ConfirmationSwitchDto(bool Enabled, bool Previous);
 
