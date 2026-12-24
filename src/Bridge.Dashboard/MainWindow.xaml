@@ -337,19 +337,27 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBox Width="240" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
-                                         BorderBrush="{StaticResource PanelBorder}" Margin="0,0,8,0"
-                                         Text="{Binding GrantTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBox Width="300" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
-                                         BorderBrush="{StaticResource PanelBorder}" Margin="0,0,8,0"
-                                         Text="{Binding GrantTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBox Width="70" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
-                                         BorderBrush="{StaticResource PanelBorder}" Margin="0,0,8,0"
-                                         Text="{Binding GrantMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <Button Content="Allow" Command="{Binding CreateGrantCommand}" />
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="TOOL" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
+                                    <TextBox Width="240" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                             BorderBrush="{StaticResource PanelBorder}" ToolTip="for example files.write"
+                                             Text="{Binding GrantTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="IT MAY WRITE TO" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
+                                    <TextBox Width="300" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                             BorderBrush="{StaticResource PanelBorder}" ToolTip="a directory or a file, named"
+                                             Text="{Binding GrantTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="FOR (MINUTES)" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
+                                    <TextBox Width="80" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                             BorderBrush="{StaticResource PanelBorder}" ToolTip="at most 240"
+                                             Text="{Binding GrantMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <Button Content="Allow" Command="{Binding CreateGrantCommand}" VerticalAlignment="Bottom"
+                                        Margin="0,0,0,1" />
                             </StackPanel>
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0"
-                                       Text="tool, then the directory or file it may write, then minutes (max 240)." />
                             <TextBlock Text="{Binding GrantsHint}" Style="{StaticResource MutedText}"
                                        TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0" />
                         </StackPanel>
