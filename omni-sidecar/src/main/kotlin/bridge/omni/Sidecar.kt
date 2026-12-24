@@ -349,7 +349,7 @@ private fun loadPortableIdentity(args: Array<String>): JvmEcSigningIdentity? {
         }
         val made = JvmEcSigningIdentity.generate(peerId(), PeerRole.DESKTOP)
         store.save(made, password)
-        System.err.println("""{"kind":"identity-store","store":"sdk-encrypted","path":""" + """ + path.replace("\\", "/") + ""}")
+        System.err.println("{\"kind\":\"identity-store\",\"store\":\"sdk-encrypted\",\"path\":\"" + path.replace("\\", "/") + "\"}")
         return made
     } finally {
         password.fill('\u0000')
