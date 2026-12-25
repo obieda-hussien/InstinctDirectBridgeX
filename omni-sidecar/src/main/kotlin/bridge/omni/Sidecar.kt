@@ -118,6 +118,21 @@ fun main(args: Array<String>) {
     // Started after the two startup lines have been read through the same reader: the reply pump must not be
     // running while the identity and the catalogue are still on their way.
     val link = pipe?.let { HostLink(it) }
+
+    // The live sessions, by fingerprint, so the owner can end one from the dashboard without removing the pin:
+    // removing a pin stops the next connection, and a session that is already open is not the next one.
+    val live = java.util.concurrent.ConcurrentHashMap<String, com.omnilink.transport.SecureTransportSession>()
+    link?.onControl = { line ->
+        if (line.contains("\"op\":\"disconnect\"")) {
+            val wanted = Regex("\"peer\":\"([^\"]*)\"").find(line)?.groupValues?.get(1) ?: ""
+            val victims = peersToClose(live.keys, wanted).mapNotNull { live[it]?.let { session -> it to session } }
+            for ((key, session) in victims) {
+                try { session.close() } catch (ignored: Exception) { }
+                live.remove(key)
+                System.err.println("""{"kind":"disconnected","peer":"""" + key + """"}""")
+            }
+        }
+    }
     link?.start()
 
     val server = OmniTcpServer(
@@ -129,6 +144,8 @@ fun main(args: Array<String>) {
     )
 
     server.start(onSession = { session ->
+        val sessionKey = session.peerTrust.publicKeySha256.lowercase()
+        live[sessionKey] = session
         try {
             while (true) {
                 val message = session.receive()
@@ -145,6 +162,7 @@ fun main(args: Array<String>) {
         } catch (closed: Exception) {
             // Peer went away.
         } finally {
+            live.remove(sessionKey)
             session.close()
         }
     }, onError = { error ->
@@ -181,6 +199,10 @@ object Capabilities {
      * folder the owner owns. Both read; neither changes anything, and the listing asks first. */
     val INSIGHT = setOf("desktop.info", "desktop.folders")
 
+    /** One screenshot of this machine, and only after the owner approves that specific capture. It is in the
+     * partner's set because he allowed it; it is not a standing permission, because the gate asks every time. */
+    val SCREEN = setOf("desktop.screenshot")
+
     /**
      * The capability set a tier buys. PAIRED is the read-only trio above; TRUSTED_PARTNER adds nothing today -
      * the peer answers the same three - but the set is where a new capability is added, one line at a time,
@@ -192,7 +214,7 @@ object Capabilities {
         // Files are announced now because a real transfer has run: two processes, a real socket, real bytes,
         // a 1 KB file landing with its hash, an .exe refused by name, and a second file with the same name
         // landing beside the first (tests/transfer_e2e.sh, green on 2026-12-24).
-        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES + INSIGHT
+        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES + INSIGHT + SCREEN
         else -> INBOUND
     }
 
@@ -220,6 +242,7 @@ object Capabilities {
             message.capability == "desktop.info" -> Insight.info()
             message.capability == "desktop.folders" ->
                 Insight.folders(link, message.payload.toString(Charsets.UTF_8), peerId)
+            message.capability == "desktop.screenshot" -> Insight.screen(link, peerId)
             else -> when (message.capability) {
                 "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
                 "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog
@@ -392,4 +415,14 @@ private fun loadIdentity(args: Array<String>, pipe: java.io.BufferedReader?): Jv
     println("{\"kind\":\"identity\",\"json\":" + IdentityStore.toJson(generated.export()) + "}")
     System.out.flush()
     return generated
+}
+
+/**
+ * Which live sessions a disconnect names. Pure, so the matching rule - the exact fingerprint, or the short
+ * form the dashboard shows, or everything when nothing is named - is pinned by a test rather than trusted.
+ */
+internal fun peersToClose(keys: Collection<String>, wanted: String): List<String> {
+    val target = wanted.trim().lowercase()
+    if (target.isEmpty()) return keys.toList()
+    return keys.filter { it.lowercase() == target || it.lowercase().startsWith(target) }
 }

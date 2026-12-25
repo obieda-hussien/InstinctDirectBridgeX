@@ -26,11 +26,24 @@ Written down because a finding that lives only in a conversation is a finding no
 - **The sender's key in the end-to-end test is written in plain text.** It is a test peer's key in a
   temporary directory, made fresh for the test; the product's own key is DPAPI or the SDK's encrypted store.
 
+## Decided since (2026-12-25), and what changed
+
+Both of the items below were the owner's to decide. He decided both, and 1.11.0 implements them.
+
+- **A screenshot is allowed, one approval per capture.** `desktop.screenshot` sits in the trusted-partner set
+  and nowhere else. Every ask goes through the confirmation gate (`omni.screen.capture`, target `the screen`);
+  an unapproved ask captures nothing and writes nothing. The picture is saved on the owner's disk and the peer
+  is told where it is, never handed the pixels. No standing grant can cover it - the grant shape has no entry
+  for it. A host with no desktop answers `no_screen`.
+- **A live session can be ended without unpairing.** The dashboard writes a control frame to the sidecar, which
+  closes the matching session; the pin stays. Each close is a journal row.
+
+Still refused, and still the owner's call to change: no write capability for a partner, no command execution,
+no file control. Those are not "not implemented yet"; they are not in any tier's set, so the transport refuses
+them before any code runs.
+
 ## Open, and not mine to decide
 
-- **A trusted partner's capabilities are still read-only plus files.** Writing to a folder, running a
-  command, or capturing the screen are all capability decisions with a much larger blast radius, and each one
-  needs the owner's word, not an inference from "he asked for more capabilities".
-- **The sidecar has no way to revoke a peer's session.** Removing a pin stops the next connection; it does not
-  close a session that is already open. Worth deciding whether that matters for the transport the way it did
-  for the phone page.
+- **Nothing open here.** The three capability questions this section used to hold (writes, command execution,
+  screenshot) were answered on 2026-12-25, and the session-revocation gap is closed. A future capability still
+  needs his word rather than an inference from "he asked for more".

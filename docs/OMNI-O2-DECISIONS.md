@@ -103,6 +103,26 @@ a listening socket as a decision, not a default. Making it visible and journalle
 
 Cost: a switch, a state field, an audit row, and the "what is exposed" line in the dashboard. Half a day.
 
+## 7. Does a partner get to write, run, or look at the screen?
+
+**Decided by the owner (2026-12-25): no writes, no command execution, no file control. A screenshot is allowed,
+one approval per capture, and nothing else.** *Shipped in 1.11.0:* `desktop.screenshot` in the trusted-partner
+set only, gated by the confirmation gate every time, saved under `%LOCALAPPDATA%\InstinctDirectBridgeX\screenshots`,
+journalled, and refused cleanly on a host with no desktop. See `docs/OMNI-SCREEN-AND-SESSIONS.md`.
+
+Why: a screenshot is the smallest capability that still answers "what is he looking at", and it is bounded -
+it produces one file, on his disk, that he can see. A write, a command, or a file handle is a different kind of
+thing: it changes his machine.
+
+## 8. How does the owner stop a partner that is already connected?
+
+**Decided by the owner (2026-12-25): a button that ends the live session, separate from removing the pin.**
+*Shipped in 1.11.0:* **PAIRED DEVICES** on the dashboard, one **Close session** per key, a control frame to the
+sidecar, a journal row per close, and the pin left in place.
+
+Why separate: removing a pin is "never again" and is the wrong tool for "not now" - it loses the approval he
+will want back, and it does not stop a session that is already open.
+
 ---
 
 ## Order I would build them in

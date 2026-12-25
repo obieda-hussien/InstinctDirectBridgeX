@@ -571,6 +571,39 @@
                                            TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
+                        <!-- A paired device, and the one action that is about its connection rather than its
+                             trust. The pin is what says "may connect"; this says "not right now". -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="PAIRED DEVICES" Style="{StaticResource CardLabel}" />
+                                <ItemsControl ItemsSource="{Binding OmniPinnedPeers}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding Short}" FontFamily="Consolas" FontSize="13"
+                                                                   Foreground="{StaticResource TextPrimary}" />
+                                                        <TextBlock Text="{Binding Tier}" Style="{StaticResource MutedText}"
+                                                                   Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Close session"
+                                                            Command="{Binding CloseCommand}"
+                                                            Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding OmniSessionHint}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />

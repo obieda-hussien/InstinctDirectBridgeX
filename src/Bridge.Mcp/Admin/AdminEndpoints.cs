@@ -369,6 +369,17 @@ public static class AdminEndpoints
 
         // Standing grants: the owner's answer to "do not ask me about this one again for the next hour".
         // Per-call stays the default; a grant is named, has an end, and every use is a journal row.
+        // Ending a session, not a pairing: removing a pin stops the next connection, this stops the one that
+        // is already open. Written down, because a connection that ended has to be explainable later.
+        group.MapPost("/omni/disconnect", (DisconnectRequest request, OmniSidecarHost omni) =>
+        {
+            if (!omni.Disconnect(request?.Peer, out var error))
+                return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
+            audit.Record("dashboard", "omni.session", "disconnected", target: request?.Peer ?? "",
+                detail: "the owner ended a live peer session");
+            return Results.Json(new { disconnected = request?.Peer });
+        });
+
         group.MapGet("/grants", () => Results.Json(new
         {
             grants = GrantStore.ReadAll(options.DataDirectory)
@@ -707,3 +718,6 @@ public sealed record SavedTaskRequest(string? Name, string? Tool, string? Argume
 
 /// <summary>What the dashboard sends to make a standing grant: this tool, this target, for this long.</summary>
 public sealed record StandingGrantRequest(string? Tool, string? Target, int? Minutes);
+
+/// <summary>Which peer session to end. The fingerprint, or the peer id, as the dashboard shows it.</summary>
+public sealed record DisconnectRequest(string? Peer);

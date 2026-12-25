@@ -1,3 +1,31 @@
+# Release notes - v1.11.0
+
+Published 2026-12-25 as tag `v1.11.0`, cut from `main`. `Directory.Build.props` says 1.11.0 / 1.11.0.
+
+## A trusted partner can ask to see the screen - once, with your approval
+
+`desktop.screenshot` is the one capability that shows someone else your screen. It goes through the
+confirmation gate every time: the first ask is refused with `approval_required` and captures nothing, and the
+picture only happens after you approve that specific request. The file is saved for you at
+`%LOCALAPPDATA%\InstinctDirectBridgeX\screenshots\screen-YYYYMMDD-HHMMSS.bmp` and the partner is told where it
+is - never handed the pixels. Every capture is a journal row. A machine with no desktop answers `no_screen`
+and writes nothing.
+
+There is no standing grant for a screenshot, on purpose: a screen is whatever happens to be on it.
+
+## Close a session without unpairing
+
+The dashboard's **PAIRED DEVICES** card lists the keys you approved, each with **Close session**. It ends that
+partner's live connection now and keeps the pairing, so "stop talking to me" no longer means "forget you". Each
+close is written to the journal. Un-pairing still exists and still means never again.
+
+## Still refused, on purpose
+
+No write capability for any partner, no command execution, no file control, and no screenshot without your
+approval for that capture. Inbox caps are unchanged: 512 MB per file, 8 GB in total.
+
+---
+
 # Release notes - v1.10.0
 
 Published 2026-12-24 as tag `v1.10.0`, cut from `main`. `Directory.Build.props` says 1.10.0 / 1.10.0.

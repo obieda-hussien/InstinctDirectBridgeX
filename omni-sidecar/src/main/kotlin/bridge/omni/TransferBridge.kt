@@ -20,6 +20,10 @@ import java.util.concurrent.TimeUnit
  */
 class HostLink(private val pipe: BufferedReader) {
 
+    /** What to do with a control frame from the host. Set before [start]. */
+    @Volatile
+    var onControl: ((String) -> Unit)? = null
+
     private val pending = ConcurrentHashMap<String, CountDownLatch>()
     private val replies = ConcurrentHashMap<String, String>()
     private val started = CountDownLatch(1)
@@ -32,6 +36,12 @@ class HostLink(private val pipe: BufferedReader) {
             try {
                 while (true) {
                     val line = pipe.readLine() ?: break
+                    // A control frame has no id and expects no answer: it is the host telling this process to do
+                    // something to a session, not asking a question about a transfer.
+                    if (line.contains("\"kind\":\"control\"")) {
+                        onControl?.invoke(line)
+                        continue
+                    }
                     val id = fieldOf(line, "id")
                     if (id.isBlank()) continue
                     replies[id] = line
@@ -138,6 +148,45 @@ object Insight {
                 ",\"modified\":" + q(java.time.Instant.ofEpochMilli(it.lastModified()).toString()) + "}"
         }
         return "{\"ok\":true,\"path\":" + q(root.absolutePath) + ",\"entries\":[" + body + "]}"
+    }
+
+    /**
+     * One screenshot, after the owner said yes to this one.
+     *
+     * The approval is asked first and is per request: there is no standing permission to photograph the
+     * screen, because a picture of a screen is whatever happens to be on it - a bank page, a message from
+     * someone else. When the owner answers no, the peer is told it needs approval and nothing is captured.
+     */
+    fun screen(link: HostLink?, peerId: String): String {
+        if (link == null) return "{\"ok\":false,\"error\":\"no_host\"}"
+        val approval = link.request("approve", mapOf(
+            "tool" to "omni.screen.capture",
+            "target" to "the screen",
+            "peerId" to peerId
+        ))
+        if (!approval.contains("\"accepted\":true")) {
+            return "{\"ok\":false,\"error\":\"approval_required\",\"detail\":" +
+                q(fieldOf(approval, "message")) + "}"
+        }
+        val shot = link.request("screen.capture", mapOf("peerId" to peerId))
+        if (!shot.contains("\"ok\":true")) {
+            return "{\"ok\":false,\"error\":" + q(fieldOf(shot, "error")) +
+                ",\"detail\":" + q(fieldOf(shot, "detail")) + "}"
+        }
+        return "{\"ok\":true,\"path\":" + q(fieldOf(shot, "path")) +
+            ",\"bytes\":" + number(shot, "bytes") +
+            ",\"width\":" + number(shot, "width") +
+            ",\"height\":" + number(shot, "height") + "}"
+    }
+
+    private fun number(json: String, name: String): String {
+        val marker = "\"" + name + "\":"
+        val at = json.indexOf(marker)
+        if (at < 0) return "0"
+        var i = at + marker.length
+        val start = i
+        while (i < json.length && (json[i].isDigit() || json[i] == '-')) i++
+        return if (i == start) "0" else json.substring(start, i)
     }
 
     private fun defaultRoots(): List<File> {

@@ -185,6 +185,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Peer keys that asked to connect and are waiting for the owner's answer.</summary>
     public ObservableCollection<OmniPendingPeerRow> OmniPendingPeers { get; } = new();
 
+    /// <summary>Keys this machine already trusts. Each row can end that peer's live session without
+    /// un-pairing it: "stop now" and "never again" are different answers.</summary>
+    public ObservableCollection<OmniPinnedPeerRow> OmniPinnedPeers { get; } = new();
+
+    private string _omniSessionHint = "";
+    public string OmniSessionHint { get => _omniSessionHint; private set => Set(ref _omniSessionHint, value); }
+
     /// <summary>What the phone may start. Written here, on the machine, and nowhere else.</summary>
     public ObservableCollection<SavedTaskRow> SavedTasks { get; } = new();
 
@@ -795,6 +802,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 var unchanged = rows.Count == OmniPendingPeers.Count
                     && rows.Select(r => r.Fingerprint).SequenceEqual(OmniPendingPeers.Select(p => p.Fingerprint));
                 if (!unchanged) Replace(OmniPendingPeers, rows);
+
+                var pinned = (peers?.Pinned ?? Array.Empty<OmniPinnedDto>())
+                    .Select(row => new OmniPinnedPeerRow(row, CloseOmniSessionAsync))
+                    .ToList();
+                var pinnedSame = pinned.Count == OmniPinnedPeers.Count
+                    && pinned.Select(r => r.Fingerprint).SequenceEqual(OmniPinnedPeers.Select(p => p.Fingerprint));
+                if (!pinnedSame) Replace(OmniPinnedPeers, pinned);
+                OmniSessionHint = OmniPinnedPeers.Count switch
+                {
+                    0 => "No device is paired yet. Closing a session ends a live connection; removing a pin "
+                        + "stops the next one.",
+                    1 => "Closing a session ends the live connection now and keeps the pairing, so the device "
+                        + "can connect again when you allow it.",
+                    _ => OmniPinnedPeers.Count + " devices are paired. Closing a session ends that device's live "
+                        + "connection now and keeps its pin."
+                };
                 OmniPeerHint = OmniPendingPeers.Count switch
                 {
                     0 => "No device is waiting to be paired. A device that connects without an approved key is refused.",
@@ -1048,6 +1071,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             ErrorText = "";
             OmniPendingPeers.Remove(row);
+        }
+        await RefreshAsync();
+    }
+
+    private async Task CloseOmniSessionAsync(OmniPinnedPeerRow row)
+    {
+        var answer = await _api.DisconnectOmniAsync(row.Fingerprint);
+        if (answer is null || !string.IsNullOrWhiteSpace(answer.Error))
+        {
+            ErrorText = "Could not close that session: "
+                + (answer?.Error ?? _api.LastError ?? "no answer") + " - the list will refresh.";
+        }
+        else
+        {
+            ErrorText = "";
+            OmniSessionHint = "Session closed for " + row.Short + ". The pairing is unchanged, so it can "
+                + "connect again when you allow it. It is written in the journal.";
         }
         await RefreshAsync();
     }

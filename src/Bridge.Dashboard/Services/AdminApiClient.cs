@@ -175,6 +175,14 @@ public sealed class AdminApiClient : IDisposable
             approve ? "/omni/peers/approve" : "/omni/peers/reject",
             JsonContent.Create(new { fingerprint, tier }), ct);
 
+    /// <summary>
+    /// Ends one live peer session. Not the same as refusing a key: the pin stays, and the peer may connect
+    /// again on its next attempt. This is the answer to "stop talking to it now".
+    /// </summary>
+    public Task<OmniDisconnectDto?> DisconnectOmniAsync(string peer, CancellationToken ct = default)
+        => SendAsync<OmniDisconnectDto>(HttpMethod.Post, "/omni/disconnect",
+            JsonContent.Create(new { peer }), ct);
+
     public Task<List<ConnectionRowDto>?> GetConnectionsAsync(int limit = 100, CancellationToken ct = default)
         => GetAsync<List<ConnectionRowDto>>("/connections?limit=" + limit, ct);
 
@@ -431,6 +439,8 @@ public sealed record OmniPeersDto(
     IReadOnlyList<OmniPinnedDto>? Pinned,
     IReadOnlyList<OmniPeerDto>? Pending,
     IReadOnlyList<string>? Rejected);
+
+public sealed record OmniDisconnectDto(string? Disconnected, string? Error);
 
 public sealed record OmniPeerAnswerDto(string? Approved, string? Rejected, string? Error);
 

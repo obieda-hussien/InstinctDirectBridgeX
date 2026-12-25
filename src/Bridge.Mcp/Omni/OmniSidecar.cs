@@ -123,6 +123,43 @@ public sealed class OmniSidecarHost : BackgroundService
 
     public OmniSidecarState State => _state;
 
+    /// <summary>
+    /// Ends a live peer session, now, without touching the pin.
+    ///
+    /// Removing a pin answers "may this key connect again"; this answers "stop talking to it right now". The
+    /// two are separate on purpose: a phone that is paired and sitting on the sofa should not have to be
+    /// unpaired to be silenced, and un-pairing it to end one session loses the pairing.
+    /// </summary>
+    public bool Disconnect(string? peer, out string error)
+    {
+        error = "";
+        var process = _process;
+        if (process is null || !string.Equals(_state.Status, "running", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "the OmniLink peer is not running";
+            return false;
+        }
+        var wanted = (peer ?? "").Trim();
+        if (wanted.Length == 0)
+        {
+            error = "a disconnect names the peer to end";
+            return false;
+        }
+        try
+        {
+            var frame = "{\"kind\":\"control\",\"op\":\"disconnect\",\"peer\":" +
+                System.Text.Json.JsonSerializer.Serialize(wanted) + "}";
+            process.StandardInput.WriteLine(frame);
+            process.StandardInput.Flush();
+            return true;
+        }
+        catch (Exception failure)
+        {
+            error = "the peer could not be told: " + failure.Message;
+            return false;
+        }
+    }
+
     /// <summary>Where the sidecar jar is expected. Env override first so a test or a probe can point at it.</summary>
     public static string JarPath() =>
         Environment.GetEnvironmentVariable("BRIDGE_OMNI_JAR") is { Length: > 0 } configured
@@ -386,9 +423,15 @@ public sealed class OmniSidecarHost : BackgroundService
             {
                 var line = await process.StandardOutput.ReadLineAsync(stoppingToken).ConfigureAwait(false);
                 if (line is null) return;
-                if (!OmniTransferBridge.LooksLikeTransferFrame(line)) continue;
+                // A screenshot is a second kind of request on the same pipe: the approval already happened
+                // in the gate, so what is left is taking the picture and saying where it is.
+                var capture = OmniScreenCapture.LooksLikeCaptureFrame(line);
+                if (!capture && !OmniTransferBridge.LooksLikeTransferFrame(line)) continue;
 
-                var reply = bridge.Handle(line);
+                var reply = capture ? OmniScreenCapture.Handle(line) : bridge.Handle(line);
+                if (capture && reply.Contains("\"ok\":true", StringComparison.Ordinal))
+                    _audit?.Record("omni", "screen", "captured", toolName: "omni.screen.capture",
+                        target: OmniScreenCapture.ScreenshotsDirectory(), detail: "the owner approved one screenshot");
                 await process.StandardInput.WriteLineAsync(reply).ConfigureAwait(false);
                 await process.StandardInput.FlushAsync(stoppingToken).ConfigureAwait(false);
             }
