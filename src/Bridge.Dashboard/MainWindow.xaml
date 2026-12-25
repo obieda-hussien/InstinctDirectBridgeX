@@ -214,6 +214,7 @@
             </TabItem>
 
             <TabItem Header="Permissions">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid Margin="4,10,4,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -426,6 +427,7 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
 
             <TabItem Header="Tasks">
