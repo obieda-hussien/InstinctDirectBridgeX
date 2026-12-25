@@ -64,7 +64,7 @@
 
         <TabControl Grid.Row="2" Margin="14,10,14,0">
             <TabItem Header="Status">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
                         <!-- At the top of the first tab on purpose: a setting nobody scrolls to is a setting
                              nobody finds. Names the behaviour, not the mechanism. -->
@@ -157,6 +157,40 @@
 
                         <!-- The admin token is a credential, and a credential nobody can rotate is a credential
                              nobody rotates. The overlap is what makes the button safe to press. -->
+                        <!-- The switch that turns a whole group of tools off. It is a subtraction and the hint
+                             says so: nothing here can grant a tool, and the gate still stands in front of every
+                             write and every delete. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="TOOL GROUPS" Style="{StaticResource CardLabel}" />
+                                <ItemsControl ItemsSource="{Binding ToolGroups}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" MinWidth="90" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                        <TextBlock Text="{Binding State}" Style="{StaticResource MutedText}" />
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="{Binding ToggleLabel}" Command="{Binding SetCommand}"
+                                                            Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding ToolGroupHint}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,10,0,0">
                             <StackPanel>
                                 <TextBlock Text="LOCAL ADMIN TOKEN" Style="{StaticResource CardLabel}" />
@@ -214,14 +248,12 @@
             </TabItem>
 
             <TabItem Header="Permissions">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid Margin="4,10,4,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}"
@@ -241,7 +273,6 @@
                                 <TextBlock Text="{Binding ElevationLast, Mode=OneWay}" Style="{StaticResource CardLabel}"
                                            Foreground="{StaticResource TextPrimary}" />
                             </StackPanel>
-
                         </StackPanel>
                     </Border>
 
@@ -393,43 +424,7 @@
                             <DataGridTextColumn Header="PROFILE" Binding="{Binding ProfileName}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
-                            <!-- The switch that turns a whole group of tools off. It is a subtraction and the hint
-                                 says so: nothing here can grant a tool, and the gate still stands in front of every
-                                 write and every delete. -->
-                            <Border Grid.Row="4" Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,12,0,0">
-                                <StackPanel>
-                                    <TextBlock Text="TOOL GROUPS" Style="{StaticResource CardLabel}" />
-                                    <ItemsControl ItemsSource="{Binding ToolGroups}" Margin="0,8,0,0">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
-                                                        BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" MinWidth="90" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
-                                                                   Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
-                                                        <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                                            <TextBlock Text="{Binding State}" Style="{StaticResource MutedText}" />
-                                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" />
-                                                        </StackPanel>
-                                                        <Button Grid.Column="2" Content="{Binding ToggleLabel}" Command="{Binding SetCommand}"
-                                                                Margin="10,0,0,0" VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock Text="{Binding ToolGroupHint}" Style="{StaticResource MutedText}"
-                                               TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Border>
                 </Grid>
-
-                </ScrollViewer>
             </TabItem>
 
             <TabItem Header="Tasks">
@@ -459,7 +454,7 @@
             </TabItem>
 
             <TabItem Header="Internet Access">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="REACHABILITY" Style="{StaticResource SectionTitle}" />
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
@@ -568,7 +563,7 @@
             </TabItem>
 
             <TabItem Header="Pairing &amp; Access">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="PAIR A CLIENT" Style="{StaticResource SectionTitle}" />
                         <!-- Where he actually pairs things, so the fingerprint is next to the code he types
