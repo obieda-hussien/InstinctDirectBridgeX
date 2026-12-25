@@ -221,6 +221,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}"
@@ -241,40 +242,6 @@
                                            Foreground="{StaticResource TextPrimary}" />
                             </StackPanel>
 
-                            <!-- The switch that turns a whole group of tools off. It is a subtraction and the hint
-                                 says so: nothing here can grant a tool, and the gate still stands in front of every
-                                 write and every delete. -->
-                            <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,12,0,0">
-                                <StackPanel>
-                                    <TextBlock Text="TOOL GROUPS" Style="{StaticResource CardLabel}" />
-                                    <ItemsControl ItemsSource="{Binding ToolGroups}" Margin="0,8,0,0">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
-                                                        BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" MinWidth="90" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
-                                                                   Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
-                                                        <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                                            <TextBlock Text="{Binding State}" Style="{StaticResource MutedText}" />
-                                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" />
-                                                        </StackPanel>
-                                                        <Button Grid.Column="2" Content="{Binding ToggleLabel}" Command="{Binding SetCommand}"
-                                                                Margin="10,0,0,0" VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock Text="{Binding ToolGroupHint}" Style="{StaticResource MutedText}"
-                                               TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -426,7 +393,42 @@
                             <DataGridTextColumn Header="PROFILE" Binding="{Binding ProfileName}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
+                            <!-- The switch that turns a whole group of tools off. It is a subtraction and the hint
+                                 says so: nothing here can grant a tool, and the gate still stands in front of every
+                                 write and every delete. -->
+                            <Border Grid.Row="4" Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="TOOL GROUPS" Style="{StaticResource CardLabel}" />
+                                    <ItemsControl ItemsSource="{Binding ToolGroups}" Margin="0,8,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                                        BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" MinWidth="90" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                                                        <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                            <TextBlock Text="{Binding State}" Style="{StaticResource MutedText}" />
+                                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="2" Content="{Binding ToggleLabel}" Command="{Binding SetCommand}"
+                                                                Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding ToolGroupHint}" Style="{StaticResource MutedText}"
+                                               TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
                 </Grid>
+
                 </ScrollViewer>
             </TabItem>
 
