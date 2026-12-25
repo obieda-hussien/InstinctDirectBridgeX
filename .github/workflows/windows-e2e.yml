@@ -40,19 +40,6 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\omni\omni-sidecar.jar" $target -Force
           Copy-Item "$env:RUNNER_TEMP\omni\omni-runtime" $target -Recurse -Force
           Get-ChildItem $target | ForEach-Object { Write-Host ("  staged: " + $_.Name) }
-      - name: seed one paired key, so the PAIRED DEVICES card has a row to draw
-        shell: pwsh
-        run: |
-          # The Close session button only exists on a row, and a row only exists for a key this machine
-          # trusts. Seeding one here is what makes the dashboard evidence show the button instead of the
-          # empty-state sentence, which is the difference between "the card is there" and "the control works".
-          # The key is 64 hex characters of nothing: no peer holds it, so nothing can connect with it.
-          $pins = Join-Path $env:LOCALAPPDATA "InstinctBridgeX\omni\pinned-fingerprints.txt"
-          New-Item -ItemType Directory -Force -Path (Split-Path $pins) | Out-Null
-          $fake = ("e2e" + ("0" * 61))
-          Set-Content -Path $pins -Value ($fake + "`ttrusted_partner") -NoNewline
-          Write-Host ("seeded " + $pins)
-
       - name: run the dashboard against a live bridge
         shell: pwsh
         run: |

@@ -571,26 +571,9 @@
                                            TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
-                            <StackPanel>
-                                <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
-                                <TextBlock Text="{Binding PairingCode}" FontFamily="Consolas" FontSize="26" FontWeight="Bold"
-                                           Foreground="{StaticResource AccentCyan}" Margin="0,6,0,4" />
-                                <TextBlock Text="{Binding PairingExpiry}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" />
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
-                                    <Button Content="Create pairing code" Command="{Binding CreatePairingCommand}" Margin="0,0,8,0" />
-                                    <!-- Mints a fresh code at click time and copies the whole prompt: without this the user
-                                         assembles the prompt by hand from a document, which is the friction the feature exists
-                                         to remove. -->
-                                    <Button Content="Copy agent prompt" Command="{Binding CopyAgentPromptCommand}" />
-                                </StackPanel>
-                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" Margin="0,10,0,0"
-                                           Text="Paste the code into the client once. It is single use, expires quickly, and issues the same bearer token the OAuth browser flow would." />
-                            </StackPanel>
-                        </Border>
                         <!-- A paired device, and the one action that is about its connection rather than its
                              trust. The pin is what says "may connect"; this says "not right now". -->
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,14,0,0">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock Text="PAIRED DEVICES" Style="{StaticResource CardLabel}" />
                                 <ItemsControl ItemsSource="{Binding OmniPinnedPeers}" Margin="0,8,0,0">
@@ -619,6 +602,23 @@
                                 </ItemsControl>
                                 <TextBlock Text="{Binding OmniSessionHint}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding PairingCode}" FontFamily="Consolas" FontSize="26" FontWeight="Bold"
+                                           Foreground="{StaticResource AccentCyan}" Margin="0,6,0,4" />
+                                <TextBlock Text="{Binding PairingExpiry}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+                                    <Button Content="Create pairing code" Command="{Binding CreatePairingCommand}" Margin="0,0,8,0" />
+                                    <!-- Mints a fresh code at click time and copies the whole prompt: without this the user
+                                         assembles the prompt by hand from a document, which is the friction the feature exists
+                                         to remove. -->
+                                    <Button Content="Copy agent prompt" Command="{Binding CopyAgentPromptCommand}" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" Margin="0,10,0,0"
+                                           Text="Paste the code into the client once. It is single use, expires quickly, and issues the same bearer token the OAuth browser flow would." />
                             </StackPanel>
                         </Border>
 
