@@ -111,7 +111,6 @@ public static class MobileSessionStore
         TimeSpan? minimumAge = null)
     {
         if (string.IsNullOrWhiteSpace(token)) return null;
-        var age = minimumAge ?? TimeSpan.FromHours(1);
         lock (Gate)
         {
             var all = ReadAll(dataDirectory).ToList();
@@ -121,6 +120,10 @@ public static class MobileSessionStore
             if (session.IsExpired(now)) return null;
 
             var rotatedAt = session.RotatedAt ?? session.CreatedAt;
+            // Half the session's own lifetime, so a short session renews before it dies rather than at the
+            // same moment: a one hour session rotates at thirty minutes, and a token that is never used
+            // still stops working an hour after its last rotation.
+            var age = minimumAge ?? TimeSpan.FromMinutes(Math.Max(5, session.LifetimeHours * 60 / 2));
             if (now - rotatedAt < age) return session;
 
             var fresh = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))

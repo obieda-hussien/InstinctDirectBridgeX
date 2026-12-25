@@ -51,7 +51,7 @@ public static class BridgeConfigLoader
           },
           "Mobile": {
             "Enabled": false,
-            "TokenLifetimeHours": 12
+            "TokenLifetimeHours": 1
           },
           "Security": {
             "DefaultProfile": "Standard",

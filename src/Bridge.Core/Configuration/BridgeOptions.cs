@@ -30,7 +30,7 @@ public sealed class MobileOptions
     /// days: a phone is a device that gets lost, and a stolen session should stop working the same day.
     /// A phone that is used rotates its token and the clock starts again, so the owner never notices.
     /// </summary>
-    public int TokenLifetimeHours { get; set; } = 12;
+    public int TokenLifetimeHours { get; set; } = 1;
 }
 
 public sealed class ServerOptions
