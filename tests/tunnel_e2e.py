@@ -33,6 +33,27 @@ def record(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + " :: " + str(detail)[:400])
 
 
+def read_token(path):
+    """Plain from the file, or asked of the host when the file is protected (Windows DPAPI since 1.12)."""
+    try:
+        text = open(path, "rb").read().decode("utf-8").strip()
+        if len(text) >= 32 and all(c in "0123456789abcdefABCDEF" for c in text):
+            return text
+    except (OSError, UnicodeDecodeError):
+        pass
+    import subprocess
+    data = os.path.dirname(os.path.abspath(path))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for exe in [os.environ.get("BRIDGE_HOST_EXE", ""),
+                os.path.join(root, "src", "Bridge.Server", "bin", "Release", "net10.0-windows", "InstinctBridgeX.exe")]:
+        if exe and os.path.exists(exe):
+            out = subprocess.run([exe, "--print-admin-token", "--data=" + data],
+                                 capture_output=True, text=True, timeout=120)
+            if (out.stdout or "").strip():
+                return out.stdout.strip()
+    return ""
+
+
 def call(method, url, context, token=None, body=None):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
@@ -49,7 +70,7 @@ def call(method, url, context, token=None, body=None):
 
 
 def main():
-    token = open(TOKEN_FILE, encoding="utf-8").read().strip() if TOKEN_FILE else ""
+    token = read_token(TOKEN_FILE) if TOKEN_FILE else ""
     if not token:
         record("admin token available", False, "no token file")
         return 1
