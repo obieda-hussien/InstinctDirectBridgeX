@@ -563,7 +563,7 @@
             </TabItem>
 
             <TabItem Header="Pairing &amp; Access">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="PAIR A CLIENT" Style="{StaticResource SectionTitle}" />
                         <!-- Where he actually pairs things, so the fingerprint is next to the code he types
@@ -682,13 +682,16 @@
                                      is read by a camera on a dark card, and a themed QR scans badly. -->
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
                                             Visibility="{Binding HasPairingQr, Converter={StaticResource BoolToVis}}">
-                                    <Border Background="White" Padding="8" CornerRadius="4">
-                                        <!-- Drawn at the size it was generated (six pixels per module), not
-                                             scaled into a box: a QR squeezed to a non-integer module size
-                                             aliases, and then a camera cannot read it even though it looks
-                                             fine to a person. -->
-                                        <Image Source="{Binding PairingQr}" Stretch="None"
-                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    <Border Background="White" Padding="8" CornerRadius="4" VerticalAlignment="Top">
+                                        <!-- Two hundred pixels, not the four hundred and ninety it is generated at.
+                                             A pairing card is read by a phone camera, and a QR taller than the
+                                             window cannot be scanned at all: it was cut by the fold on every
+                                             machine, which is what the owner photographed. Downscaled smoothly
+                                             rather than nearest-neighbour: at this size nearest-neighbour drops
+                                             whole modules and the code stops decoding, while a smooth resample
+                                             keeps every module's centre intact. -->
+                                        <Image Source="{Binding PairingQr}" Width="200" Height="200"
+                                               Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                     </Border>
                                     <TextBlock Text="{Binding PairingQrHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                                                MaxWidth="320" Margin="12,0,0,0" VerticalAlignment="Center" />

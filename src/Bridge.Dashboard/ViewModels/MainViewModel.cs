@@ -1317,11 +1317,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 + "now, without a restart, and gives you a code and a QR to pair with.";
             return;
         }
-        // One short line. It used to read "on, this phone session expires <full ISO timestamp>", which was
-        // both ungrammatical and long enough for the card to clip it.
+        // A sentence, not the word "on". The card printed the bare state under its label, so the tab read
+        // "READ-ONLY PAGE FOR A PHONE" and then a lone "on" with nothing saying what was on - the owner
+        // read it as a stray toggle with no label. The state now says what it is about.
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
-            ? "on"
-            : "on - this phone session ends " + FriendlyTime(mobile.ExpiresAt);
+            ? "The phone page is on."
+            : "The phone page is on. This phone session ends " + FriendlyTime(mobile.ExpiresAt) + ".";
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
         MobilePairingCode = mobile.PairingCode ?? "";
         RefreshPairingQr();
