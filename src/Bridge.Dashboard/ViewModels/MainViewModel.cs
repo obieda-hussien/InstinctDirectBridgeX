@@ -544,6 +544,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             + (result.OverlapMinutes?.ToString() ?? "5") + " more minutes, so nothing was logged out.";
     }
 
+
+    /// <summary>A timestamp a person can read, or the raw value when it is not one.</summary>
+    private static string FriendlyTime(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        return DateTimeOffset.TryParse(value, out var when)
+            ? when.ToLocalTime().ToString("dd MMM HH:mm")
+            : value!;
+    }
+
     private async Task SetToolGroupAsync(ToolGroupRow row, bool allowed)
     {
         var result = await _api.SetGroupAsync(row.Name, allowed);
@@ -857,8 +867,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 if (!pinnedSame) Replace(OmniPinnedPeers, pinned);
                 OmniSessionHint = OmniPinnedPeers.Count switch
                 {
-                    0 => "No device is paired yet. Closing a session ends a live connection; removing a pin "
-                        + "stops the next one.",
+                    0 => "No client key is paired yet. This is about keys that connect to the bridge (a desktop "
+                        + "or a partner), not the phone page: a phone that paired there is listed under PHONES "
+                        + "below. Closing a session ends a live connection; removing a pin stops the next one.",
                     1 => "Closing a session ends the live connection now and keeps the pairing, so the device "
                         + "can connect again when you allow it.",
                     _ => OmniPinnedPeers.Count + " devices are paired. Closing a session ends that device's live "
@@ -1306,9 +1317,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 + "now, without a restart, and gives you a code and a QR to pair with.";
             return;
         }
+        // One short line. It used to read "on, this phone session expires <full ISO timestamp>", which was
+        // both ungrammatical and long enough for the card to clip it.
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
             ? "on"
-            : "on, this phone session expires " + mobile.ExpiresAt;
+            : "on - this phone session ends " + FriendlyTime(mobile.ExpiresAt);
         MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
         MobilePairingCode = mobile.PairingCode ?? "";
         RefreshPairingQr();

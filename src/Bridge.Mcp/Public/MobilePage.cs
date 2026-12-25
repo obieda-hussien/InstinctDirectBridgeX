@@ -327,6 +327,15 @@ public static class MobilePage
         // The link the dashboard hands over carries a short one-time code, never the session token: a URL
         // ends up in the tunnel provider's request log, in a screenshot and in a chat, and the token in it
         // would be good for its whole lifetime. A code that dies on first use costs nothing when it leaks.
+        // The address a person is given is the tunnel's host, not ".../m". Opening it used to answer 404 and
+        // look like the page was broken, so the root now says where the page is - and says plainly when it is
+        // off, instead of pretending the path does not exist.
+        app.MapGet("/", (HttpContext context) =>
+            options.Mobile.Enabled
+                ? Results.Redirect(Path, permanent: false)
+                : Results.Text("The phone page is off on this bridge. Turn it on in the dashboard, "
+                    + "under Pairing & Access, and this address will open it.", "text/plain; charset=utf-8"));
+
         app.MapGet(PairPath + "/{code}", (HttpContext context, string code) =>
         {
             Harden(context.Response);
@@ -1248,6 +1257,15 @@ public static class MobilePage
                 say('The bridge is busy; catching up in a moment.');
                 return new Promise(function (resolve) { window.setTimeout(resolve, Math.min(30, wait) * 1000); })
                   .then(function () { return refresh(keys); });
+              }
+              if (response.status === 401) {
+                // Not an error: this browser has no session yet. Say what to do instead of painting a failure
+                // over a page that is waiting for the one-time link from the dashboard.
+                throw new Error('this phone is not paired yet - open the pairing link the dashboard showed you');
+              }
+              if (response.status === 404) {
+                throw new Error('the phone page is off on the bridge - turn it on in the dashboard under '
+                  + 'Pairing & Access');
               }
               if (!response.ok) { throw new Error('the bridge answered ' + response.status); }
               return response.json().then(function (envelope) {

@@ -67,6 +67,11 @@ public static class BridgeHost
         builder.Logging.ClearProviders();
         builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
         builder.Logging.AddProvider(new RollingFileLoggerProvider(BridgePaths.LogDirectory(options.DataDirectory), options.Logging.RetentionDays));
+        // The framework logs every request and every JSON write at Information, which buried the bridge's own
+        // rows under one line per poll from the phone page. Its noise goes to Warning; the bridge's own
+        // categories keep whatever level the config asks for.
+        builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+        builder.Logging.AddFilter("System", LogLevel.Warning);
 
         var scheme = options.Server.RequireHttps ? "https" : "http";
         var bind = string.IsNullOrWhiteSpace(options.Server.BindAddress) ? "127.0.0.1" : options.Server.BindAddress;

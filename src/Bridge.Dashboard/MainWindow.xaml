@@ -64,7 +64,7 @@
 
         <TabControl Grid.Row="2" Margin="14,10,14,0">
             <TabItem Header="Status">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,10,4,10">
                         <!-- At the top of the first tab on purpose: a setting nobody scrolls to is a setting
                              nobody finds. Names the behaviour, not the mechanism. -->
@@ -455,7 +455,7 @@
             </TabItem>
 
             <TabItem Header="Internet Access">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="REACHABILITY" Style="{StaticResource SectionTitle}" />
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
@@ -564,7 +564,7 @@
             </TabItem>
 
             <TabItem Header="Pairing &amp; Access">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,10,4,10">
                         <TextBlock Text="PAIR A CLIENT" Style="{StaticResource SectionTitle}" />
                         <!-- Where he actually pairs things, so the fingerprint is next to the code he types
