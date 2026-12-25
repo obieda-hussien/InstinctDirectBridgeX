@@ -570,6 +570,19 @@ def main():
         except Exception:  # noqa: BLE001 - a missing rect only costs the crop
             qr["button_rect"] = None
         call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
+        # Pressing New code is a POST; if the bridge did not issue a code there is no QR to find and the run
+        # should say that, not "the camera could not read it". One retry, because the click can land during a
+        # refresh tick.
+        try:
+            admin_check = read_admin_token()
+            for _attempt in range(2):
+                time.sleep(2)
+                state_now = get("/admin/mobile", {"X-Bridge-Admin-Token": admin_check})
+                if state_now.get("pairingCode"):
+                    break
+                call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
+        except Exception:  # noqa: BLE001 - the decode below is still the real check
+            pass
         # The card draws the QR on the refresh tick after the code arrives, not on the click. Waiting for
         # the sentence that only appears when a QR is there beats guessing a sleep: a fixed wait that is
         # one tick short reads in the log as "no QR", which is a lie about the product.
@@ -586,7 +599,10 @@ def main():
         # it" is the whole diagnosis, and neither is visible in a screenshot.
         try:
             admin_now = read_admin_token()
-            mobile_now = get("/admin/mobile/status", {"X-Bridge-Admin-Token": admin_now})
+            # The route is /admin/mobile. The first version asked for /admin/mobile/status, which does not
+            # exist, so every failure reported mobile_enabled: null - a diagnostic that lied in the one case
+            # it existed for.
+            mobile_now = get("/admin/mobile", {"X-Bridge-Admin-Token": admin_now})
             qr["mobile_enabled"] = mobile_now.get("enabled")
             qr["bridge_code"] = mobile_now.get("pairingCode")
         except Exception as error:  # noqa: BLE001
