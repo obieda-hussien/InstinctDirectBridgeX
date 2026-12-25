@@ -201,6 +201,13 @@ public static class Migrations
                 nonce TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS ix_conf_state ON confirmation_request(state, created_at DESC);
+            """),
+        new(7, "audit-chain", """
+            -- Each row now carries the hash of the row before it and its own, so an edited row stops matching
+            -- and a deleted row leaves a hole. Rows written before this migration have NULLs: the chain starts
+            -- at the first row that has them, and verification says so rather than pretending they are linked.
+            ALTER TABLE audit_event ADD COLUMN prev_hash TEXT;
+            ALTER TABLE audit_event ADD COLUMN row_hash TEXT;
             """)
     };
 

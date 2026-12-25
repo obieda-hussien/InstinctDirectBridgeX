@@ -511,6 +511,20 @@ public static class AdminEndpoints
 
         // The authtoken is a secret: it goes in once, is stored encrypted in the data directory, and is
         // never read back out to the dashboard, the audit journal or a log line.
+        // The journal, checked rather than trusted: the dashboard shows this line, and a red one is the only
+        // thing that makes a tampered row visible to the person it concerns.
+        group.MapGet("/audit/verify", () =>
+        {
+            var report = audit.Verify();
+            return Results.Json(new
+            {
+                ok = report.Ok,
+                checkedRows = report.Checked,
+                brokenAt = report.BrokenAt,
+                reason = report.Reason
+            });
+        });
+
         // A new admin token, without a restart and without logging out the window that asks for it: the old
         // value stays answerable for a five minute overlap. The journal says a rotation happened, never a value.
         group.MapPost("/token/rotate", () =>

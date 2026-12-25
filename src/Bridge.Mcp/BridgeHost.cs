@@ -55,6 +55,9 @@ public static class BridgeHost
         var schemaVersion = db.Migrate(message => logger.LogInformation("{Migration}", message));
         var device = DeviceIdentity.ResolveAndPersist(db, options);
         var audit = new AuditJournal(db, loggerFactory.CreateLogger<AuditJournal>());
+        // The chain key is what turns the journal from a checksum into evidence: an attacker with the database
+        // can recompute hashes, and cannot sign a new head without this.
+        audit.SignWith(AuditChainKey(options.DataDirectory));
         var runtime = new BridgeRuntime(options, device, schemaVersion);
 
         logger.LogInformation("Device {Device}", device.Summary);
@@ -352,6 +355,22 @@ public static class BridgeHost
         File.WriteAllText(path, token);
         try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
         return token;
+    }
+
+    /// <summary>
+    /// The journal's signing key: 32 bytes, made once, kept protected like any other secret.
+    /// </summary>
+    internal static byte[] AuditChainKey(string dataDirectory)
+    {
+        var path = Path.Combine(dataDirectory, "secrets", "audit.key");
+        var stored = SecretStore.Read(path);
+        if (!string.IsNullOrWhiteSpace(stored))
+        {
+            try { return Convert.FromHexString(stored.Trim()); } catch { /* fall through and make a new one */ }
+        }
+        var fresh = RandomNumberGenerator.GetBytes(32);
+        SecretStore.Write(path, Convert.ToHexString(fresh));
+        return fresh;
     }
 
     /// <summary>The token as an older build wrote it, or null when the file is absent, protected, or unusable.</summary>
