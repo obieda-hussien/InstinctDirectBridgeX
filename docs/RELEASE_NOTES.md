@@ -1,3 +1,50 @@
+# Release notes - v1.12.0
+
+Published 2026-12-25 as tag `v1.12.0`, cut from `main`. `Directory.Build.props` says 1.12.0 / 1.12.0.
+
+A security release. Nothing about what a partner may reach changed: read, folders, files into the inbox, and a
+screenshot with your approval for each one. What changed is how the bridge keeps its own secrets, and how you
+can see that nothing was rewritten behind you.
+
+## The admin token lives in the Windows vault
+
+The token the dashboard uses was a plain hex file, readable by anything running as you. It is now a DPAPI blob
+bound to your Windows account, in the same place. An upgrade adopts the token you already have instead of
+rotating it, so nothing logs out. Where DPAPI does not exist (Linux), it stays a 0600 file, and the tests say
+so rather than pretending otherwise.
+
+There is now a **Rotate the admin token** button on the Status tab. The previous value keeps working for five
+minutes, so pressing it does not log out the window that asked.
+
+## Two tokens that expire
+
+- **A phone session lives one hour**, not twelve. It renews itself at half its lifetime while the page is in
+  use, so a phone in your hand never notices and a phone in a pocket stops working.
+- **Identity rotation** is now a signed handover: the new key is signed by the old one, and a peer accepts it
+  only because the signer is the key it already pinned. Peers keep working on the old key for a 30-day grace
+  window. Nobody re-pairs.
+
+## The journal can be checked, not just read
+
+Every journal row now carries the hash of the row before it and its own hash, and the end of the chain is
+signed with a key kept in the vault. `/admin/audit/verify` recomputes the chain; the Status tab shows the
+verdict: "Journal verified: N rows chain back to the start", or **JOURNAL BROKEN at row N** with the reason.
+
+An edited row, a deleted row, and a fully rewritten tail are each caught, and each is a test.
+
+## Permissions one group at a time
+
+A tool now belongs to its category's group: files, shell, desktop, network and so on. `/admin/groups` lists
+them and `/admin/groups/{name}` turns one on or off, with a journal row each time. A group that is off refuses
+its tools by name.
+
+The switch can only ever subtract: it is checked before every profile including OwnerFullTrust, and the
+per-tool setting is still checked after it, so turning a group on never re-enables a tool you turned off.
+
+Writes and deletes still need the confirmation gate. That did not change, and no group switch can bypass it.
+
+---
+
 # Release notes - v1.11.0
 
 Published 2026-12-25 as tag `v1.11.0`, cut from `main`. `Directory.Build.props` says 1.11.0 / 1.11.0.
