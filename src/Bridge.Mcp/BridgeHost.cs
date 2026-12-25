@@ -29,6 +29,9 @@ public sealed class BridgeHostResult
     public required BridgeRuntime Runtime { get; init; }
     public required AuditJournal Audit { get; init; }
     public required string AdminToken { get; init; }
+
+    /// <summary>The token ring, so a rotation is visible to the routes without restarting the host.</summary>
+    public AdminTokenRing? Tokens { get; init; }
     public required int SchemaVersion { get; init; }
 }
 
@@ -274,7 +277,8 @@ public static class BridgeHost
 
         if (options.Server.EnableDashboardApi)
             app.MapToolCall(options);
-        app.MapBridgeAdmin(options, adminToken, db, runtime, audit);
+        var tokenRing = new AdminTokenRing(options.DataDirectory);
+        app.MapBridgeAdmin(options, tokenRing, db, runtime, audit);
 
         return new BridgeHostResult
         {
@@ -284,6 +288,7 @@ public static class BridgeHost
             Runtime = runtime,
             Audit = audit,
             AdminToken = adminToken,
+            Tokens = tokenRing,
             SchemaVersion = schemaVersion
         };
     }

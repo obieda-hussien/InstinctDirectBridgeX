@@ -60,7 +60,7 @@ public static class AdminEndpoints
         };
     }
 
-    public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, string adminToken,
+    public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, AdminTokenRing tokens,
         BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit)
     {
         var prefix = options.Server.AdminPath.TrimEnd('/');
@@ -69,7 +69,8 @@ public static class AdminEndpoints
         group.AddEndpointFilter(async (context, next) =>
         {
             var provided = context.HttpContext.Request.Headers["X-Bridge-Admin-Token"].ToString();
-            if (!string.Equals(provided, adminToken, StringComparison.Ordinal))
+            // The current token, or the one a rotation just replaced while its overlap lasts.
+            if (!tokens.Accepts(provided))
                 return Results.Json(new { error = "admin token missing or invalid" }, statusCode: StatusCodes.Status401Unauthorized);
             return await next(context);
         });
@@ -510,6 +511,16 @@ public static class AdminEndpoints
 
         // The authtoken is a secret: it goes in once, is stored encrypted in the data directory, and is
         // never read back out to the dashboard, the audit journal or a log line.
+        // A new admin token, without a restart and without logging out the window that asks for it: the old
+        // value stays answerable for a five minute overlap. The journal says a rotation happened, never a value.
+        group.MapPost("/token/rotate", () =>
+        {
+            tokens.Rotate();
+            audit.Record("dashboard", "admin_token", "rotated",
+                detail: "a new admin token was written; the previous one is valid for five more minutes");
+            return Results.Json(new { rotated = true, overlapMinutes = (int)tokens.Overlap.TotalMinutes });
+        });
+
         group.MapPost("/tunnel/token", (TunnelTokenRequest request) =>
         {
             var token = request?.Token?.Trim();
