@@ -303,9 +303,41 @@ public static class BridgeHost
     private static string[] FilterArgs(string[] args)
         => args.Where(a => !a.StartsWith("--data=", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    private static string EnsureAdminToken(string dataDirectory)
+    /// <summary>
+    /// The token the dashboard uses on the local admin API, kept the way a credential is kept.
+    ///
+    /// It used to be a plain hex file: anything running as this user could read it and drive the whole admin
+    /// API with it. It now goes through <see cref="SecretStore"/> - DPAPI bound to this Windows account, and
+    /// AES-GCM under a 0600 key file where DPAPI does not exist - in the same path, so nothing else moves.
+    ///
+    /// A file written by an older build is plain text. That token is adopted and rewritten protected rather
+    /// than replaced: the dashboard already holds it, and rotating it would look like a random logout.
+    /// </summary>
+    public static string EnsureAdminToken(string dataDirectory)
     {
         var path = Path.Combine(dataDirectory, "dashboard.token");
+
+        // Windows: the file holds a DPAPI blob, and nothing on disk is the token itself.
+        if (OperatingSystem.IsWindows())
+        {
+            var stored = SecretStore.Read(path);
+            if (!string.IsNullOrWhiteSpace(stored) && stored.Trim().Length >= 32) return stored.Trim();
+
+            var previous = ReadPlainToken(path);
+            if (previous is not null)
+            {
+                SecretStore.Write(path, previous);
+                return previous;
+            }
+
+            var fresh = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            SecretStore.Write(path, fresh);
+            return fresh;
+        }
+
+        // Everywhere else the file stays a 0600 token, which is what the local tooling reads (the e2e script
+        // takes it with cat). Protecting it there would need the tools to ask the product for it, and that is
+        // a separate change with its own cost - not one to smuggle in behind a Windows-vault decision.
         if (File.Exists(path))
         {
             var existing = File.ReadAllText(path).Trim();
@@ -313,11 +345,28 @@ public static class BridgeHost
         }
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         File.WriteAllText(path, token);
-        if (!OperatingSystem.IsWindows())
-        {
-            try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
-        }
+        try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
         return token;
+    }
+
+    /// <summary>The token as an older build wrote it, or null when the file is absent, protected, or unusable.</summary>
+    internal static string? ReadPlainToken(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var text = File.ReadAllText(path).Trim();
+            // Hex, 32 bytes or more, and nothing else: a DPAPI blob or an AES payload is not valid UTF-8 text
+            // of that shape, so this cannot mistake an encrypted file for a plain one.
+            if (text.Length < 32 || text.Length % 2 != 0) return null;
+            foreach (var c in text)
+                if (!Uri.IsHexDigit(c)) return null;
+            return text;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static int CountRegisteredTools()

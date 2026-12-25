@@ -24,6 +24,39 @@ URL = "https://127.0.0.1:8787/mcp"
 BASE = URL.rsplit("/mcp", 1)[0]
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "/tmp"), "InstinctBridgeX")
 CONTEXT = ssl._create_unverified_context()
+def read_admin_token():
+    """The admin token: read from the file when it is plain, asked of the host when it is protected.
+
+    On Windows the file holds a DPAPI blob, so `cat` no longer works there. The product can always read its
+    own token, so the probe asks it - with BRIDGE_HOST_EXE set by the workflow, or the built host found
+    next to the repository.
+    """
+    path = os.path.join(DATA_DIR, "dashboard.token")
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        text = raw.decode("utf-8").strip()
+        if len(text) >= 32 and all(c in "0123456789abcdefABCDEF" for c in text):
+            return text
+    except (OSError, UnicodeDecodeError):
+        pass
+    import subprocess
+    candidates = [os.environ.get("BRIDGE_HOST_EXE", "")]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates += [
+        os.path.join(root, "src", "Bridge.Server", "bin", "Release", "net10.0-windows", "InstinctBridgeX.exe"),
+        os.path.join(root, "src", "Bridge.Server", "bin", "Debug", "net10.0-windows", "InstinctBridgeX.exe"),
+    ]
+    for exe in candidates:
+        if not exe or not os.path.exists(exe):
+            continue
+        out = subprocess.run([exe, "--print-admin-token", "--data=" + DATA_DIR],
+                             capture_output=True, text=True, timeout=120)
+        token = (out.stdout or "").strip()
+        if len(token) >= 32:
+            return token
+    raise SystemExit("the admin token could not be read: the file is protected and no host exe answered")
+
 
 
 def open_url(request, timeout):
@@ -38,8 +71,7 @@ def post(path, body, headers):
 
 
 def pair():
-    with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
-        admin_token = handle.read().strip()
+    admin_token = read_admin_token()
     code = post("/admin/pairing", {}, {"X-Bridge-Admin-Token": admin_token})["code"]
     return post("/pair", {"code": code, "client_name": "coldstart probe"}, {})["access_token"]
 

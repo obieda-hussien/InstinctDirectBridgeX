@@ -36,6 +36,24 @@ $results = New-Object System.Collections.Generic.List[string]
 $failed = 0
 
 function Say($text) { $text | Tee-Object -FilePath $Report -Append | Write-Host }
+
+function Get-AdminToken {
+    # The token file is a DPAPI blob on Windows since 1.12: only the product can read it, so ask it. The
+    # plain read stays for an install from before that, and for the first run where the host has not written
+    # the protected copy yet.
+    $raw = ''
+    if (Test-Path $adminTokenFile) { $raw = (Get-Content $adminTokenFile -Raw -ErrorAction SilentlyContinue) }
+    if ($raw) {
+        $trimmed = $raw.Trim()
+        if ($trimmed.Length -ge 32 -and $trimmed -match '^[0-9a-fA-F]+$') { return $trimmed }
+    }
+    $hostExe = Join-Path $install 'InstinctBridgeX.exe'
+    if (Test-Path $hostExe) {
+        $asked = (& $hostExe '--print-admin-token' ("--data=" + $data) 2>$null | Select-Object -Last 1)
+        if ($asked) { return $asked.Trim() }
+    }
+    return ''
+}
 function Check($condition, $name, $detail = '') {
     if ($condition) { $script:results.Add("PASS  $name"); Say ("PASS  " + $name + $(if ($detail) { "  ($detail)" } else { '' })) }
     else { $script:failed++; $script:results.Add("FAIL  $name"); Say ("FAIL  " + $name + $(if ($detail) { "  ($detail)" } else { '' })) }
@@ -49,7 +67,7 @@ function StopEverything {
 function JournalRows {
     # The bridge's own admin API, which is the same evidence the dashboard shows.
     if (-not (Test-Path $adminTokenFile)) { return -1 }
-    $token = (Get-Content $adminTokenFile -Raw).Trim()
+    $token = Get-AdminToken
     try {
         $rows = & curl.exe -sk -H "X-Bridge-Admin-Token: $token" 'https://127.0.0.1:8787/admin/log?limit=1000' | ConvertFrom-Json
         return @($rows).Count
@@ -115,7 +133,7 @@ Check ($health -eq '200') 'the installed host answers /health over TLS' $health
 $newRows = JournalRows
 Say ("  journal rows after: " + $newRows)
 Check ($oldRows -le 0 -or $newRows -ge $oldRows) 'no journal row was lost' ("before " + $oldRows + ", after " + $newRows)
-$omni = & curl.exe -sk -H ("X-Bridge-Admin-Token: " + ((Get-Content $adminTokenFile -Raw).Trim())) https://127.0.0.1:8787/admin/omni/status 2>$null
+$omni = & curl.exe -sk -H ("X-Bridge-Admin-Token: " + (Get-AdminToken)) https://127.0.0.1:8787/admin/omni/status 2>$null
 Say ("  omni status: " + $omni)
 
 $dashboard = Join-Path $install 'InstinctBridgeXDashboard.exe'

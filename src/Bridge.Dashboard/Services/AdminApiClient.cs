@@ -77,7 +77,11 @@ public sealed class AdminApiClient : IDisposable
             if (!File.Exists(_tokenPath)) { _token = null; return null; }
             var stamp = File.GetLastWriteTimeUtc(_tokenPath);
             if (!force && _token is not null && stamp == _tokenStamp) return _token;
-            _token = File.ReadAllText(_tokenPath).Trim();
+            // The host keeps this token protected (DPAPI on Windows). A build from before that wrote it as
+            // plain hex, so the plain read stays as the fallback for one version - the window must still be
+            // able to talk to a host that has not been upgraded yet.
+            _token = Bridge.Core.Security.SecretStore.Read(_tokenPath)?.Trim()
+                ?? File.ReadAllText(_tokenPath).Trim();
             _tokenStamp = stamp;
             return string.IsNullOrWhiteSpace(_token) ? null : _token;
         }

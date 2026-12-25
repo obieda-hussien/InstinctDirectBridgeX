@@ -25,6 +25,40 @@ BASE = URL.rsplit("/mcp", 1)[0]
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "/tmp"), "InstinctBridgeX")
 TITLE = "Instinct Direct Bridge X"
 
+def read_admin_token():
+    """The admin token: read from the file when it is plain, asked of the host when it is protected.
+
+    On Windows the file holds a DPAPI blob, so `cat` no longer works there. The product can always read its
+    own token, so the probe asks it - with BRIDGE_HOST_EXE set by the workflow, or the built host found
+    next to the repository.
+    """
+    path = os.path.join(DATA_DIR, "dashboard.token")
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        text = raw.decode("utf-8").strip()
+        if len(text) >= 32 and all(c in "0123456789abcdefABCDEF" for c in text):
+            return text
+    except (OSError, UnicodeDecodeError):
+        pass
+    import subprocess
+    candidates = [os.environ.get("BRIDGE_HOST_EXE", "")]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates += [
+        os.path.join(root, "src", "Bridge.Server", "bin", "Release", "net10.0-windows", "InstinctBridgeX.exe"),
+        os.path.join(root, "src", "Bridge.Server", "bin", "Debug", "net10.0-windows", "InstinctBridgeX.exe"),
+    ]
+    for exe in candidates:
+        if not exe or not os.path.exists(exe):
+            continue
+        out = subprocess.run([exe, "--print-admin-token", "--data=" + DATA_DIR],
+                             capture_output=True, text=True, timeout=120)
+        token = (out.stdout or "").strip()
+        if len(token) >= 32:
+            return token
+    raise SystemExit("the admin token could not be read: the file is protected and no host exe answered")
+
+
 LOOPBACK = any(host in URL for host in ("127.0.0.1", "localhost"))
 CONTEXT = ssl._create_unverified_context() if URL.startswith("https") and LOOPBACK else None
 
@@ -49,8 +83,7 @@ def get(path, headers):
 
 
 def pair():
-    with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
-        admin_token = handle.read().strip()
+    admin_token = read_admin_token()
     code = post("/admin/pairing", {}, {"X-Bridge-Admin-Token": admin_token})["code"]
     return post("/pair", {"code": code, "client_name": "dashboard probe"}, {})["access_token"]
 
@@ -313,8 +346,7 @@ def main():
     # without publishing anything anywhere.
     qr_host = "qr-proof.example"
     try:
-        with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
-            admin_token_now = token_file.read().strip()
+        admin_token_now = read_admin_token()
         print("reserved domain set for the QR check: "
               + json.dumps(post("/admin/tunnel/hostname", {"hostname": qr_host},
                                 {"X-Bridge-Admin-Token": admin_token_now})))
@@ -539,8 +571,7 @@ def main():
         # does not decode, the difference between "the card never drew one" and "the camera could not read
         # it" is the whole diagnosis, and neither is visible in a screenshot.
         try:
-            with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
-                admin_now = token_file.read().strip()
+            admin_now = read_admin_token()
             mobile_now = get("/admin/mobile/status", {"X-Bridge-Admin-Token": admin_now})
             qr["mobile_enabled"] = mobile_now.get("enabled")
             qr["bridge_code"] = mobile_now.get("pairingCode")
@@ -588,8 +619,7 @@ def main():
     # this bridge is reserved on, and leaving "qr-proof.example" there makes the next check read a real
     # state change as a broken tab.
     try:
-        with open(os.path.join(DATA_DIR, "dashboard.token"), "r", encoding="utf-8") as token_file:
-            admin_for_clear = token_file.read().strip()
+        admin_for_clear = read_admin_token()
         print("reserved domain cleared after the QR check: "
               + json.dumps(post("/admin/tunnel/hostname/clear", {}, {"X-Bridge-Admin-Token": admin_for_clear})))
     except Exception as error:  # noqa: BLE001 - a failed cleanup is reported, not swallowed
@@ -673,8 +703,7 @@ def main():
 
     if internet["reached"]:
         # Not "handle": that name holds the window handle this whole script passes around.
-        with open(os.path.join(DATA_DIR, "dashboard.token")) as token_file:
-            admin_token = token_file.read().strip()
+        admin_token = read_admin_token()
 
         def admin_post(path, body, attempt=0):
             request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method="POST",
