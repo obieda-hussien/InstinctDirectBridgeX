@@ -150,7 +150,8 @@ java -jar "$JAR" --ask desktop.screenshot --to "127.0.0.1:$OMNI_PORT" --pin "$RE
   --key "$SENDER/key.json" --data "$SENDER/omni" > "$WORK/case7-first.json" 2>&1 || true
 echo "[e2e] case7 first attempt: $(cat "$WORK/case7-first.json")"
 grep -q 'approval_required' "$WORK/case7-first.json" || fail "case 7: a screenshot did not ask the owner first"
-grep -q '"ok":false' "$WORK/case7-first.json" || fail "case 7: an unapproved screenshot answered ok"
+# The answer is JSON inside a JSON field, so its quotes are escaped in the file: match them literally.
+if grep -F -q '\"ok\":true' "$WORK/case7-first.json"; then fail "case 7: an unapproved screenshot answered ok"; fi
 SHOTS="$HOME/.local/share/InstinctDirectBridgeX/screenshots"
 [ ! -d "$SHOTS" ] || [ -z "$(ls -A "$SHOTS" 2>/dev/null)" ] || fail "case 7: an unapproved screenshot left a file"
 
@@ -167,7 +168,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   # which is what makes the capability safe to ship to a machine that turns out to have no screen.
   grep -q 'no_screen' "$WORK/case8.json" || fail "case 8: an approved capture on a screenless host did not say so"
 else
-  grep -q '"ok":true' "$WORK/case8.json" || fail "case 8: the approved capture did not answer ok"
+  grep -F -q '\"ok\":true' "$WORK/case8.json" || fail "case 8: the approved capture did not answer ok"
   grep -q 'screenshots' "$WORK/case8.json" || fail "case 8: the capture did not say where the picture is"
 fi
 
