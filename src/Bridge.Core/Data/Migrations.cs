@@ -208,6 +208,17 @@ public static class Migrations
             -- at the first row that has them, and verification says so rather than pretending they are linked.
             ALTER TABLE audit_event ADD COLUMN prev_hash TEXT;
             ALTER TABLE audit_event ADD COLUMN row_hash TEXT;
+            """),
+        new(8, "tool-groups", """
+            -- Permissions one group at a time: files, shell, desktop, network and so on. A missing row means the
+            -- group is on, which is what an install from before this table behaves like - and the per-tool table
+            -- is still consulted first, so a group switch never re-enables a tool that was turned off.
+            CREATE TABLE IF NOT EXISTS tool_group_permission (
+                profile_id TEXT NOT NULL,
+                group_name TEXT NOT NULL,
+                allowed INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (profile_id, group_name)
+            );
             """)
     };
 

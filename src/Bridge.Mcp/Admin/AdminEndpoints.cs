@@ -511,6 +511,33 @@ public static class AdminEndpoints
 
         // The authtoken is a secret: it goes in once, is stored encrypted in the data directory, and is
         // never read back out to the dashboard, the audit journal or a log line.
+        // Permissions one group at a time. A group that is off refuses its tools by name; the per-tool table is
+        // still consulted first, so a group switch can only ever subtract.
+        group.MapGet("/groups", () => Results.Json(new
+        {
+            groups = Bridge.Mcp.Security.ToolGroups.All.Select(name => new
+            {
+                name,
+                allowed = Bridge.Mcp.Security.ToolGroups.IsAllowed(db, runtime.ActiveProfile, name),
+                tools = Bridge.Mcp.Runtime.ToolCatalog.All
+                    .Where(tool => Bridge.Mcp.Security.ToolGroups.GroupOf(tool.Name) == name)
+                    .Select(tool => tool.Name)
+                    .ToArray()
+            })
+        }));
+
+        group.MapPost("/groups/{name}", (string name, GroupSwitchRequest request) =>
+        {
+            var group = (name ?? "").Trim().ToLowerInvariant();
+            if (!Bridge.Mcp.Security.ToolGroups.All.Contains(group))
+                return Results.BadRequest(new { error = "there is no group called " + name });
+            var allowed = request?.Allowed ?? false;
+            Bridge.Mcp.Security.ToolGroups.SetAllowed(db, runtime.ActiveProfile, group, allowed);
+            audit.Record("dashboard", "tool_group", allowed ? "allowed" : "refused", target: group,
+                detail: "the " + group + " group was turned " + (allowed ? "on" : "off") + " in the " + runtime.ActiveProfile + " profile");
+            return Results.Json(new { group, allowed });
+        });
+
         // The journal, checked rather than trusted: the dashboard shows this line, and a red one is the only
         // thing that makes a tampered row visible to the person it concerns.
         group.MapGet("/audit/verify", () =>
@@ -746,3 +773,6 @@ public sealed record StandingGrantRequest(string? Tool, string? Target, int? Min
 
 /// <summary>Which peer session to end. The fingerprint, or the peer id, as the dashboard shows it.</summary>
 public sealed record DisconnectRequest(string? Peer);
+
+/// <summary>One group switch. Absent means off: a request that does not say what it wants gets the safe answer.</summary>
+public sealed record GroupSwitchRequest(bool? Allowed);

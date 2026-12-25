@@ -39,6 +39,15 @@ public sealed class ToolAuthorizer
             return new AuthorizationResult(AuthorizationOutcome.Denied, "unknown tool: " + toolName, false);
 
         var normalized = Normalize(profile);
+
+        // The group switch comes before every profile, including OwnerFullTrust: turning a group off is the
+        // owner's own instruction, and a profile that ignored it would make the switch decorative. The per-tool
+        // row is checked after, so the two can only ever subtract from each other.
+        var group = ToolGroups.GroupOf(toolName);
+        if (!ToolGroups.IsAllowed(_db, normalized, group))
+            return new AuthorizationResult(AuthorizationOutcome.Denied,
+                "the " + group + " group is off in the " + normalized + " profile", descriptor.RequiresElevation);
+
         if (normalized == OwnerFullTrust)
             return new AuthorizationResult(AuthorizationOutcome.Allowed, "owner full trust", descriptor.RequiresElevation);
 
