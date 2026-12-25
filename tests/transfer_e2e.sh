@@ -113,6 +113,36 @@ echo "[e2e] case3 inbox: $(ls -l "$INBOX" | tail -n +2)"
 [ -e "$INBOX/small (2).bin" ] || fail "case 3: the second file did not land as 'small (2).bin'"
 [ "$(sha256sum "$INBOX/small (2).bin" | cut -d' ' -f1)" != "$FIRST_HASH" ] || fail "case 3: the second file is a copy of the first"
 
+say "case 4: a trusted partner asks what the machine is"
+java -jar "$JAR" --ask desktop.info --to "127.0.0.1:$OMNI_PORT" --pin "$RECEIVER_FP" \
+  --key "$SENDER/key.json" --data "$SENDER/omni" > "$WORK/case4.json" 2>&1 || true
+echo "[e2e] case4: $(cat "$WORK/case4.json")"
+grep -q '"ok\":true' "$WORK/case4.json" || fail "case 4: desktop.info did not answer"
+grep -q 'platform' "$WORK/case4.json" || fail "case 4: desktop.info answered without a platform"
+
+say "case 5: a folder listing asks first, then lists the folder that was named"
+mkdir -p "$HOME/Downloads"
+echo "a file the owner has" > "$HOME/Downloads/e2e-note.txt"
+LISTING_ID="e2e-folders"
+java -jar "$JAR" --ask desktop.folders --payload "{\"path\":\"Downloads\"}" --to "127.0.0.1:$OMNI_PORT" \
+  --pin "$RECEIVER_FP" --key "$SENDER/key.json" --data "$SENDER/omni" > "$WORK/case5-first.json" 2>&1 || true
+echo "[e2e] case5 first attempt: $(cat "$WORK/case5-first.json")"
+grep -q 'approval_required' "$WORK/case5-first.json" || fail "case 5: a folder listing did not ask the owner first"
+REQUEST="$(admin "http://127.0.0.1:$PORT/admin/confirmations" | sed -n 's/.*"id":"\([a-f0-9]\{8\}\)".*/\1/p' | head -1)"
+[ -n "$REQUEST" ] || fail "case 5: no approval request was created"
+admin -X POST -H 'Content-Type: application/json' -d '{"approve":true}' \
+  "http://127.0.0.1:$PORT/admin/confirmations/$REQUEST" > /dev/null || true
+java -jar "$JAR" --ask desktop.folders --payload "{\"path\":\"Downloads\"}" --to "127.0.0.1:$OMNI_PORT" \
+  --pin "$RECEIVER_FP" --key "$SENDER/key.json" --data "$SENDER/omni" > "$WORK/case5.json" 2>&1 || true
+echo "[e2e] case5 after approval: $(cat "$WORK/case5.json")"
+grep -q 'e2e-note.txt' "$WORK/case5.json" || fail "case 5: the listing did not name the file that is there"
+
+say "case 6: a folder outside the allowed ones is refused"
+java -jar "$JAR" --ask desktop.folders --payload "{\"path\":\"/etc\"}" --to "127.0.0.1:$OMNI_PORT" \
+  --pin "$RECEIVER_FP" --key "$SENDER/key.json" --data "$SENDER/omni" > "$WORK/case6.json" 2>&1 || true
+echo "[e2e] case6: $(cat "$WORK/case6.json")"
+grep -q 'outside_the_allowed_folders' "$WORK/case6.json" || fail "case 6: a listing outside the allowed folders was not refused"
+
 say "journal rows"
 admin "http://127.0.0.1:$PORT/admin/transfers" | tee "$WORK/journal.json"
 

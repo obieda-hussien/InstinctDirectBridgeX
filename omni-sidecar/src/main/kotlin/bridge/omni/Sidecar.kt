@@ -20,6 +20,10 @@ import java.io.File
 fun main(args: Array<String>) {
     // The sending half, for the end-to-end test: one file, one connection, then exit. A real peer with a real
     // key over the real transport, because a receiver tested only against itself proves nothing.
+    if (args.contains("--ask")) {
+        kotlin.system.exitProcess(askOnce(args))
+    }
+
     if (args.contains("--send")) {
         kotlin.system.exitProcess(sendOnce(args))
     }
