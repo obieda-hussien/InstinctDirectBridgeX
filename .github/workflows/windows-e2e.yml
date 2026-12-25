@@ -346,6 +346,29 @@ jobs:
           $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
           $base = "https://127.0.0.1:8787/admin"
           function Say($text) { $text | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP "upgrade-report.txt") -Append | Write-Host }
+          function Read-AdminToken($exe, $dir) {
+            # The token file is a DPAPI blob in this build, so only the product can read it. Plain first, for a
+            # build from before that, then the host's own answer.
+            $path = Join-Path $dir "dashboard.token"
+            $raw = ""
+            if (Test-Path $path) { $raw = (Get-Content $path -Raw -ErrorAction SilentlyContinue) }
+            if ($raw) {
+              $trimmed = $raw.Trim()
+              if ($trimmed.Length -ge 32 -and $trimmed -match '^[0-9a-fA-F]+$') { return $trimmed }
+            }
+            if (Test-Path $exe) {
+              $asked = (& $exe "--print-admin-token" ("--data=" + $dir) 2>$null | Select-Object -Last 1)
+              if ($asked) { return $asked.Trim() }
+            }
+            return ""
+          }
+
+
+          # A clean machine, the way a real user upgrades: earlier steps in this job installed and removed this
+          # build, and an uninstall keeps user data on purpose, so a token written by the new build would still
+          # be sitting in the data directory when the previous build starts.
+          Remove-Item -Recurse -Force $install -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 
           Say "== install the previous build =="
           Start-Process -FilePath $previous -ArgumentList "/S" -Wait
@@ -365,7 +388,7 @@ jobs:
 
           $marker = Join-Path $data "upgrade-marker.txt"
           Set-Content -Path $marker -Value "written before the upgrade"
-          $tokenBefore = (Get-Content (Join-Path $data "dashboard.token") -Raw).Trim()
+          $tokenBefore = Read-AdminToken $oldHost $data
           Check ($tokenBefore.Length -eq 64) "the admin token is 64 hex characters"
 
           # What has to survive lives in bridge.db: the journal, the paired clients, the settings. The
@@ -394,7 +417,10 @@ jobs:
           Check (-not (Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue)) "the installer stopped the old host"
           Check (Test-Path $install) "the install directory is still one place"
           Check (Test-Path $marker) "a file in the data directory survived the upgrade"
-          Check ((Get-Content (Join-Path $data "dashboard.token") -Raw).Trim() -eq $tokenBefore) "the admin token survived the upgrade"
+          # Read back through the upgraded host: the token moved into DPAPI, and the value has to be the
+          # same one, because a rotated token is a dashboard that has to log in again.
+          $tokenAfter = Read-AdminToken $oldHost $data
+          Check ($tokenAfter -eq $tokenBefore) "the admin token survived the upgrade, unchanged"
           Check (Test-Path (Join-Path $data "bridge.db")) "the database survived the upgrade"
 
           # Start the upgraded host and read the journal back through its own API.
@@ -541,7 +567,19 @@ jobs:
             }
             if (-not $ready) { throw "the bridge never answered /health on 8799" }
 
-            $admin = (Get-Content (Join-Path $data "dashboard.token") -Raw).Trim()
+            # The token file is a DPAPI blob in this build: ask the host, which is the only thing that can
+            # read it. The plain read stays for a build from before that.
+            $adminRaw = (Get-Content (Join-Path $data "dashboard.token") -Raw -ErrorAction SilentlyContinue)
+            $admin = ""
+            if ($adminRaw) {
+              $candidate = $adminRaw.Trim()
+              if ($candidate.Length -ge 32 -and $candidate -match '^[0-9a-fA-F]+$') { $admin = $candidate }
+            }
+            if (-not $admin) {
+              $hostExe = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe"
+              $admin = (& $hostExe "--print-admin-token" ("--data=" + $data) 2>$null | Select-Object -Last 1).Trim()
+            }
+            if (-not $admin) { throw "the admin token could not be read" }
             $pairing = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8799/admin/mobile/pairing" -Headers @{ "X-Bridge-Admin-Token" = $admin } -ContentType "application/json" -Body "{}"
             if (-not $pairing.pairingCode) { throw "no pairing code was issued" }
             Write-Host ("pairing code issued: " + $pairing.pairingCode)

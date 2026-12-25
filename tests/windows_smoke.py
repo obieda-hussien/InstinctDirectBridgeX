@@ -283,8 +283,7 @@ def main():
 
     # The pairing route, on its own: it must issue a code with the admin token and refuse without it.
     try:
-        with open(os.path.join(DATA_DIR, "dashboard.token")) as handle:
-            admin = handle.read().strip()
+        admin = admin_token()
         with open_url(urllib.request.Request(BASE + "/admin/pairing", data=b"", method="POST",
                                              headers={"X-Bridge-Admin-Token": admin}), 20) as response:
             authorized = json.loads(response.read().decode())
