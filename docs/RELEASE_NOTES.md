@@ -1,3 +1,20 @@
+# Release notes - v1.12.1
+
+Published 2026-12-25 as tag `v1.12.1`, cut from `main`. `Directory.Build.props` says 1.12.1 / 1.12.1.
+
+## The tool group switches, where you can reach them
+
+v1.12.0 added the groups and the endpoints behind them, but nothing in the window showed them. The Permissions
+tab now lists every group - files, shell, desktop, network and the rest - with its state, how many tools it
+covers, and one button that turns it off or back on.
+
+The label says what the switch does: "off - refused by name". It can only subtract. The group is checked before
+every profile including OwnerFullTrust, the per-tool setting is checked after it, so turning a group on never
+re-enables a tool you turned off. Writes and deletes still need the confirmation gate, and no group switch
+bypasses it.
+
+---
+
 # Release notes - v1.12.0
 
 Published 2026-12-25 as tag `v1.12.0`, cut from `main`. `Directory.Build.props` says 1.12.0 / 1.12.0.
