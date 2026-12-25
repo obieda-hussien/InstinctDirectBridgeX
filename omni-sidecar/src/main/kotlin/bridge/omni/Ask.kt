@@ -34,7 +34,9 @@ fun askOnce(args: Array<String>): Int {
             PeerTrustProfiles.trustedDesktop(
                 candidate = candidate,
                 expectedPublicKeySha256 = candidate.publicKeySha256,
-                inboundCapabilities = setOf("desktop.notify"),
+                // Both directions name the capability: the transport checks the asking side against what the
+                // peer may send back, and an answer is not free just because the question was allowed.
+                inboundCapabilities = setOf("desktop.notify", capability),
                 outboundCapabilities = setOf(capability, "desktop.notify")
             )
         } else {
