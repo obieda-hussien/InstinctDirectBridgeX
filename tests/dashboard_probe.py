@@ -509,6 +509,12 @@ def main():
         if not ok_find:
             return None, []
         found_buttons = (found_now.get("data") or {}).get("elements", [])
+        # The exact button first. The card also has "New code" (the mobile page) and "Copy agent prompt", and
+        # a substring match on "code" can land on the wrong one - which is what made this step fail on a run
+        # that otherwise passed.
+        for position_now, button_now in enumerate(found_buttons):
+            if str(button_now.get("name", "")).strip().lower() == "create pairing code":
+                return position_now, found_buttons
         for position_now, button_now in enumerate(found_buttons):
             label_now = str(button_now.get("name", "")).lower()
             if "pair" in label_now or "code" in label_now:
@@ -523,21 +529,29 @@ def main():
         call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
         time.sleep(1.2)
         position, buttons = pairing_button()
-    if True:
-        for position, button in enumerate(buttons):
-            label = str(button.get("name", ""))
-            if "pair" in label.lower() or "code" in label.lower():
-                pairing["attempted"] = True
-                call(token, "desktop.uia_action", {"window_handle": handle, "index": position, "action": "invoke"})
-                time.sleep(3)
-                ok2, after = call(token, "desktop.uia_find", {"window_handle": handle, "max": 300})
-                if ok2:
-                    texts = [str(e.get("name", "")) for e in (after.get("data") or {}).get("elements", [])]
-                    pairing["texts"] = [t for t in texts if t.strip()][:40]
-                    joined = " | ".join(texts)
-                    pairing["ok"] = ("Could not issue a code" not in joined) and (
-                        "expires" in joined.lower() or any(len(t) >= 6 and t.isupper() for t in texts))
-                break
+    # Two attempts, because the first press can land while the tab is still switching and a probe that fails
+    # on that is measuring the harness, not the window.
+    for attempt in range(2):
+        target = next((pos for pos, b in enumerate(buttons)
+                       if str(b.get("name", "")).strip().lower() == "create pairing code"), None)
+        if target is None:
+            target = next((pos for pos, b in enumerate(buttons)
+                           if "pair" in str(b.get("name", "")).lower() or "code" in str(b.get("name", "")).lower()), None)
+        if target is None:
+            break
+        pairing["attempted"] = True
+        call(token, "desktop.uia_action", {"window_handle": handle, "index": target, "action": "invoke"})
+        time.sleep(3)
+        ok2, after = call(token, "desktop.uia_find", {"window_handle": handle, "max": 300})
+        if ok2:
+            texts = [str(e.get("name", "")) for e in (after.get("data") or {}).get("elements", [])]
+            pairing["texts"] = [t for t in texts if t.strip()][:40]
+            joined = " | ".join(texts)
+            pairing["ok"] = ("Could not issue a code" not in joined) and (
+                "expires" in joined.lower() or any(len(t) >= 6 and t.isupper() for t in texts))
+        if pairing["ok"]:
+            break
+        position, buttons = pairing_button()
     report.append(pairing)
     print(("PASS " if pairing["ok"] else "FAIL ") + "pairing code issued from the dashboard :: " + json.dumps(pairing)[:300])
 
