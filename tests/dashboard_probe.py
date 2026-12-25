@@ -623,17 +623,35 @@ def main():
         qr["attempts"] = []
         call(token, "desktop.send_keys", {"chord": "ctrl+home"})
         time.sleep(1.2)
-        # Small steps, not page steps. A page is taller than the mobile card, so paging down skipped it and
-        # the sweep landed at the bottom of the tab with the QR behind it - which read in the report as "the
-        # camera could not read it".
-        for attempt in range(1, 9):
+        # Small steps, not page steps, and enough of them to reach the card. Paging down stepped over the
+        # card entirely; eight small steps were still not the whole tab - the card sat seven steps below
+        # where the sweep stopped, so the QR was never once whole in a frame and the report blamed the
+        # camera. A fixed count is a guess about how tall the tab is, so sweep until the tab stops moving.
+        qr["steps"] = 0
+        qr["reached_bottom"] = False
+        previous_digest = ""
+        same_frames = 0
+        for attempt in range(1, 25):
             entry_qr = capture(token, handle, "pairing-%02d-qr" % attempt, report)
+            qr["steps"] = attempt
             if entry_qr.get("copied_to") and os.path.exists(entry_qr["copied_to"]):
                 qr["decoded"] = qr_text(entry_qr["copied_to"])
                 qr["screenshot"] = entry_qr["copied_to"]
             qr["attempts"].append(bool(qr["decoded"]))
             if qr["decoded"]:
                 break
+            digest = str(entry_qr.get("sha256") or "")
+            # Two captures that are pixel-identical across a scroll mean the tab has nothing left to give:
+            # its bottom, with the card behind the fold. Saying that out loud beats "the camera could not
+            # read it", which is what this check reported the two times the sweep was the problem.
+            if digest and digest == previous_digest:
+                same_frames += 1
+                if same_frames >= 2:
+                    qr["reached_bottom"] = True
+                    break
+            else:
+                same_frames = 0
+            previous_digest = digest
             window_now = (report[0].get("window") if report and isinstance(report[0], dict) else None) or {}
             scroll_x = int(window_now.get("x", 0) + window_now.get("width", 900) / 2)
             scroll_y = int(window_now.get("y", 0) + window_now.get("height", 600) / 2)
@@ -648,7 +666,7 @@ def main():
     report.append(qr)
     print(("PASS " if qr["ok"] else "FAIL ")
           + "the pairing QR on the card decodes to the link the phone needs :: "
-          + json.dumps({k: qr.get(k) for k in ("code", "decoded", "expected", "mobile_enabled",
+          + json.dumps({k: qr.get(k) for k in ("code", "decoded", "expected", "mobile_enabled", "steps", "reached_bottom",
                                                 "bridge_code", "card_texts", "screenshot")})[:400])
 
     # Put the reserved domain back the way the run found it. The Internet Access tab prints the domain
