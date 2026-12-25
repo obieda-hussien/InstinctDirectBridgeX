@@ -49,6 +49,9 @@ fun main(args: Array<String>) {
     // passphrase arrives in the environment, so neither is ever a command line argument (a command line is
     // readable by every process on the machine).
     val identity = loadPortableIdentity(args) ?: loadIdentity(args, pipe)
+    // The handover a peer can ask for is signed by this identity, so it is published here rather than passed
+    // through every answer call.
+    IdentityRotation.identity = identity
 
     // Second line on the same pipe: what the host can actually do. The sidecar answers `desktop.tools` from
     // this and nothing else, so the phone sees the machine's real catalogue instead of an empty list, and a
@@ -203,6 +206,10 @@ object Capabilities {
      * partner's set because he allowed it; it is not a standing permission, because the gate asks every time. */
     val SCREEN = setOf("desktop.screenshot")
 
+    /** Moving to a new identity key without re-pairing: the handover is signed by the key the peer already
+     * holds, so it is worth nothing to anyone who does not already trust this machine. */
+    val ROTATION = setOf(IdentityRotation.CAPABILITY)
+
     /**
      * The capability set a tier buys. PAIRED is the read-only trio above; TRUSTED_PARTNER adds nothing today -
      * the peer answers the same three - but the set is where a new capability is added, one line at a time,
@@ -214,7 +221,7 @@ object Capabilities {
         // Files are announced now because a real transfer has run: two processes, a real socket, real bytes,
         // a 1 KB file landing with its hash, an .exe refused by name, and a second file with the same name
         // landing beside the first (tests/transfer_e2e.sh, green on 2026-12-24).
-        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES + INSIGHT + SCREEN
+        "trusted_partner" -> INBOUND + Transfers.CAPABILITIES + INSIGHT + SCREEN + ROTATION
         else -> INBOUND
     }
 
@@ -243,6 +250,7 @@ object Capabilities {
             message.capability == "desktop.folders" ->
                 Insight.folders(link, message.payload.toString(Charsets.UTF_8), peerId)
             message.capability == "desktop.screenshot" -> Insight.screen(link, peerId)
+            message.capability == IdentityRotation.CAPABILITY -> IdentityRotation.answer()
             else -> when (message.capability) {
                 "desktop.status" -> """{"ok":true,"peer":"bridge","platform":"windows","protocol":2}"""
                 "desktop.tools" -> if (catalog.isBlank()) """{"ok":true,"capabilities":[],"tools":[]}""" else catalog
