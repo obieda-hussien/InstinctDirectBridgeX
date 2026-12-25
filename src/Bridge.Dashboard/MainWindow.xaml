@@ -164,6 +164,8 @@
                                            TextWrapping="Wrap" MaxWidth="560" Margin="0,6,0,0" />
                                 <Button Content="Rotate the admin token" Command="{Binding RotateAdminTokenCommand}"
                                         HorizontalAlignment="Left" Margin="0,10,0,0" />
+                                <TextBlock Text="{Binding AuditStatus}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>
 

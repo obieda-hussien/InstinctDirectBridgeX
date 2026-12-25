@@ -169,6 +169,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniHint = "The phone pairs to this machine by the fingerprint above.";
     public string OmniHint { get => _omniHint; private set => Set(ref _omniHint, value); }
+    private string _auditStatus = "The journal has not been checked yet.";
+    public string AuditStatus { get => _auditStatus; private set => Set(ref _auditStatus, value); }
+
     private string _adminTokenHint = "The local admin token is a credential for this machine's API. Rotating it "
         + "keeps this window working: the previous value stays valid for five minutes.";
     public string AdminTokenHint { get => _adminTokenHint; private set => Set(ref _adminTokenHint, value); }
@@ -848,6 +851,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             catch (Exception peerError)
             {
                 OmniPeerHint = "Peer keys could not be read: " + peerError.Message;
+            }
+
+            // Once per cycle: the journal is checked rather than trusted, and a broken chain has to be visible
+            // where the owner already looks, not buried in a log.
+            try
+            {
+                var audit = await _api.VerifyAuditAsync();
+                AuditStatus = audit is null
+                    ? "The journal check is not available on this host."
+                    : audit.Ok == true
+                        ? "Journal verified: " + (audit.CheckedRows ?? 0) + " rows chain back to the start."
+                        : "JOURNAL BROKEN at row " + (audit.BrokenAt?.ToString() ?? "?") + ": "
+                          + (string.IsNullOrWhiteSpace(audit.Reason) ? "the chain does not match" : audit.Reason);
+            }
+            catch (Exception auditError)
+            {
+                AuditStatus = "The journal could not be checked: " + auditError.Message;
             }
 
             await LoadSavedTasksAsync();

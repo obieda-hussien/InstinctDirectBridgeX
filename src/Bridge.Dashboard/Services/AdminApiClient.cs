@@ -162,6 +162,10 @@ public sealed class AdminApiClient : IDisposable
         => SendAsync<SavedTaskResultDto>(HttpMethod.Post, "/saved-tasks/" + Uri.EscapeDataString(id) + "/remove",
             JsonContent.Create(new { }), ct);
 
+    /// <summary>The journal, checked rather than trusted. Null on a host that predates the route.</summary>
+    public Task<AuditVerifyDto?> VerifyAuditAsync(CancellationToken ct = default)
+        => GetAsync<AuditVerifyDto>("/audit/verify", ct);
+
     /// <summary>
     /// Writes a new admin token. The old one keeps working for five minutes, so this window is not logged out
     /// by the click that asked for it - it re-reads the file on its next request.
@@ -450,6 +454,8 @@ public sealed record OmniPeersDto(
     IReadOnlyList<OmniPinnedDto>? Pinned,
     IReadOnlyList<OmniPeerDto>? Pending,
     IReadOnlyList<string>? Rejected);
+
+public sealed record AuditVerifyDto(bool? Ok, int? CheckedRows, long? BrokenAt, string? Reason);
 
 public sealed record RotateTokenDto(bool? Rotated, int? OverlapMinutes);
 
