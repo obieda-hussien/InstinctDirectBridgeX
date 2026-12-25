@@ -99,7 +99,7 @@ fun sendOnce(args: Array<String>): Int {
  * It is a test peer's key in a temporary directory, and it is written as JSON on purpose so a second run of the
  * test uses the same identity - which is the only way a receiver can have pinned it in advance.
  */
-private fun loadOrMakeKey(path: String?): JvmEcSigningIdentity {
+internal fun loadOrMakeKey(path: String?): JvmEcSigningIdentity {
     if (path.isNullOrBlank()) return JvmEcSigningIdentity.generate("sender-" + System.nanoTime(), PeerRole.DESKTOP)
     val file = File(path)
     if (file.exists()) {
