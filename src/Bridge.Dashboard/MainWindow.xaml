@@ -155,6 +155,18 @@
                             </Grid>
                         </Border>
 
+                        <!-- The admin token is a credential, and a credential nobody can rotate is a credential
+                             nobody rotates. The overlap is what makes the button safe to press. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="LOCAL ADMIN TOKEN" Style="{StaticResource CardLabel}" />
+                                <TextBlock Text="{Binding AdminTokenHint}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,6,0,0" />
+                                <Button Content="Rotate the admin token" Command="{Binding RotateAdminTokenCommand}"
+                                        HorizontalAlignment="Left" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock Text="NETWORK" Style="{StaticResource SectionTitle}" />
                         <WrapPanel>
                             <Border Style="{StaticResource Card}">

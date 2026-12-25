@@ -54,6 +54,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand RefreshCommand { get; }
     public RelayCommand ToggleTunnelCommand { get; }
     public RelayCommand SaveTunnelTokenCommand { get; }
+    public RelayCommand RotateAdminTokenCommand { get; }
     public RelayCommand ClearTunnelTokenCommand { get; }
     public RelayCommand SaveTunnelHostnameCommand { get; }
     public RelayCommand ClearTunnelHostnameCommand { get; }
@@ -76,6 +77,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
         SaveTunnelTokenCommand = new RelayCommand(() => _ = SaveTunnelTokenAsync());
+        RotateAdminTokenCommand = new RelayCommand(() => _ = RotateAdminTokenAsync());
         ClearTunnelTokenCommand = new RelayCommand(() => _ = ClearTunnelTokenAsync());
         SaveTunnelHostnameCommand = new RelayCommand(() => _ = SaveTunnelHostnameAsync());
         ClearTunnelHostnameCommand = new RelayCommand(() => _ = ClearTunnelHostnameAsync());
@@ -167,6 +169,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniHint = "The phone pairs to this machine by the fingerprint above.";
     public string OmniHint { get => _omniHint; private set => Set(ref _omniHint, value); }
+    private string _adminTokenHint = "The local admin token is a credential for this machine's API. Rotating it "
+        + "keeps this window working: the previous value stays valid for five minutes.";
+    public string AdminTokenHint { get => _adminTokenHint; private set => Set(ref _adminTokenHint, value); }
+
     private string _omniPeerHint = "";
     public string OmniPeerHint { get => _omniPeerHint; private set => Set(ref _omniPeerHint, value); }
 
@@ -513,6 +519,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             await RefreshTunnelAsync();
         }
+    }
+
+    private async Task RotateAdminTokenAsync()
+    {
+        var result = await _api.RotateAdminTokenAsync();
+        if (result is null || result.Rotated != true)
+        {
+            AdminTokenHint = "The token was not rotated: " + (_api.LastError ?? "no answer") + ".";
+            return;
+        }
+        // The dashboard reads the file per request, so the next call already uses the new value; the old one
+        // stays answerable for the overlap the host reports.
+        AdminTokenHint = "A new admin token was written. The previous one stays valid for "
+            + (result.OverlapMinutes?.ToString() ?? "5") + " more minutes, so nothing was logged out.";
     }
 
     private async Task SaveTunnelTokenAsync()

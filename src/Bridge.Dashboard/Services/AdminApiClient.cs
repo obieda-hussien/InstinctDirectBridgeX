@@ -162,6 +162,13 @@ public sealed class AdminApiClient : IDisposable
         => SendAsync<SavedTaskResultDto>(HttpMethod.Post, "/saved-tasks/" + Uri.EscapeDataString(id) + "/remove",
             JsonContent.Create(new { }), ct);
 
+    /// <summary>
+    /// Writes a new admin token. The old one keeps working for five minutes, so this window is not logged out
+    /// by the click that asked for it - it re-reads the file on its next request.
+    /// </summary>
+    public Task<RotateTokenDto?> RotateAdminTokenAsync(CancellationToken ct = default)
+        => SendAsync<RotateTokenDto>(HttpMethod.Post, "/token/rotate", JsonContent.Create(new { }), ct);
+
     /// <summary>The OmniLink peer. Null on an older host that has no /omni/status route.</summary>
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);
@@ -443,6 +450,8 @@ public sealed record OmniPeersDto(
     IReadOnlyList<OmniPinnedDto>? Pinned,
     IReadOnlyList<OmniPeerDto>? Pending,
     IReadOnlyList<string>? Rejected);
+
+public sealed record RotateTokenDto(bool? Rotated, int? OverlapMinutes);
 
 public sealed record OmniDisconnectDto(string? Disconnected, string? Error);
 
