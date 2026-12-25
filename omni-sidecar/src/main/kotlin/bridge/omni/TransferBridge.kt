@@ -131,7 +131,11 @@ object Insight {
         val root = resolve(asked, defaultRoots()) ?: return "{\"ok\":false,\"error\":\"outside_the_allowed_folders\"}"
 
         // The owner's answer first: a listing of his files is his to allow, once per request.
-        val approval = link.request("approve", mapOf(
+        // The frame kind is "transfer" with op "approve": one kind on the pipe for every request that goes to
+        // the gate, which is the shape the host answers. The first version sent kind "approve" and the host's
+        // pump dropped it, so the peer waited out its timeout - the e2e case that caught it is case 5.
+        val approval = link.request("transfer", mapOf(
+            "op" to "approve",
             "tool" to "omni.folders.list",
             "target" to root.absolutePath,
             "peerId" to peerId
@@ -159,7 +163,8 @@ object Insight {
      */
     fun screen(link: HostLink?, peerId: String): String {
         if (link == null) return "{\"ok\":false,\"error\":\"no_host\"}"
-        val approval = link.request("approve", mapOf(
+        val approval = link.request("transfer", mapOf(
+            "op" to "approve",
             "tool" to "omni.screen.capture",
             "target" to "the screen",
             "peerId" to peerId
@@ -168,7 +173,13 @@ object Insight {
             return "{\"ok\":false,\"error\":\"approval_required\",\"detail\":" +
                 q(fieldOf(approval, "message")) + "}"
         }
-        val shot = link.request("screen.capture", mapOf("peerId" to peerId))
+        // The frame names the tool, not a kind of its own: the host's pump recognises a capture by the tool
+        // it asks for, so a line that merely looks like a transfer cannot ask for a picture of the screen.
+        val shot = link.request("transfer", mapOf(
+            "op" to "capture",
+            "tool" to "screen.capture",
+            "peerId" to peerId
+        ))
         if (!shot.contains("\"ok\":true")) {
             return "{\"ok\":false,\"error\":" + q(fieldOf(shot, "error")) +
                 ",\"detail\":" + q(fieldOf(shot, "detail")) + "}"
