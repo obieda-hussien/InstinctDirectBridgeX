@@ -1,7 +1,9 @@
 package bridge.omni
 
 import com.omnilink.transport.JvmEcSigningIdentity
-import com.omnilink.transport.JsonFilePeerTrustStore
+import com.omnilink.transport.PeerTrustRecord
+import com.omnilink.transport.SessionTrustStore
+import java.io.Closeable
 import com.omnilink.transport.OmniMultiplexedConnection
 import com.omnilink.transport.OmniTcpClient
 import com.omnilink.transport.PeerAdmissionHandler
@@ -28,7 +30,9 @@ fun askOnce(args: Array<String>): Int {
     dataDir.mkdirs()
 
     val identity = loadOrMakeKey(option(args, "--key"))
-    val trustStore = JsonFilePeerTrustStore(File(dataDir, "sender-peers.json"))
+    // The session checks every frame against the record it holds for the peer, so the record has to be in the
+    // store the session reads - not only returned from the admission handler.
+    val trustStore = AdmittedPeerStore()
     val admission = PeerAdmissionHandler { candidate ->
         if (candidate.publicKeySha256.lowercase() == pin) {
             PeerTrustProfiles.trustedDesktop(
@@ -38,7 +42,7 @@ fun askOnce(args: Array<String>): Int {
                 // peer may send back, and an answer is not free just because the question was allowed.
                 inboundCapabilities = setOf("desktop.notify", capability),
                 outboundCapabilities = setOf(capability, "desktop.notify")
-            )
+            ).also { trustStore.record = it }
         } else {
             throw IllegalArgumentException("the receiver is not the pinned key")
         }
@@ -80,4 +84,16 @@ private fun q(value: String): String {
 private fun askUsage(message: String): Int {
     System.err.println("{\"kind\":\"error\",\"message\":" + q(message) + "}")
     return 2
+}
+
+/** One record, for the one peer this run talks to. The session reads it on every frame. */
+private class AdmittedPeerStore : SessionTrustStore {
+    @Volatile
+    var record: PeerTrustRecord? = null
+
+    override fun get(peerId: String): PeerTrustRecord? = record
+    override fun put(record: PeerTrustRecord) { this.record = record }
+    override fun remove(peerId: String) { record = null }
+    override fun all(): List<PeerTrustRecord> = listOfNotNull(record)
+    override fun onPeerChanged(peerId: String, callback: () -> Unit): Closeable = Closeable { }
 }
