@@ -162,6 +162,15 @@ public sealed class AdminApiClient : IDisposable
         => SendAsync<SavedTaskResultDto>(HttpMethod.Post, "/saved-tasks/" + Uri.EscapeDataString(id) + "/remove",
             JsonContent.Create(new { }), ct);
 
+    /// <summary>Tool groups: what is on, and which tools each one covers. Null on an older host.</summary>
+    public Task<ToolGroupsDto?> GetGroupsAsync(CancellationToken ct = default)
+        => GetAsync<ToolGroupsDto>("/groups", ct);
+
+    /// <summary>One group switch. Turning a group off refuses its tools by name; it can never turn one on.</summary>
+    public Task<GroupSwitchDto?> SetGroupAsync(string name, bool allowed, CancellationToken ct = default)
+        => SendAsync<GroupSwitchDto>(HttpMethod.Post, "/groups/" + Uri.EscapeDataString(name),
+            JsonContent.Create(new { allowed }), ct);
+
     /// <summary>The journal, checked rather than trusted. Null on a host that predates the route.</summary>
     public Task<AuditVerifyDto?> VerifyAuditAsync(CancellationToken ct = default)
         => GetAsync<AuditVerifyDto>("/audit/verify", ct);
@@ -454,6 +463,12 @@ public sealed record OmniPeersDto(
     IReadOnlyList<OmniPinnedDto>? Pinned,
     IReadOnlyList<OmniPeerDto>? Pending,
     IReadOnlyList<string>? Rejected);
+
+public sealed record GroupDto(string Name, bool Allowed, IReadOnlyList<string>? Tools);
+
+public sealed record ToolGroupsDto(IReadOnlyList<GroupDto>? Groups);
+
+public sealed record GroupSwitchDto(string? Group, bool? Allowed, string? Error);
 
 public sealed record AuditVerifyDto(bool? Ok, int? CheckedRows, long? BrokenAt, string? Reason);
 

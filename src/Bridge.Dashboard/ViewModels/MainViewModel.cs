@@ -191,6 +191,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// the one he does not recognise must not log out the one in his hand.</summary>
     public ObservableCollection<MobileSessionRow> MobileSessions { get; } = new();
 
+    /// <summary>Tool groups, each with the switch that turns all of its tools off at once.</summary>
+    public ObservableCollection<ToolGroupRow> ToolGroups { get; } = new();
+
+    private string _toolGroupHint = "";
+    public string ToolGroupHint { get => _toolGroupHint; private set => Set(ref _toolGroupHint, value); }
+
     /// <summary>Peer keys that asked to connect and are waiting for the owner's answer.</summary>
     public ObservableCollection<OmniPendingPeerRow> OmniPendingPeers { get; } = new();
 
@@ -538,6 +544,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             + (result.OverlapMinutes?.ToString() ?? "5") + " more minutes, so nothing was logged out.";
     }
 
+    private async Task SetToolGroupAsync(ToolGroupRow row, bool allowed)
+    {
+        var result = await _api.SetGroupAsync(row.Name, allowed);
+        if (result is null || !string.IsNullOrWhiteSpace(result.Error))
+        {
+            ErrorText = "The " + row.Name + " group was not changed: "
+                + (result?.Error ?? _api.LastError ?? "no answer") + ".";
+        }
+        else
+        {
+            ErrorText = "";
+            ToolGroupHint = "The " + row.Name + " group is now " + (allowed ? "on" : "off")
+                + ". It is written in the journal.";
+        }
+        await RefreshAsync();
+    }
+
     private async Task SaveTunnelTokenAsync()
     {
         var token = (TunnelTokenInput ?? "").Trim();
@@ -868,6 +891,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             catch (Exception auditError)
             {
                 AuditStatus = "The journal could not be checked: " + auditError.Message;
+            }
+
+            try
+            {
+                var groups = await _api.GetGroupsAsync();
+                var rows = (groups?.Groups ?? Array.Empty<GroupDto>())
+                    .Select(row => new ToolGroupRow(row, SetToolGroupAsync))
+                    .ToList();
+                var same = rows.Count == ToolGroups.Count
+                    && rows.Select(r => r.Name + r.State).SequenceEqual(ToolGroups.Select(g => g.Name + g.State));
+                if (!same) Replace(ToolGroups, rows);
+                ToolGroupHint = ToolGroups.Count == 0
+                    ? "This host does not report tool groups."
+                    : "A group that is off refuses its tools by name. Turning one on never re-enables a tool you "
+                      + "turned off on its own, and writes and deletes still need the confirmation gate.";
+            }
+            catch (Exception groupError)
+            {
+                ToolGroupHint = "Tool groups could not be read: " + groupError.Message;
             }
 
             await LoadSavedTasksAsync();
