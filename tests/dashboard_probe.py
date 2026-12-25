@@ -623,7 +623,10 @@ def main():
         qr["attempts"] = []
         call(token, "desktop.send_keys", {"chord": "ctrl+home"})
         time.sleep(1.2)
-        for attempt in range(1, 5):
+        # Small steps, not page steps. A page is taller than the mobile card, so paging down skipped it and
+        # the sweep landed at the bottom of the tab with the QR behind it - which read in the report as "the
+        # camera could not read it".
+        for attempt in range(1, 9):
             entry_qr = capture(token, handle, "pairing-%02d-qr" % attempt, report)
             if entry_qr.get("copied_to") and os.path.exists(entry_qr["copied_to"]):
                 qr["decoded"] = qr_text(entry_qr["copied_to"])
@@ -631,8 +634,11 @@ def main():
             qr["attempts"].append(bool(qr["decoded"]))
             if qr["decoded"]:
                 break
-            call(token, "desktop.send_keys", {"chord": "pagedown"})
-            time.sleep(1.2)
+            window_now = (report[0].get("window") if report and isinstance(report[0], dict) else None) or {}
+            scroll_x = int(window_now.get("x", 0) + window_now.get("width", 900) / 2)
+            scroll_y = int(window_now.get("y", 0) + window_now.get("height", 600) / 2)
+            call(token, "desktop.scroll", {"x": scroll_x, "y": scroll_y, "delta": -240})
+            time.sleep(0.9)
         qr["code"] = mobile_code_on_disk()
         expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
         qr["ok"] = bool(expected) and qr["decoded"] == expected
