@@ -56,12 +56,24 @@ public class OmniScreenCaptureTests
         // file that is claimed has to exist and start with the bitmap signature.
         if (reply.Contains("\"ok\":true"))
         {
-            var claimed = System.Text.Json.JsonDocument.Parse(reply).RootElement.GetProperty("path").GetString()!;
+            var answer = System.Text.Json.JsonDocument.Parse(reply).RootElement;
+            var claimed = answer.GetProperty("path").GetString()!;
             Assert.True(File.Exists(claimed), claimed);
-            using var stream = File.OpenRead(claimed);
-            Assert.Equal((byte)'B', stream.ReadByte());
-            Assert.Equal((byte)'M', stream.ReadByte());
-            Assert.True(new FileInfo(claimed).Length > 54);
+            // The file is closed before it is looked at again: a Windows handle is exclusive, and the first
+            // version of this test held it open and then tried to delete it.
+            byte first, second;
+            long size;
+            using (var stream = File.OpenRead(claimed))
+            {
+                first = (byte)stream.ReadByte();
+                second = (byte)stream.ReadByte();
+                size = stream.Length;
+            }
+            Assert.Equal((byte)'B', first);
+            Assert.Equal((byte)'M', second);
+            Assert.True(size > 54, "a bitmap with no pixels is not a screenshot");
+            Assert.True(answer.GetProperty("width").GetInt32() > 0);
+            Assert.True(answer.GetProperty("height").GetInt32() > 0);
             File.Delete(claimed);
         }
         else
