@@ -76,15 +76,25 @@ public static class BridgeHost
         // Two doors that share a port are one door, and the wrong one. The route gates are chosen by port,
         // so a collision silently hands tunnel traffic to the phone page's gate: /pair, /mcp, /health and
         // /install.md all answer 404 from outside while the phone page keeps working, which looks like a
-        // tunnel fault and is not. Refuse to start and say which two settings to change.
+        // tunnel fault and is not.
         if (options.Mobile.LanPort > 0
             && (options.Mobile.LanPort == options.Tunnel.OriginPort || options.Mobile.LanPort == options.Server.Port))
         {
-            throw new InvalidOperationException(
-                "Mobile:LanPort (" + options.Mobile.LanPort + ") must differ from Tunnel:OriginPort ("
-                + options.Tunnel.OriginPort + ") and Server:Port (" + options.Server.Port + "): the phone page's "
-                + "local-network door and the tunnel's origin are told apart by port, so sharing one serves the "
-                + "wrong routes. Set Mobile:LanPort to 8788 or Tunnel:OriginPort to 8790.");
+            // A repair, not a refusal: the owner never edits this file, and a bridge that will not start is
+            // worse than one that starts on a different port. The value is written to the config so the
+            // tunnel keeps pointing at the same place on the next start.
+            var previous = options.Tunnel.OriginPort;
+            var moved = BridgeConfigLoader.FreePort(8790,
+                new[] { options.Server.Port, options.Mobile.LanPort, options.Tunnel.OriginPort });
+            options.Tunnel.OriginPort = moved;
+            var written = BridgeConfigLoader.TryPersistTunnelOriginPort(options.DataDirectory, moved);
+            logger.LogWarning(
+                "Tunnel:OriginPort was {Previous}, the same port as {Other}. Moved it to {Moved}{Written}: the "
+                + "tunnel's origin and the phone page's local-network door are told apart by port, and sharing "
+                + "one served the tunnel's routes to the phone page's gate, which answered 404 for /pair, /mcp "
+                + "and /install.md from outside.",
+                previous, options.Mobile.LanPort == previous ? "Mobile:LanPort" : "Server:Port", moved,
+                written ? " and wrote it to bridge.config.json" : " (the config file could not be written; set it there)");
         }
 
         var scheme = options.Server.RequireHttps ? "https" : "http";

@@ -156,22 +156,41 @@ public class InstallDocumentTests : IDisposable
     }
 
     [Fact]
-    public void The_host_refuses_to_start_when_the_phone_door_and_the_tunnel_door_share_a_port()
+    public async Task Two_doors_on_one_port_are_repaired_at_startup_and_written_to_the_config()
     {
         // The failure this prevents is silent and looks like a tunnel fault: both doors are loopback on the
         // same port, the route gate is chosen by port, and every agent-facing path answers 404 from outside
-        // while the phone page keeps working. One line at startup instead of an afternoon.
+        // while the phone page keeps working. The owner never edits the config file, so the repair lands
+        // there and the bridge starts - a bridge that will not start is worse than one on another port.
         var options = BridgeOptions.CreateDefault();
         options.DataDirectory = _directory;
         options.Server.Port = FreePort();
         options.Tunnel.OriginPort = FreePort();
         options.Mobile.LanPort = options.Tunnel.OriginPort;
+        var shared = options.Mobile.LanPort;
 
-        var error = Assert.Throws<InvalidOperationException>(
-            () => BridgeHost.Build(Array.Empty<string>(), options: options));
-        Assert.Contains("Mobile:LanPort", error.Message);
-        Assert.Contains("Tunnel:OriginPort", error.Message);
-        Assert.Single(error.Message.Split('\n'));
+        var built = BridgeHost.Build(Array.Empty<string>(), options: options);
+        try
+        {
+            await built.App.StartAsync();
+            Assert.NotEqual(shared, options.Tunnel.OriginPort);
+            Assert.NotEqual(options.Mobile.LanPort, options.Tunnel.OriginPort);
+            Assert.True(options.Tunnel.OriginPort >= 8790);
+
+            // And the next start reads the same value instead of repairing again.
+            var written = await File.ReadAllTextAsync(Bridge.Core.Configuration.BridgePaths.ConfigPath(_directory));
+            Assert.Contains("\"OriginPort\"", written);
+            Assert.Contains(options.Tunnel.OriginPort.ToString(), written);
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            var document = await http.GetAsync("http://127.0.0.1:" + options.Tunnel.OriginPort + "/install.md");
+            Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
     }
 
     [Fact]

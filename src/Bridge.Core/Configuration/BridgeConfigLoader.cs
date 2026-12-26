@@ -33,6 +33,57 @@ public static class BridgeConfigLoader
         return options;
     }
 
+    /// <summary>
+    /// The first port at or after <paramref name="start"/> that nothing on this machine is listening on and
+    /// that is not in <paramref name="avoid"/>.
+    /// </summary>
+    public static int FreePort(int start, IReadOnlyCollection<int> avoid)
+    {
+        for (var port = Math.Max(1, start); port < start + 200 && port <= 65535; port++)
+        {
+            if (avoid.Contains(port)) continue;
+            try
+            {
+                using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+                listener.Start();
+                listener.Stop();
+                return port;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                // Something holds it. Next.
+            }
+        }
+        return start;
+    }
+
+    /// <summary>
+    /// Writes one value into the config file, leaving every other key exactly as it was. The owner never
+    /// edits this file by hand, so a repair has to land here rather than in a sentence in a document.
+    /// </summary>
+    public static bool TryPersistTunnelOriginPort(string dataDirectory, int port)
+    {
+        try
+        {
+            var path = BridgePaths.ConfigPath(dataDirectory);
+            if (!File.Exists(path)) WriteDefaultConfigIfMissing(dataDirectory);
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)) as System.Text.Json.Nodes.JsonObject;
+            if (root is null) return false;
+            if (root["Tunnel"] is not System.Text.Json.Nodes.JsonObject tunnel)
+            {
+                tunnel = new System.Text.Json.Nodes.JsonObject();
+                root["Tunnel"] = tunnel;
+            }
+            tunnel["OriginPort"] = port;
+            File.WriteAllText(path, root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static string WriteDefaultConfigIfMissing(string dataDirectory)
     {
         var path = BridgePaths.ConfigPath(dataDirectory);

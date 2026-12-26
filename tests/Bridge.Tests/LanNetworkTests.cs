@@ -42,7 +42,9 @@ public sealed class LanNetworkTests
         Assert.False(LanNetwork.AllowsLanRoute(options, "/mcp"));
         Assert.False(LanNetwork.AllowsLanRoute(options, "/admin/mobile"));
         Assert.False(LanNetwork.AllowsLanRoute(options, "/health"));
-        Assert.False(LanNetwork.AllowsLanRoute(options, "/install.md"));
+        // The setup document is the one path on this port meant for a client rather than a phone: an agent on
+        // this network has to be able to read it, and it carries no secret.
+        Assert.True(LanNetwork.AllowsLanRoute(options, "/install.md"));
         Assert.False(LanNetwork.AllowsLanRoute(options, "/pair"));
     }
 
