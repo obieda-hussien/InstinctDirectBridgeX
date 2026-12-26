@@ -781,7 +781,7 @@ public static class MobilePage
             }
 
             MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
-            audit.Record("mobile", "mobile.upload", "received", target: Path.GetFileName(destination),
+            audit.Record("mobile", "mobile.upload", "received", target: System.IO.Path.GetFileName(destination),
                 detail: "a file from " + session.Label + " landed in the inbox (" + upload.Length + " bytes)");
             return Results.Redirect(Path, permanent: false);
         });
@@ -1105,7 +1105,9 @@ public static class MobilePage
     public const long MobileUploadMaxBytes = 64L * 1024 * 1024;
 
     /// <summary>Where a file from the phone lands: the same inbox a partner writes to, one directory.</summary>
-    public static string InboxDirectory(BridgeOptions options) => Path.Combine(options.DataDirectory, "inbox");
+    public static string InboxDirectory(BridgeOptions options) =>
+        // System.IO.Path, not Path: on this class Path is the page's own route.
+        System.IO.Path.Combine(options.DataDirectory, "inbox");
 
     /// <summary>The newest files in the inbox, for the phone's own "it arrived" line. Names and sizes only:
     /// the page never lists a directory it was not asked about, and never shows a path.</summary>
