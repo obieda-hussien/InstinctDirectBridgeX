@@ -72,7 +72,11 @@ public static class LanNetwork
     public static string? Url(BridgeOptions options)
     {
         var address = Address();
-        return address is null ? null : "http://" + address + ":" + options.Mobile.LanPort;
+        if (address is null) return null;
+        // The scheme follows the certificate: a phone needs a secure origin for the page's own crypto, and a
+        // bridge with no certificate (RequireHttps off) can only offer http.
+        var scheme = options.Server.RequireHttps ? "https" : "http";
+        return scheme + "://" + address + ":" + options.Mobile.LanPort;
     }
 
     /// <summary>The same address, at the page itself.</summary>

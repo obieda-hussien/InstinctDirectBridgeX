@@ -487,10 +487,13 @@ try {
     const lanOrigin = status.body?.lanOrigin || '';
     const lanPageUrl = status.body?.lanPageUrl || '';
     const lanPort = status.body?.lanPort || 0;
-    const origin = lanOrigin || ('http://127.0.0.1:' + lanPort);
+    const origin = lanOrigin || (status.body?.pageUrl || '').replace(/\/m$/, '') || ('https://127.0.0.1:' + lanPort);
     const pageUrl = lanPageUrl || (origin + '/m');
-    check(!!lanOrigin && /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(lanOrigin),
-      'the bridge hands out a private address on the local network', lanOrigin || '(none)');
+    // https, because the page needs a secure origin for its own crypto and its cookies. The certificate is
+    // this machine's own, so every request here is made the way a phone that has tapped through does.
+    check(!!lanOrigin && /^https:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(lanOrigin),
+      'the bridge hands out a private https address on the local network', lanOrigin || '(none)');
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
     check(lanPageUrl.endsWith('/m'), 'the address it hands out is the page itself', lanPageUrl || '(none)');
 
     // The port answers the phone page and nothing else: no admin API, no MCP endpoint, no setup document.
@@ -501,7 +504,9 @@ try {
 
     // A phone-shaped browser on that address, pairing the way a phone would: the code in the link, then
     // the page it lands on.
-    const lanContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+    const lanContext = await browser.newContext({
+      viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true
+    });
     const lanPage = await lanContext.newPage();
     try {
       const minted = await adminPost('/admin/mobile/pairing', {});

@@ -1377,7 +1377,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // machine answers the phone directly, and the tunnel is only for when he is away from it.
         var reach = string.IsNullOrWhiteSpace(mobile.LanPageUrl)
             ? ""
-            : "On the same WiFi open " + mobile.LanPageUrl + " - no tunnel needed. ";
+            : "On the same WiFi open " + mobile.LanPageUrl + " - no tunnel needed; the phone warns once about the "
+              + "certificate, and Advanced then Proceed gets past it. ";
         var outside = string.IsNullOrWhiteSpace(mobile.TunnelOrigin)
             ? ""
             : " From outside, " + mobile.TunnelOrigin + ".";

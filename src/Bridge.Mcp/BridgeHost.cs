@@ -77,8 +77,13 @@ public static class BridgeHost
         var bind = string.IsNullOrWhiteSpace(options.Server.BindAddress) ? "127.0.0.1" : options.Server.BindAddress;
         var listenUrl = $"{scheme}://{bind}:{options.Server.Port}";
 
+        // The certificate names the address a phone on this network opens, so the warning it shows once is
+        // "this machine signed this itself" rather than "this certificate is for another name".
+        var lanAddresses = options.Mobile.LanEnabled
+            ? Bridge.Mcp.Security.LanNetwork.Candidates().Select(c => c.Address).ToList()
+            : null;
         var certificate = options.Server.RequireHttps
-            ? CertificateStore.Ensure(BridgePaths.CertificateDirectory(options.DataDirectory))
+            ? CertificateStore.Ensure(BridgePaths.CertificateDirectory(options.DataDirectory), null, lanAddresses)
             : null;
         if (certificate is not null)
             logger.LogInformation("TLS certificate thumbprint {Thumbprint}", certificate.Thumbprint);
@@ -114,7 +119,18 @@ public static class BridgeHost
                 // the bridge restarted; while it is off every request on this port answers 404, exactly as
                 // the page's own path does on the loopback listener.
                 if (options.Mobile.LanEnabled && options.Mobile.LanPort > 0 && options.Mobile.LanPort != options.Server.Port)
-                    kestrel.Listen(IPAddress.Any, options.Mobile.LanPort);
+                {
+                    kestrel.Listen(IPAddress.Any, options.Mobile.LanPort, listen =>
+                    {
+                        // https, not http, and for a reason that has nothing to do with the tunnel: a browser
+                        // only offers WebCrypto, service workers and a secure cookie on a secure origin, and
+                        // a plain-http page on 192.168.x.y is not one. The phone page is built on all three,
+                        // so the honest options were a certificate the phone has to be told to trust once, or
+                        // a second page written for an origin without crypto. This is the one that keeps one
+                        // code path and the sealed envelope intact.
+                        if (certificate is not null) listen.UseHttps(certificate);
+                    });
+                }
             });
         }
         else

@@ -63,7 +63,9 @@ public sealed class LanNetworkTests
         }
 
         var parsed = new Uri(url);
-        Assert.Equal("http", parsed.Scheme);
+        // https when the bridge has a certificate: a browser only offers WebCrypto, service workers and a
+        // secure cookie on a secure origin, and the page is built on all three.
+        Assert.Equal(options.Server.RequireHttps ? "https" : "http", parsed.Scheme);
         Assert.Equal(options.Mobile.LanPort, parsed.Port);
         Assert.True(LanNetwork.IsPrivate(IPAddress.Parse(parsed.Host)), url);
         Assert.Equal(url + "/m", LanNetwork.PageUrl(options));
@@ -102,7 +104,7 @@ public sealed class LanNetworkTests
         var origin = LanNetwork.Url(options);
         if (origin is null) return;
 
-        Assert.StartsWith("http://", origin);
+        Assert.StartsWith(options.Server.RequireHttps ? "https://" : "http://", origin);
         Assert.DoesNotContain("127.0.0.1", origin);
         Assert.DoesNotContain("localhost", origin);
     }

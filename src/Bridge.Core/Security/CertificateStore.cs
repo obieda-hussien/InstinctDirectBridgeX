@@ -18,18 +18,33 @@ public static class CertificateStore
     public static string PasswordPath(string certificateDirectory) => Path.Combine(certificateDirectory, PasswordFileName);
     public static string ThumbprintPath(string certificateDirectory) => Path.Combine(certificateDirectory, ThumbprintFileName);
 
-    /// <summary>Creates the certificate on first use and returns the loaded instance with its private key.</summary>
-    public static X509Certificate2 Ensure(string certificateDirectory, string? subjectName = null)
+    /// <summary>
+    /// Creates the certificate on first use and returns the loaded instance with its private key.
+    ///
+    /// <paramref name="addresses"/> are the local-network addresses the phone page answers on. They are in
+    /// the certificate's subject alternative names, and a stored certificate that does not cover them is
+    /// replaced: a phone opening the page over https is warned about a certificate it cannot trust either
+    /// way, but "this certificate is for another name" is a different and worse warning than "this machine
+    /// signed this itself", and it arrives every time the address changes with DHCP.
+    /// </summary>
+    public static X509Certificate2 Ensure(string certificateDirectory, string? subjectName = null,
+        IReadOnlyCollection<IPAddress>? addresses = null)
     {
         Directory.CreateDirectory(certificateDirectory);
         var pfx = PfxPath(certificateDirectory);
         var passPath = PasswordPath(certificateDirectory);
 
         if (File.Exists(pfx) && File.Exists(passPath))
-            return Load(certificateDirectory);
+        {
+            var existing = Load(certificateDirectory);
+            if (Covers(existing, addresses)) return existing;
+            // The private key stays in the key store this profile owns; only the certificate is replaced.
+            try { File.Delete(pfx); } catch { /* a certificate that cannot be replaced is still usable */ }
+            if (File.Exists(pfx)) return existing;
+        }
 
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var certificate = CreateSelfSigned(subjectName ?? "Instinct Direct Bridge X");
+        var certificate = CreateSelfSigned(subjectName ?? "Instinct Direct Bridge X", addresses);
         var bytes = certificate.Export(X509ContentType.Pfx, password);
         File.WriteAllBytes(pfx, bytes);
         WriteSecret(passPath, password);
@@ -78,7 +93,29 @@ public static class CertificateStore
         return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
     }
 
-    private static X509Certificate2 CreateSelfSigned(string subject)
+    /// <summary>Whether the certificate already names every address the phone page answers on.</summary>
+    private static bool Covers(X509Certificate2 certificate, IReadOnlyCollection<IPAddress>? addresses)
+    {
+        if (addresses is null || addresses.Count == 0) return true;
+        var san = certificate.Extensions
+            .OfType<X509SubjectAlternativeNameExtension>()
+            .FirstOrDefault();
+        if (san is null) return false;
+        foreach (var address in addresses)
+        {
+            try
+            {
+                if (!san.EnumerateIPAddresses().Any(ip => ip.Equals(address))) return false;
+            }
+            catch (CryptographicException)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static X509Certificate2 CreateSelfSigned(string subject, IReadOnlyCollection<IPAddress>? addresses = null)
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=" + subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -88,6 +125,11 @@ public static class CertificateStore
         san.AddDnsName(Environment.MachineName);
         san.AddIpAddress(IPAddress.Loopback);
         san.AddIpAddress(IPAddress.IPv6Loopback);
+        // The address a phone on this WiFi opens, so the certificate it is shown names the address it is on.
+        foreach (var address in addresses ?? Array.Empty<IPAddress>())
+        {
+            if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) san.AddIpAddress(address);
+        }
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
             new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, critical: false));
