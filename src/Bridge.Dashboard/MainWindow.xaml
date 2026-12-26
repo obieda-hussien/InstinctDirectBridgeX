@@ -453,7 +453,7 @@
                                 <TextBlock Text="{Binding TunnelStateText}" Foreground="{Binding TunnelStateBrush}"
                                            FontSize="18" FontWeight="Bold" Margin="0,6,0,4" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
-                                           Text="The bridge always listens on 127.0.0.1 only. Turning the tunnel on starts an outbound client (ngrok) that publishes a public address; turning it off kills that client and then checks whether the bridge still answers there." />
+                                           Text="The tunnel is the way in from outside this network, and it is optional: a phone on the same WiFi reaches the phone page directly. Turning it on starts an outbound client (ngrok) that publishes a public address; turning it off kills that client and then checks whether the bridge still answers there." />
                                 <TextBlock Text="PROVIDER" Style="{StaticResource CardLabel}" Margin="0,12,0,0" />
                                 <TextBlock Text="{Binding TunnelProvider}" FontFamily="Consolas" FontSize="13" Margin="0,4,0,0" />
                                 <TextBlock Text="PUBLIC ADDRESS" Style="{StaticResource CardLabel}" Margin="0,12,0,0" />

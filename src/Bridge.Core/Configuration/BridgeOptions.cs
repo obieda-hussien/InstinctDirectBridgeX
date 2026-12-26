@@ -31,6 +31,23 @@ public sealed class MobileOptions
     /// A phone that is used rotates its token and the clock starts again, so the owner never notices.
     /// </summary>
     public int TokenLifetimeHours { get; set; } = 1;
+
+    /// <summary>
+    /// The port the phone page answers on across the local network.
+    ///
+    /// This is the primary path: a phone on the same WiFi talks to this machine directly, with no public
+    /// address in the middle. It is a second listener with its own route list - the phone page and nothing
+    /// else - and it answers only clients on this machine's own subnet. The tunnel stays the way to reach
+    /// the page from outside, and it is the optional one.
+    /// </summary>
+    public int LanPort { get; set; } = 8788;
+
+    /// <summary>
+    /// Whether the local-network listener is opened at all. On by default because it is the path that
+    /// needs nothing else: no account, no provider, no exposure to the internet. It still answers 404 for
+    /// everything while the page itself is off, so the two switches are separate on purpose.
+    /// </summary>
+    public bool LanEnabled { get; set; } = true;
 }
 
 public sealed class ServerOptions

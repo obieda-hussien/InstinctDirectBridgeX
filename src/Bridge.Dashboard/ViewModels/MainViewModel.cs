@@ -1289,12 +1289,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void RefreshPairingQr()
     {
-        var link = Services.PairingQr.LinkFor(TunnelOrigin, MobilePairingCode);
+        // The local network first. A phone on the same WiFi opens this machine directly, so the picture
+        // carries that address and nothing else has to be running for it to work. The tunnel is only the
+        // origin when there is no local address to give.
+        var origin = MobileLanOrigin.Length > 0 ? MobileLanOrigin : TunnelOrigin;
+        var link = Services.PairingQr.LinkFor(origin, MobilePairingCode);
         if (link.Length == 0)
         {
             PairingQr = null;
-            PairingQrHint = string.IsNullOrWhiteSpace(TunnelOrigin)
-                ? "The code above is typed on the phone. A QR appears once the tunnel has a public address."
+            PairingQrHint = string.IsNullOrWhiteSpace(origin)
+                ? "The code above is typed on the phone. A QR appears once this machine has an address on your network."
                 : "Press New code for a code a phone can scan.";
             return;
         }
@@ -1304,6 +1308,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? "Scan this with a phone camera to pair without typing anything."
             : "This build could not draw the code as a QR; the code above still pairs the phone.";
     }
+
+    /// <summary>
+    /// The address a phone on this WiFi opens. Empty when this machine has no private address to give, in
+    /// which case the tunnel origin is used instead.
+    /// </summary>
+    private string _mobileLanOrigin = "";
+    public string MobileLanOrigin { get => _mobileLanOrigin; private set => Set(ref _mobileLanOrigin, value); }
 
     /// <summary>The public origin an agent outside this machine has to use. Empty when the tunnel has
     /// never run and has no configured hostname, in which case the prompt would be useless.</summary>
@@ -1321,6 +1332,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             MobileState = "off";
             MobileLink = "-";
+            MobileLanOrigin = "";
             MobilePairingCode = "";
             RefreshPairingQr();
             MobileHint = "The page is off, so nothing answers at its address. Press Enable phone page: it turns the page on "
@@ -1333,7 +1345,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
             ? "The phone page is on."
             : "The phone page is on. This phone session ends " + FriendlyTime(mobile.ExpiresAt) + ".";
-        MobileLink = string.IsNullOrWhiteSpace(mobile.Url) ? "-" : mobile.Url!;
+        MobileLanOrigin = (mobile.LanOrigin ?? "").TrimEnd('/');
+        // The address line shows the link a phone opens, and with the local network first that link now
+        // begins with the address he types: http://192.168.x.y:8788/m/pair/CODE. With no code in hand the
+        // line shows the page itself, which is the other thing worth reading off this window.
+        MobileLink = !string.IsNullOrWhiteSpace(mobile.Url) ? mobile.Url!
+            : !string.IsNullOrWhiteSpace(mobile.LanPageUrl) ? mobile.LanPageUrl!
+            : !string.IsNullOrWhiteSpace(mobile.PageUrl) ? mobile.PageUrl!
+            : "-";
         MobilePairingCode = mobile.PairingCode ?? "";
         RefreshPairingQr();
 
@@ -1354,11 +1373,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // "expires 2026-12-26T05:39:59.5068438+00:00", which is the same defect as the clipped line above it,
         // one sentence further down. When the bridge sends no time, the sentence says so without a hole.
         var codeExpiry = FriendlyTime(mobile.PairingExpiresAt);
-        MobileHint = string.IsNullOrWhiteSpace(mobile.PairingCode)
+        // Where to open it comes first, in the sentence the owner actually reads: on the same WiFi this
+        // machine answers the phone directly, and the tunnel is only for when he is away from it.
+        var reach = string.IsNullOrWhiteSpace(mobile.LanPageUrl)
+            ? ""
+            : "On the same WiFi open " + mobile.LanPageUrl + " - no tunnel needed. ";
+        var outside = string.IsNullOrWhiteSpace(mobile.TunnelOrigin)
+            ? ""
+            : " From outside, " + mobile.TunnelOrigin + ".";
+        MobileHint = reach + (string.IsNullOrWhiteSpace(mobile.PairingCode)
             ? "Press New code for a code to type on the phone."
             : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
               + (codeExpiry.Length == 0 ? "expires shortly." : "expires " + codeExpiry + ".")
-              + " The phone then keeps its own session until it expires.";
+              + " The phone then keeps its own session until it expires.") + outside;
     }
 
     private async Task RevokeMobileSessionAsync(string id)

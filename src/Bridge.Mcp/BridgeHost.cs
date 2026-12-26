@@ -85,9 +85,11 @@ public static class BridgeHost
 
         if (IPAddress.TryParse(bind, out var bindAddress))
         {
-            // Two listeners, deliberately. The main one serves the dashboard's admin API and is loopback
-            // only. The second one exists solely as the tunnel's origin and refuses the admin API in
-            // middleware below, so a tunnel cannot carry anyone to the dashboard surface.
+            // Three listeners, deliberately, each with one job. The main one serves the dashboard's admin
+            // API and is loopback only. The second exists solely as the tunnel's origin. The third is the
+            // phone's own door on the local network - the path that needs no public address and no third
+            // party - and it serves nothing but the phone page. Both restricted listeners refuse
+            // everything else in middleware below, so neither can carry anyone to the dashboard surface.
             builder.WebHost.ConfigureKestrel(kestrel =>
             {
                 void Listen(IPAddress address, int port)
@@ -101,6 +103,18 @@ public static class BridgeHost
                 Listen(bindAddress, options.Server.Port);
                 if (IPAddress.IsLoopback(bindAddress))
                     Listen(IPAddress.Loopback, options.Tunnel.OriginPort);
+
+                // Plain http on purpose: a phone has no way to trust a certificate this machine signed for
+                // an address that changes with DHCP, and a browser warning on every visit is not a path
+                // anyone keeps using. The page seals its contents to the phone's own key, the session is
+                // short-lived, and this listener only ever answers the phone page - but the connection is
+                // not encrypted, so it is offered on the owner's own network and said plainly.
+                //
+                // The listener exists whether or not the page is on, so turning the page on does not need
+                // the bridge restarted; while it is off every request on this port answers 404, exactly as
+                // the page's own path does on the loopback listener.
+                if (options.Mobile.LanEnabled && options.Mobile.LanPort > 0 && options.Mobile.LanPort != options.Server.Port)
+                    kestrel.Listen(IPAddress.Any, options.Mobile.LanPort);
             });
         }
         else
@@ -217,6 +231,22 @@ public static class BridgeHost
                     return;
                 }
             }
+
+            // The phone's door on the local network answers the phone page and nothing else, and only to
+            // a client on this machine's own network. Both halves matter: the port is reachable from the
+            // WiFi, so the route list is what keeps the admin API and the MCP endpoint off it, and the
+            // subnet check is what keeps it off a network this machine happens to be joined to as a guest.
+            if (context.Connection.LocalPort == options.Mobile.LanPort && options.Mobile.LanPort > 0)
+            {
+                if (!Bridge.Mcp.Security.LanNetwork.OnThisNetwork(
+                        context.Connection.LocalIpAddress, context.Connection.RemoteIpAddress)
+                    || !Bridge.Mcp.Security.LanNetwork.AllowsLanRoute(options, context.Request.Path))
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+            }
+
             await next(context);
         });
 

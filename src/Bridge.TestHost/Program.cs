@@ -17,6 +17,9 @@ var overrides = new Dictionary<string, string?>
     ["Server:RequireHttps"] = https ? "true" : "false",
     // Each harness instance needs its own tunnel-origin port, or two hosts on one machine collide.
     ["Tunnel:OriginPort"] = Arg("--origin-port") ?? (int.Parse(port) + 1).ToString(),
+    // And its own port for the phone's local-network listener, for the same reason: two harnesses on one
+    // machine would otherwise fight over the default one and the second would not start.
+    ["Mobile:LanPort"] = Arg("--lan-port") ?? (int.Parse(port) + 2).ToString(),
     ["Logging:WriteFiles"] = "false",
     ["Logging:Level"] = "Warning"
 };

@@ -28,6 +28,14 @@ function check(ok, what, detail) {
   else { console.log('  FAILED: ' + what + (detail ? ' :: ' + detail : '')); failures++; }
 }
 
+async function adminGet(path) {
+  const response = await fetch(baseUrl + path, { headers: admin });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { /* not json */ }
+  return { status: response.status, body: parsed, text };
+}
+
 async function adminPost(path, body) {
   const response = await fetch(baseUrl + path, { method: 'POST', headers: admin, body: JSON.stringify(body ?? {}) });
   const text = await response.text();
@@ -468,6 +476,56 @@ try {
       check(/Create pairing code/.test(spentBody) && /Pairing &amp; Access|Pairing & Access/.test(spentBody),
         'the spent page says where to get a new code instead of a dead end', spentBody.slice(0, 160));
     }
+  }
+
+  // The local network: the path a phone on the same WiFi takes, with no tunnel and no third party in it.
+  // This is the one the owner is told to use, so it is the one that has to be proved in a browser - the
+  // listener, the address the bridge hands out, the pairing flow on that address, and the fact that the
+  // port answers the phone page and nothing else.
+  {
+    const status = await adminGet('/admin/mobile');
+    const lanOrigin = status.body?.lanOrigin || '';
+    const lanPageUrl = status.body?.lanPageUrl || '';
+    const lanPort = status.body?.lanPort || 0;
+    const origin = lanOrigin || ('http://127.0.0.1:' + lanPort);
+    const pageUrl = lanPageUrl || (origin + '/m');
+    check(!!lanOrigin && /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(lanOrigin),
+      'the bridge hands out a private address on the local network', lanOrigin || '(none)');
+    check(lanPageUrl.endsWith('/m'), 'the address it hands out is the page itself', lanPageUrl || '(none)');
+
+    // The port answers the phone page and nothing else: no admin API, no MCP endpoint, no setup document.
+    for (const path of ['/admin/mobile', '/mcp', '/install.md', '/health']) {
+      const refused = await fetch(origin + path, { redirect: 'manual' });
+      check(refused.status === 404, 'the local-network port refuses ' + path, String(refused.status));
+    }
+
+    // A phone-shaped browser on that address, pairing the way a phone would: the code in the link, then
+    // the page it lands on.
+    const lanContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+    const lanPage = await lanContext.newPage();
+    try {
+      const minted = await adminPost('/admin/mobile/pairing', {});
+      const code = minted.body?.pairingCode;
+      check(!!code, 'the bridge minted a code for the local-network pass', JSON.stringify(minted.body).slice(0, 120));
+      if (code) {
+        await lanPage.goto(origin + '/m/pair/' + encodeURIComponent(code), { waitUntil: 'domcontentloaded' });
+        await lanPage.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
+        const landed = lanPage.url();
+        const body = (await lanPage.textContent('body')) || '';
+        check(new URL(landed).pathname === '/m' && new URL(landed).port === String(lanPort),
+          'a phone on the local network pairs and lands on the page', landed + ' :: ' + body.replace(/\s+/g, ' ').slice(0, 200));
+        await lanPage.waitForFunction(() => {
+          const element = document.getElementById('key-state');
+          return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
+        }, { timeout: 15000 }).catch(() => {});
+        const keyState = (await lanPage.textContent('#key-state')) || '';
+        check(/holds a signing key/.test(keyState),
+          'the same browser generates its key and the bridge accepts it over the local network', keyState);
+        const rendered = (await lanPage.textContent('body')) || '';
+        check(!/Open the pairing code/.test(rendered) && !/did not finish loading/.test(rendered),
+          'the page fills in on the local-network address instead of a skeleton', rendered.replace(/\s+/g, ' ').slice(0, 200));
+      }
+    } finally { await lanContext.close(); }
   }
 
   // A scanned code is spent the moment it is used: the same link again must not pair a second phone.

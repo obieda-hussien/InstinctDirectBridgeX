@@ -33,17 +33,33 @@ public static class AdminEndpoints
         var code = options.Mobile.Enabled ? MobilePairingCodeStore.Read(options.DataDirectory) : null;
         if (code is not null && code.IsExpired(now)) code = null;
 
+        // The address the owner is told to open, and it is the local network first: a phone on the same
+        // WiFi talks to this machine directly, with no public address and no third party in the path. The
+        // tunnel is the way to reach the same page from outside, so it is offered as that - and only while
+        // it is actually running. Loopback is the last resort, and it is useless to a phone: it is there so
+        // the dashboard always has something true to show.
+        var lanOrigin = options.Mobile.Enabled && options.Mobile.LanEnabled
+            ? Bridge.Mcp.Security.LanNetwork.Url(options)
+            : null;
+        var tunnelOrigin = tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl)
+            ? tunnel.PublicUrl!.TrimEnd('/')
+            : null;
+        var origin = lanOrigin ?? tunnelOrigin ?? ("http://127.0.0.1:" + options.Server.Port);
+
         string? url = null;
         if (code is not null)
-        {
-            var origin = tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl)
-                ? tunnel.PublicUrl.TrimEnd('/')
-                : "http://127.0.0.1:" + options.Server.Port;
             url = origin + Bridge.Mcp.Public.MobilePage.PairPath + "/" + code.Code;
-        }
+
         return new
         {
             enabled = options.Mobile.Enabled,
+            origin,
+            pageUrl = origin + Bridge.Mcp.Public.MobilePage.Path,
+            lanOrigin,
+            lanPageUrl = lanOrigin is null ? null : lanOrigin + Bridge.Mcp.Public.MobilePage.Path,
+            lanPort = options.Mobile.LanPort,
+            lanEnabled = options.Mobile.LanEnabled,
+            tunnelOrigin,
             lifetimeDays = Math.Max(1, options.Mobile.TokenLifetimeHours / 24), lifetimeHours = options.Mobile.TokenLifetimeHours,
             expiresAt = sessions.Count == 0 ? null : sessions.Min(s => s.ExpiresAt).ToString("O"),
             pairingCode = code?.Code,
