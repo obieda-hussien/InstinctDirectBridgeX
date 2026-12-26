@@ -1346,11 +1346,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (MobileSessions.Count == 0) MobileSessions.Add(new MobileSessionRow("", "No phone is paired.", "", new RelayCommand(() => { })));
         // New code issues a fresh code; it does not touch a session a phone already holds. Saying otherwise
         // in this line would be a claim about a button that does not do it.
+        // A friendly time, not the ISO stamp the bridge sends. The card printed
+        // "expires 2026-12-26T05:39:59.5068438+00:00", which is the same defect as the clipped line above it,
+        // one sentence further down. When the bridge sends no time, the sentence says so without a hole.
+        var codeExpiry = FriendlyTime(mobile.PairingExpiresAt);
         MobileHint = string.IsNullOrWhiteSpace(mobile.PairingCode)
             ? "Press New code for a code to type on the phone."
             : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
-              + "expires " + (mobile.PairingExpiresAt ?? "shortly") + ". The phone then keeps its own session "
-              + "until it expires.";
+              + (codeExpiry.Length == 0 ? "expires shortly." : "expires " + codeExpiry + ".")
+              + " The phone then keeps its own session until it expires.";
     }
 
     private async Task RevokeMobileSessionAsync(string id)
@@ -1376,7 +1380,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try
         {
             System.Windows.Clipboard.SetText(mobile.Url!);
-            MobileHint = "Link copied. It expires " + (mobile.ExpiresAt ?? "on its own") + ".";
+            var linkExpiry = FriendlyTime(mobile.ExpiresAt);
+            MobileHint = linkExpiry.Length == 0
+                ? "Link copied. It expires on its own."
+                : "Link copied. It expires " + linkExpiry + ".";
         }
         catch (Exception error)
         {
