@@ -1250,6 +1250,42 @@ public static class MobilePage
         _ => "failed"
     };
 
+    /// <summary>
+    /// Where one of the owner's instructions has got to, in one line: the word and the time it has been
+    /// there. The store keeps three timestamps, so the sentence can be exact instead of "recently".
+    /// </summary>
+    internal static (string Word, string Timing, string Tone) CommandProgress(
+        Bridge.Core.Security.MobileCommand command, DateTimeOffset now)
+    {
+        var queued = Ago(command.CreatedAt.ToString("O"), now);
+        switch (command.State)
+        {
+            case Bridge.Core.Security.MobileCommandStore.Pending:
+                return ("waiting for the agent", queued.Length == 0 ? "just now" : "sent " + queued, "warn");
+            case Bridge.Core.Security.MobileCommandStore.Claimed:
+                var taken = Ago(command.ClaimedAt?.ToString("O"), now);
+                return ("the agent is on it", taken.Length == 0 ? "just now" : "started " + taken, "warn");
+            case Bridge.Core.Security.MobileCommandStore.Done:
+                var took = Between(command.CreatedAt, command.FinishedAt);
+                return ("done", took.Length == 0 ? "finished" : "finished in " + took, "ok");
+            default:
+                var failedAfter = Between(command.CreatedAt, command.FinishedAt);
+                return ("failed", failedAfter.Length == 0 ? "failed" : "failed after " + failedAfter, "bad");
+        }
+    }
+
+    /// <summary>How long something took, in the units a phone screen has room for. Empty when unknown.</summary>
+    internal static string Between(DateTimeOffset from, DateTimeOffset? to)
+    {
+        if (to is null) return "";
+        var delta = to.Value - from;
+        if (delta < TimeSpan.Zero) delta = TimeSpan.Zero;
+        if (delta < TimeSpan.FromMinutes(1)) return Math.Max(1, (int)delta.TotalSeconds) + "s";
+        if (delta < TimeSpan.FromHours(1)) return (int)delta.TotalMinutes + "m";
+        if (delta < TimeSpan.FromDays(1)) return (int)delta.TotalHours + "h " + delta.Minutes + "m";
+        return (int)delta.TotalDays + "d";
+    }
+
     /// <summary>How long ago a stored timestamp was, in the units a phone screen has room for.</summary>
     private static string Ago(string? timestamp, DateTimeOffset now)
     {
@@ -1912,6 +1948,16 @@ public static class MobilePage
         ol.steps li.ok:before{background:var(--ok)}
         ol.steps li.warn:before{background:var(--warn);box-shadow:0 0 0 3px rgba(232,177,63,.18)}
         ol.steps li.bad:before{background:var(--bad)}
+        /* A task's own progress: the bar is the glance, the counter is the fact. Named pbar because the
+           page header is the element called "bar", and a progress rule on that name would shrink it to six
+           pixels and hide the device name. */
+        .pbar{height:6px;border-radius:999px;background:var(--card2);overflow:hidden;margin:10px 0 4px}
+        .pbar>span{display:block;height:100%;border-radius:999px;background:#5ad4d4}
+        .pbar.done>span{background:var(--ok)}
+        .pbar.failed>span{background:var(--bad)}
+        .progress{font-size:12.5px;color:var(--dim);margin:0 0 2px}
+        /* One line per instruction the owner sent from the phone: where it is, and how long it has been there. */
+        .cmdline{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:12.5px;color:var(--dim)}
         details.log{margin-top:11px}
         details.log summary{cursor:pointer;color:var(--dim);font-size:13px;list-style:none;min-height:32px;display:flex;align-items:center}
         details.log summary::-webkit-details-marker{display:none}
@@ -1995,6 +2041,7 @@ public static class MobilePage
     {
         if (view.ThroughTunnel) view = Redact(view);
         var uptime = TimeSpan.FromSeconds(Math.Max(0, view.UptimeSeconds));
+        var now = DateTimeOffset.UtcNow;
         var html = new StringBuilder();
 
         // The bar carries the device name, so it is part of the sealed fragment and not of the shell: the
@@ -2058,6 +2105,19 @@ public static class MobilePage
                     .Append("</code><span class=\"meta\">").Append(H(task.Age)).Append("</span></div>");
                 if (task.Steps.Count > 0)
                 {
+                    // How far through it is, as a number and as a bar. A phone exists to answer "is it
+                    // moving", and a list of steps answers that only if the owner counts them himself.
+                    var finished = task.Steps.Count(step => step.State is "completed" or "failed");
+                    var total = task.Steps.Count;
+                    var percent = total == 0 ? 0 : (int)Math.Round(finished * 100.0 / total);
+                    var barClass = task.State is "completed" ? "pbar done" : task.State is "failed" ? "pbar failed" : "pbar";
+                    html.Append("<div class=\"").Append(barClass)
+                        .Append("\" role=\"progressbar\" aria-valuenow=\"").Append(finished)
+                        .Append("\" aria-valuemin=\"0\" aria-valuemax=\"").Append(total)
+                        .Append("\" aria-label=\"step ").Append(finished).Append(" of ").Append(total)
+                        .Append("\"><span style=\"width:").Append(percent).Append("%\"></span></div>")
+                        .Append("<p class=\"progress\">").Append(finished).Append(" of ").Append(total)
+                        .Append(total == 1 ? " step" : " steps").Append("</p>");
                     html.Append("<ol class=\"steps\">");
                     foreach (var step in task.Steps)
                     {
@@ -2095,7 +2155,13 @@ public static class MobilePage
             foreach (var command in view.Commands)
             {
                 html.Append("<div class=\"req\"><p class=\"ask\" dir=\"auto\">").Append(H(command.Text)).Append("</p>");
-                html.Append("<div class=\"actions\"><span class=\"count\">").Append(H(StateWord(command))).Append("</span></div>");
+                // One line, the same shape as a task's: what it is doing and how long it has been doing it.
+                // "waiting for the agent" alone does not say whether that is ten seconds or ten minutes, and
+                // that difference is the whole question when the owner is away from the machine.
+                var progress = CommandProgress(command, now);
+                html.Append("<div class=\"cmdline\"><span class=\"pill ").Append(progress.Tone).Append("\">")
+                    .Append(H(progress.Word)).Append("</span><span class=\"meta\">").Append(H(progress.Timing))
+                    .Append("</span></div>");
                 if (!string.IsNullOrWhiteSpace(command.Result))
                     html.Append("<p class=\"ask\" dir=\"auto\">").Append(H(command.Result)).Append("</p>");
                 html.Append("</div>");

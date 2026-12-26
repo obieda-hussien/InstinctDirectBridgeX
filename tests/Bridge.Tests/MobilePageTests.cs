@@ -174,6 +174,64 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void A_running_task_says_how_many_steps_it_is_through()
+    {
+        // A list of steps answers "is it moving" only if the owner counts them himself. The counter and the
+        // bar are the same fact twice: one to read, one to glance at.
+        var steps = new[]
+        {
+            new Bridge.Mcp.Admin.ProgressStep(1, "read the file", "completed", "2m ago"),
+            new Bridge.Mcp.Admin.ProgressStep(2, "summarise it", "completed", "1m ago"),
+            new Bridge.Mcp.Admin.ProgressStep(3, "write the notes", "running", "now")
+        };
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
+            Array.Empty<MobileSession>(), Array.Empty<MobileDevice>(), Array.Empty<MobileAction>(),
+            Progress: new[] { new Bridge.Mcp.Admin.TaskProgress("task-1", "shell.run", "running", "now", steps,
+                Array.Empty<string>()) });
+
+        var html = MobilePage.Render(view);
+        Assert.Contains("role=\"progressbar\"", html);
+        Assert.Contains("aria-valuenow=\"2\"", html);
+        Assert.Contains("aria-valuemax=\"3\"", html);
+        Assert.Contains("2 of 3 steps", html);
+        Assert.Contains("width:67%", html);
+        // The header's own bar is the page's device line: the progress rule must not be the one styling it.
+        Assert.DoesNotContain("class=\"bar\"><span", html);
+    }
+
+    [Fact]
+    public void A_command_from_the_phone_shows_where_it_got_to_and_how_long_it_has_been_there()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var waiting = new Bridge.Core.Security.MobileCommand("cmd-1", "check the build", "phone", now.AddMinutes(-3),
+            Bridge.Core.Security.MobileCommandStore.Pending);
+        var claimed = new Bridge.Core.Security.MobileCommand("cmd-2", "run the tests", "phone", now.AddMinutes(-5),
+            Bridge.Core.Security.MobileCommandStore.Claimed, ClaimedAt: now.AddMinutes(-2));
+        var done = new Bridge.Core.Security.MobileCommand("cmd-3", "list the files", "phone", now.AddMinutes(-9),
+            Bridge.Core.Security.MobileCommandStore.Done, ClaimedAt: now.AddMinutes(-8), FinishedAt: now.AddMinutes(-7), Ok: true);
+        var failed = new Bridge.Core.Security.MobileCommand("cmd-4", "delete it", "phone", now.AddMinutes(-9),
+            Bridge.Core.Security.MobileCommandStore.Failed, ClaimedAt: now.AddMinutes(-8), FinishedAt: now.AddMinutes(-6), Ok: false);
+
+        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
+            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
+            Array.Empty<MobileSession>(), Array.Empty<MobileDevice>(), Array.Empty<MobileAction>(),
+            Commands: new[] { waiting, claimed, done, failed });
+
+        var html = MobilePage.Render(view);
+        Assert.Contains("waiting for the agent", html);
+        Assert.Contains("sent 3m ago", html);
+        Assert.Contains("the agent is on it", html);
+        Assert.Contains("started 2m ago", html);
+        Assert.Contains("finished in 2m", html);
+        Assert.Contains("failed after 3m", html);
+
+        // And the words are the store's own states, not a guess about them.
+        Assert.Equal("the agent is on it", MobilePage.CommandProgress(claimed, now).Word);
+        Assert.Equal("done", MobilePage.CommandProgress(done, now).Word);
+    }
+
+    [Fact]
     public void The_session_token_is_read_under_the_name_the_cookie_actually_has()
     {
         // The name depends on the scheme: https carries __Host-bridge_mobile, plain http the unprefixed one.
