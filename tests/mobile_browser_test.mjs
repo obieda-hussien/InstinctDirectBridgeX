@@ -20,6 +20,10 @@ if (!baseUrl || !mobileCode || !adminToken) {
   process.exit(2);
 }
 
+// The bridge serves https with a certificate it signed itself, which is exactly what a phone is asked to
+// accept once. This script accepts it the same way: every fetch here goes to that certificate.
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
 const admin = { 'X-Bridge-Admin-Token': adminToken, 'Content-Type': 'application/json' };
 let failures = 0;
 
@@ -84,7 +88,7 @@ if (!asked) { process.exit(1); }
 
 const browser = await chromium.launch();
 // A phone, not a desktop: 360 CSS pixels wide is the screen this page is designed for.
-const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
 const page = await context.newPage();
 
 try {
@@ -352,7 +356,7 @@ try {
   try {
     const state = await context.storageState();
 
-    const noScript = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noScript = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state, ignoreHTTPSErrors: true });
     const noScriptPage = await noScript.newPage();
     try {
       await noScript.route('**/m/app.js', (route) => route.fulfill({
@@ -366,7 +370,7 @@ try {
 
     // The one that actually bites: the state-key registration comes back as a warning page. Without the
     // skip header every later call is 409 and the page can never fill in - which is the skeleton he saw.
-    const noKey = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noKey = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state, ignoreHTTPSErrors: true });
     const noKeyPage = await noKey.newPage();
     try {
       await noKey.route('**/m/statekey', (route) => route.fulfill({
@@ -381,7 +385,7 @@ try {
         'a blocked key registration ends in a sentence, not a skeleton', (said || '').slice(0, 200));
     } finally { await noKey.close(); }
 
-    const noData = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noData = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state, ignoreHTTPSErrors: true });
     const noDataPage = await noData.newPage();
     try {
       await noData.route('**/m/state.json', (route) => route.fulfill({
@@ -415,7 +419,7 @@ try {
   const scanCode = scanned.body?.pairingCode;
   check(!!scanCode, 'the bridge minted a code for the QR path', JSON.stringify(scanned.body).slice(0, 200));
   if (scanCode) {
-    const freshContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+    const freshContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
     const scanPage = await freshContext.newPage();
     try {
       // The address a QR would carry, followed exactly: the fragment never leaves this browser.
@@ -462,7 +466,7 @@ try {
       const second = await fetch(link, { redirect: 'manual' });
       check(second.status === 200, 'a second fetch of the same link still works, because nothing was spent', String(second.status));
 
-      const linkContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+      const linkContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
       const linkPage = await linkContext.newPage();
       try {
         await linkPage.goto(link, { waitUntil: 'domcontentloaded' });
@@ -493,7 +497,6 @@ try {
     // this machine's own, so every request here is made the way a phone that has tapped through does.
     check(!!lanOrigin && /^https:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(lanOrigin),
       'the bridge hands out a private https address on the local network', lanOrigin || '(none)');
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
     check(lanPageUrl.endsWith('/m'), 'the address it hands out is the page itself', lanPageUrl || '(none)');
 
     // The port answers the phone page and nothing else: no admin API, no MCP endpoint, no setup document.
