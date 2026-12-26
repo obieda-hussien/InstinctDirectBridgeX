@@ -518,7 +518,9 @@ try {
     check(lanPageUrl.endsWith('/m'), 'the address it hands out is the page itself', lanPageUrl || '(none)');
 
     // The port answers the phone page and nothing else: no admin API, no MCP endpoint, no setup document.
-    for (const path of ['/admin/mobile', '/mcp', '/install.md', '/health']) {
+    // /install.md is the one path on this port meant for a client rather than a phone, and it is checked
+    // below by reading it. Everything else here stays refused.
+    for (const path of ['/admin/mobile', '/mcp', '/health', '/pair']) {
       const refused = await fetch(origin + path, { redirect: 'manual' });
       check(refused.status === 404, 'the local-network port refuses ' + path, String(refused.status));
     }
