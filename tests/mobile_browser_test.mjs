@@ -81,7 +81,10 @@ const page = await context.newPage();
 
 try {
   // The pairing link the dashboard shows: one code, one use, exchanged for a cookie.
+  // The link renders a confirm page and the page's own POST spends the code, so the redirect is a moment
+  // later than it used to be - and that is the point: a prefetch of this URL spends nothing.
   await page.goto(baseUrl + '/m/pair/' + encodeURIComponent(mobileCode), { waitUntil: 'domcontentloaded' });
+  await page.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
   check(page.url().endsWith('/m'), 'the code is exchanged and the address bar leaves the token behind', page.url());
 
   // The key is generated in the browser and registered with the bridge.
