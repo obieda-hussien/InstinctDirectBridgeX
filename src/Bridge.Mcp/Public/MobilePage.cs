@@ -158,15 +158,103 @@ public static class MobilePage
         });
 
         // A push arrives with no payload on purpose: the bridge does not hand the push service a sentence to
-        // deliver. The worker says only that something is waiting, and the page fetches the sealed state and
-        // decides what to show. So the notification cannot be stale in a way that matters, and nothing about
-        // this machine travels through a third party.
+        // deliver. The worker fetches the sealed state, opens it with the key this browser made and never
+        // exported, and says what it found. So the notification cannot be stale in a way that matters,
+        // nothing about this machine travels through a third party, and the sentence can name the case:
+        // a request waiting for an answer, an answer to something the owner asked, or a task that finished.
+        var INFO = new TextEncoder().encode('bridge-mobile-state-v1');
+
+        function fromB64(text) {
+          var normal = String(text).replace(/-/g, '+').replace(/_/g, '/');
+          while (normal.length % 4) { normal += '='; }
+          var binary = self.atob(normal);
+          var bytes = new Uint8Array(binary.length);
+          for (var i = 0; i < binary.length; i++) { bytes[i] = binary.charCodeAt(i); }
+          return bytes;
+        }
+
+        function readStoredKey() {
+          return new Promise(function (resolve) {
+            var request = self.indexedDB.open('bridge-mobile', 1);
+            request.onupgradeneeded = function () { request.result.createObjectStore('keys'); };
+            request.onerror = function () { resolve(null); };
+            request.onsuccess = function () {
+              var db = request.result;
+              var get = db.transaction('keys', 'readonly').objectStore('keys').get('state');
+              get.onerror = function () { resolve(null); };
+              get.onsuccess = function () { resolve(get.result || null); };
+            };
+          });
+        }
+
+        function unseal(envelope, record) {
+          if (!envelope || envelope.alg !== 'ECDH-ES-256-GCM' || !envelope.epk || !record || !record.pair) {
+            return Promise.reject(new Error('no key'));
+          }
+          var epk = { kty: envelope.epk.kty, crv: envelope.epk.crv, x: envelope.epk.x, y: envelope.epk.y, ext: true };
+          return self.crypto.subtle
+            .importKey('jwk', epk, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+            .then(function (publicKey) {
+              return self.crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, record.pair.privateKey, 256);
+            })
+            .then(function (shared) { return self.crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']); })
+            .then(function (ikm) {
+              return self.crypto.subtle.deriveKey(
+                { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: INFO },
+                ikm, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+            })
+            .then(function (key) {
+              return self.crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(envelope.iv) }, key, fromB64(envelope.ct));
+            })
+            .then(function (plain) { return new TextDecoder().decode(plain); });
+        }
+
+        // What the page is holding, in three numbers, so the worker can name the case without reading the
+        // page's text. It is inside the sealed payload like everything else.
+        function hint() {
+          return readStoredKey()
+            .then(function (record) {
+              if (!record) { return null; }
+              return self.fetch('/m/state.json', { credentials: 'same-origin' })
+                .then(function (response) { return response.ok ? response.json() : null; })
+                .then(function (envelope) { return envelope ? unseal(envelope, record) : null; });
+            })
+            .then(function (html) {
+              if (!html) { return null; }
+              var tag = html.match(/<div id="hint"[^>]*>/);
+              if (!tag) { return null; }
+              var approval = /data-approval="(\d+)"/.exec(tag[0]);
+              var answer = /data-answer="(\d+)"/.exec(tag[0]);
+              return { approval: approval ? parseInt(approval[1], 10) : 0, answer: answer ? parseInt(answer[1], 10) : 0 };
+            })
+            .catch(function () { return null; });
+        }
+
         self.addEventListener('push', function (event) {
-          event.waitUntil(self.registration.showNotification('Instinct Bridge', {
-            body: 'Something on the bridge is waiting for you.',
-            tag: 'bridge',
-            renotify: false,
-            data: { url: '/m' }
+          event.waitUntil(hint().then(function (found) {
+            var title = 'Instinct Bridge';
+            var body = 'Something on the bridge is waiting for you.';
+            var url = '/m';
+            if (found && found.approval > 0) {
+              title = 'Needs your approval';
+              body = found.approval === 1
+                ? 'One request is waiting for your answer.'
+                : found.approval + ' requests are waiting for your answer.';
+              url = '/m#waiting';
+            } else if (found && found.answer > 0) {
+              title = 'The computer answered';
+              body = 'Open the bridge to read what it found.';
+              url = '/m#commands';
+            } else if (found) {
+              title = 'A task finished';
+              body = 'Open the bridge to see how it went.';
+            }
+            return self.registration.showNotification(title, {
+              body: body,
+              tag: 'bridge',
+              renotify: false,
+              data: { url: url }
+            });
           }));
         });
 
@@ -1348,10 +1436,64 @@ public static class MobilePage
             });
           }
 
+          function paintNotifyState() {
+            var line = document.getElementById('notify-state');
+            var button = document.getElementById('notify-on');
+            if (!line || !button) { return; }
+            if (!('Notification' in window) || !('PushManager' in window)) {
+              line.textContent = 'This browser cannot show notifications.';
+              button.style.display = 'none';
+              return;
+            }
+            if (window.Notification.permission === 'granted') {
+              line.textContent = 'On. This phone is told when a request is waiting, when the computer answers, and when a task finishes.';
+              button.style.display = 'none';
+            } else if (window.Notification.permission === 'denied') {
+              line.textContent = 'Off, and this browser will not ask again. Turn notifications back on in the browser settings for this page.';
+              button.style.display = 'none';
+            } else {
+              line.textContent = 'Off. Nothing is sent to this phone until you turn this on.';
+              button.style.display = '';
+            }
+          }
+
+          window.bridgeTurnOnNotifications = function () {
+            var button = document.getElementById('notify-on');
+            if (button) { button.disabled = true; }
+            window.Notification.requestPermission().then(function (permission) {
+              if (button) { button.disabled = false; }
+              if (permission !== 'granted') { paintNotifyState(); return; }
+              return window.fetch('/m/push/key', { credentials: 'same-origin' })
+                .then(function (response) { return response.ok ? response.json() : null; })
+                .then(function (answer) {
+                  if (!answer || !answer.key) { return; }
+                  var raw = window.atob(answer.key.replace(/-/g, '+').replace(/_/g, '/'));
+                  var key = new Uint8Array(raw.length);
+                  for (var i = 0; i < raw.length; i++) { key[i] = raw.charCodeAt(i); }
+                  return navigator.serviceWorker.ready.then(function (registration) {
+                    return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+                  }).then(function (subscription) {
+                    var json = subscription.toJSON();
+                    return window.fetch('/m/push', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
+                    });
+                  });
+                })
+                .then(paintNotifyState);
+            }).catch(function () { if (button) { button.disabled = false; } });
+          };
+
+          document.addEventListener('click', function (event) {
+            if (event.target && event.target.id === 'notify-on') { window.bridgeTurnOnNotifications(); }
+          });
+
           ready.then(function (keys) {
             return refresh(keys).then(function () {
               say('This browser holds a signing key. Approvals you give here are signed with it.');
-              offerNotifications(keys);
+              paintNotifyState();
             });
           }).catch(function (error) {
             var host = document.getElementById('app');
@@ -1578,7 +1720,7 @@ public static class MobilePage
         // The thing that is waiting for an answer goes first: it is the only reason to open this page.
         if (view.Approvals.Count > 0)
         {
-            html.Append("<section class=\"card\"><h2>Waiting for you <span class=\"count\">")
+            html.Append("<section class=\"card\" id=\"waiting\"><h2>Waiting for you <span class=\"count\">")
                 .Append(view.Approvals.Count).Append("</span></h2>");
             foreach (var approval in view.Approvals)
             {
@@ -1637,7 +1779,7 @@ public static class MobilePage
         // The composer. This is what makes the phone a place work starts from rather than a window: the
         // owner types what he wants, the agent on this machine picks it up with the ordinary tools under the
         // ordinary gate, and the answer comes back here. The bridge itself never reads this text as an order.
-        html.Append("<section class=\"card\"><h2>Ask the computer</h2>");
+        html.Append("<section class=\"card\" id=\"commands\"><h2>Ask the computer</h2>");
         html.Append("<form method=\"post\" action=\"").Append(Path).Append("/command\" class=\"noteform\">")
             .Append("<textarea name=\"text\" rows=\"3\" maxlength=\"").Append(Bridge.Core.Security.MobileCommandStore.MaxText.ToString())
             .Append("\" placeholder=\"what should the computer do?\" required></textarea>")
@@ -1730,6 +1872,21 @@ public static class MobilePage
                 .Append(H(device.Remote)).Append("</div></div>");
         }
         html.Append("</section>");
+
+        // What the service worker needs to name the case without reading the page's prose. It is inside the
+        // sealed payload, so it is no more readable in transit than the rest of this page.
+        var answers = (view.Commands ?? Array.Empty<Bridge.Core.Security.MobileCommand>())
+            .Count(c => c.State is Bridge.Core.Security.MobileCommandStore.Done or Bridge.Core.Security.MobileCommandStore.Failed);
+        html.Append("<div id=\"hint\" data-approval=\"").Append(view.Approvals.Count)
+            .Append("\" data-answer=\"").Append(answers).Append("\" hidden></div>");
+
+        // Turning the phone's notifications on is a press, not something that happens to a person on their
+        // first visit. A refusal is remembered, and the button says what state it is in.
+        html.Append("<section class=\"card\" id=\"notifications\"><h2>Notifications</h2>")
+            .Append("<p class=\"hint\" id=\"notify-state\">Checking this browser...</p>")
+            .Append("<button type=\"button\" id=\"notify-on\">Turn on notifications</button>")
+            .Append("<p class=\"hint\">On an iPhone, add this page to the Home Screen first: iOS only allows "
+                + "notifications for an installed web app.</p></section>");
 
         html.Append("<section class=\"card\"><h2>Last actions</h2>");
         if (view.Actions.Count == 0) html.Append("<p class=\"empty\">Nothing has happened yet.</p>");

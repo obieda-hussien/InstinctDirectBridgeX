@@ -284,6 +284,19 @@ try {
     check(false, 'the composer round trip ran to the end', String(error).slice(0, 300));
   }
 
+  // Notifications are a press, not something that happens to a person on their first visit. Whether a push
+  // actually arrives depends on a push service this runner does not have; what can be checked here is that
+  // the page offers the switch and says what state it is in.
+  try {
+    await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#notify-on', { timeout: 15000 });
+    const notifyLine = (await page.textContent('#notify-state')) || '';
+    check(/Off|On\./.test(notifyLine), 'the phone says whether it will be woken', notifyLine.slice(0, 120));
+    check(await page.locator('#notify-on').count() === 1, 'turning notifications on is a button, not a surprise');
+  } catch (error) {
+    check(false, 'the notifications switch is on the page', String(error).slice(0, 200));
+  }
+
   // The QR path: the same code, but the link carries it in the fragment instead of the path, so no
   // server ever sees it. A fresh browser with no cookie, exactly like a phone that just scanned.
   const scanned = await adminPost('/admin/mobile/pairing', {});
