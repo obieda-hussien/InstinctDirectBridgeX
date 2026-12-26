@@ -31,35 +31,63 @@ public sealed class TunnelSupervisor : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        // Two ways to ask for the tunnel at boot: the config switch, or the owner having connected it by
-        // hand at least once (TunnelAutoConnect). The second is what makes the machine reachable after a
-        // restart or an installer upgrade without anybody at the keyboard - and it can only ever be on
-        // for a machine that was exposed on purpose.
+        // The bridge never opens the tunnel by itself. Not at boot, not after an upgrade, not because it
+        // was open last time.
+        //
+        // It used to: a recorded TunnelAutoConnect brought the machine back onto the internet with nobody at
+        // the keyboard, which is how an owner ends up reachable from a hotel room he left three days ago.
+        // A public address is a decision a person makes with a click, every time, and it says so in the
+        // journal and in the window.
         var autoConnect = TunnelAutoConnect.Read(_options.DataDirectory);
-        if (!_options.Tunnel.Enabled && !autoConnect)
+        if (autoConnect || _options.Tunnel.Enabled)
         {
-            _logger.LogInformation("tunnel: off (the bridge is reachable on this machine only)");
-            return;
-        }
-
-        // One attempt, no retry loop: a failed reconnect is reported in the journal and in the window,
-        // not hammered into the log every few seconds.
-        var result = await _tunnel.StartAsync(cancellationToken, automatic: true);
-        if (result.Ok)
-        {
-            _logger.LogWarning("tunnel: reconnected automatically, reachable from the internet at {Url}", result.Url);
+            _logger.LogWarning("tunnel: not opened at startup. It was on last time; press Connect to open it again.");
+            _audit.Record("host", "tunnel", "not-started",
+                detail: "the tunnel was on last time and was not reopened automatically; it needs a press");
         }
         else
         {
-            _logger.LogWarning("tunnel: did not reconnect automatically - {Error}", result.Error);
-            _audit.Record("host", "tunnel", "auto-start-failed", detail: result.Error ?? "unknown");
+            _logger.LogInformation("tunnel: off (the bridge is reachable on this machine only)");
         }
+        _ = CloseWhenItHasBeenOpenTooLong(CancellationToken.None);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// The clock on a public address. Every half minute it asks whether the tunnel has been open longer than
+    /// the cap, and closes it if it has. The cap exists because leaving a machine on the internet by
+    /// accident is the failure this product can least afford, and forgetting to press Disconnect is not a
+    /// decision - it is an oversight with a public address attached to it.
+    /// </summary>
+    private async Task CloseWhenItHasBeenOpenTooLong(CancellationToken stoppingToken)
     {
-        var (ok, error) = await _tunnel.StopAsync(CancellationToken.None);
-        if (ok) _logger.LogInformation("tunnel: stopped and the public address no longer answers");
-        else _logger.LogError("tunnel: stop could not be confirmed - {Error}", error);
+        var cap = TimeSpan.FromHours(Math.Max(0, _options.Tunnel.AutoCloseHours));
+        if (cap <= TimeSpan.Zero) return;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            try
+            {
+                if (!_tunnel.IsRunning) continue;
+                var started = _tunnel.StartedAt;
+                if (started is null) continue;
+                if (DateTimeOffset.UtcNow - started.Value < cap) continue;
+                _logger.LogWarning("tunnel: open for {Hours}h, closing it by itself", _options.Tunnel.AutoCloseHours);
+                _audit.Record("host", "tunnel", "auto-closed",
+                    detail: "the public address was open for " + _options.Tunnel.AutoCloseHours + "h and was closed");
+                await StopAsync(stoppingToken);
+            }
+            catch (Exception error)
+            {
+                _logger.LogDebug(error, "tunnel: the auto-close check failed; the next one tries again");
+            }
+        }
     }
 }

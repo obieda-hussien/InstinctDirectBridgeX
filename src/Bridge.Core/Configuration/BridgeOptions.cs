@@ -99,6 +99,16 @@ public sealed class TunnelOptions
     /// dashboard surface.
     /// </summary>
     public int OriginPort { get; set; } = 8788;
+
+    /// <summary>
+    /// How long a tunnel stays open before it closes itself, in hours. Four by default, and 0 means never.
+    ///
+    /// A public address is easy to leave open by accident: connect it to check something from a phone, close
+    /// the laptop, and the machine is still on the internet next morning. A cap that closes it by itself
+    /// turns "forgot to turn it off" into "it turned itself off", and the dashboard and the phone page both
+    /// show the time it will close.
+    /// </summary>
+    public int AutoCloseHours { get; set; } = 4;
 }
 
 /// <summary>

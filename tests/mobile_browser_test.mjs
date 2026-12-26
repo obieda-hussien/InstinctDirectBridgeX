@@ -332,6 +332,40 @@ try {
     check(false, 'the notifications switch is on the page', String(error).slice(0, 200));
   }
 
+  // The failure he photographed: the page over a public tunnel sat on its skeleton for ever. A tunnel in
+  // front of a bridge answers a browser with its own warning page, and either the script or the data comes
+  // back as HTML. Both are reproduced here by intercepting the request, and both have to end in a sentence
+  // on the phone instead of a skeleton with nothing to read.
+  try {
+    const state = await context.storageState();
+
+    const noScript = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noScriptPage = await noScript.newPage();
+    try {
+      await noScript.route('**/m/app.js', (route) => route.fulfill({
+        status: 200, contentType: 'text/html', body: '<html><body>tunnel warning</body></html>'
+      }));
+      await noScriptPage.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+      await noScriptPage.waitForFunction(() => /did not finish loading/i.test(document.body.innerText), { timeout: 12000 }).catch(() => {});
+      const said = await noScriptPage.textContent('body');
+      check(/did not finish loading/i.test(said || ''), 'a page whose script never arrived says so instead of spinning', (said || '').slice(0, 200));
+    } finally { await noScript.close(); }
+
+    const noData = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noDataPage = await noData.newPage();
+    try {
+      await noData.route('**/m/state.json', (route) => route.fulfill({
+        status: 200, contentType: 'text/html', body: '<html><body>tunnel warning</body></html>'
+      }));
+      await noDataPage.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+      await noDataPage.waitForFunction(() => /web page instead of the bridge/i.test(document.body.innerText), { timeout: 12000 }).catch(() => {});
+      const said = await noDataPage.textContent('body');
+      check(/web page instead of the bridge/i.test(said || ''), 'a data call answered with a web page says so instead of spinning', (said || '').slice(0, 200));
+    } finally { await noData.close(); }
+  } catch (error) {
+    check(false, 'the tunnel-interception checks ran to the end', String(error).slice(0, 300));
+  }
+
   // The QR path: the same code, but the link carries it in the fragment instead of the path, so no
   // server ever sees it. A fresh browser with no cookie, exactly like a phone that just scanned.
   const scanned = await adminPost('/admin/mobile/pairing', {});

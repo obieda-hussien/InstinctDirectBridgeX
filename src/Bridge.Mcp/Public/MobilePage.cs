@@ -52,7 +52,10 @@ public sealed record MobileView(
     /// <summary>What the owner asked for from the phone, and what came back. Null means the caller did not ask.</summary>
     IReadOnlyList<Bridge.Core.Security.MobileCommand>? Commands = null,
     /// <summary>The newest files that arrived in the inbox, so the phone can see its own upload land.</summary>
-    IReadOnlyList<MobileInboxFile>? Files = null);
+    IReadOnlyList<MobileInboxFile>? Files = null,
+    /// <summary>When the public address was opened, and when it will close by itself. Empty when it is off.</summary>
+    string TunnelSince = "",
+    string TunnelCloses = "");
 
 /// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
 public sealed record MobileInboxFile(string Name, long Bytes, string When);
@@ -385,8 +388,30 @@ public static class MobilePage
     /// nothing is framed, nothing loads from anywhere else. The script file is <see cref="ScriptPath"/>,
     /// which is under the page path so the tunnel origin's allow-list covers it with the page's entry.
     /// </summary>
-    public const string ContentSecurityPolicy =
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; " +
+    /// <summary>
+    /// The one script the shell runs by itself: a watchdog that speaks if the page never fills in.
+    ///
+    /// It exists because of a real failure. A tunnel in front of this page answered the page's script
+    /// request with its own warning page, so no script ran, nothing was drawn, and the phone sat on a
+    /// skeleton for ever with nothing to read and nothing to press. Six seconds of a page that has not
+    /// loaded is enough to say why, and it has to be inline: the failure it reports is "the script never
+    /// arrived".
+    /// </summary>
+    public const string ShellWatchdog =
+        "window.setTimeout(function(){var a=document.getElementById('app');" +
+        "if(!a||a.getAttribute('data-loading')!=='1'){return;}" +
+        "a.setAttribute('data-loading','0');a.removeAttribute('aria-busy');" +
+        "a.innerHTML='<div style=\"padding:18px;font:15px/1.5 ui-sans-serif,system-ui;color:#d7dee7\">" +
+        "<b>This page did not finish loading.</b><br>Its data never arrived. If a tunnel is in front of the " +
+        "bridge, open the bridge address once in this browser and tap through the warning, then reload." +
+        "<br><br><a style=\"color:#7fd3e0\" href=\"' + location.pathname + '\">Reload</a></div>';},6000);";
+
+    private static readonly string WatchdogHash = "sha256-" + Convert.ToBase64String(
+        System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(ShellWatchdog)));
+
+    public static string ContentSecurityPolicy =>
+        "default-src 'none'; script-src 'self' '" + WatchdogHash + "'; style-src 'unsafe-inline'; img-src 'self'; " +
         "manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; " +
         "base-uri 'none'; frame-ancestors 'none'";
 
@@ -1057,6 +1082,8 @@ public static class MobilePage
             SavedTasks: SavedTaskStore.ReadAll(options.DataDirectory),
             Commands: Bridge.Core.Security.MobileCommandStore.Recent(options.DataDirectory, 10),
             Files: NewestInboxFiles(options, 5),
+            TunnelSince: tunnel.StartedAt is { } opened ? opened.ToLocalTime().ToString("HH:mm") : "",
+            TunnelCloses: TunnelClosingAt(options, tunnel) is { } closes ? closes.ToLocalTime().ToString("HH:mm") : "",
             Notes: notes,
             Approvals: approvals,
             Sessions: sessions,
@@ -1103,6 +1130,13 @@ public static class MobilePage
     /// <summary>What a phone may send in one file. Big enough for a video, small enough that a mistake on a
     /// phone plan is not a mistake on the disk.</summary>
     public const long MobileUploadMaxBytes = 64L * 1024 * 1024;
+
+    /// <summary>When the public address closes itself, or null when it is off or the cap is disabled.</summary>
+    public static DateTimeOffset? TunnelClosingAt(BridgeOptions options, TunnelState tunnel)
+    {
+        if (!tunnel.IsRunning || options.Tunnel.AutoCloseHours <= 0) return null;
+        return tunnel.StartedAt?.AddHours(options.Tunnel.AutoCloseHours);
+    }
 
     /// <summary>Where a file from the phone lands: the same inbox a partner writes to, one directory.</summary>
     public static string InboxDirectory(BridgeOptions options) =>
@@ -1513,7 +1547,10 @@ public static class MobilePage
           });
 
           function refresh(keys) {
-            return window.fetch('/m/state.json', { credentials: 'same-origin' }).then(function (response) {
+            // The skip header is for a tunnel that puts a warning page in front of a browser: without it a
+            // fetch gets that page back instead of the bridge's answer, which is exactly what left a phone
+            // sitting on a skeleton. It means nothing to any other host.
+            return window.fetch('/m/state.json', { credentials: 'same-origin', headers: { 'ngrok-skip-browser-warning': 'true' } }).then(function (response) {
               if (response.status === 409) {
                 // This session has no state key yet (a fresh pairing, or the browser cleared storage).
                 return registerStateKey(keys.state).then(function () { return refresh(keys); });
@@ -1537,7 +1574,16 @@ public static class MobilePage
                   + 'Pairing & Access');
               }
               if (!response.ok) { throw new Error('the bridge answered ' + response.status); }
-              return response.json().then(function (envelope) {
+              // Read it as text first. A tunnel that intercepts the request answers 200 with its own HTML
+              // page, and response.json() on that is a parse error with no story in it - the phone showed a
+              // skeleton and nothing else. This says what happened instead.
+              return response.text().then(function (text) {
+                var envelope = null;
+                try { envelope = JSON.parse(text); } catch (error) { envelope = null; }
+                if (!envelope) {
+                  throw new Error('this address answered with a web page instead of the bridge\'s data. '
+                    + 'Open it once in this browser, tap through any warning it shows, then reload.');
+                }
                 return open(envelope, keys.state).then(draw);
               });
             });
@@ -1603,11 +1649,16 @@ public static class MobilePage
               paintNotifyState();
             });
           }).catch(function (error) {
+            // Never leave the skeleton in place without a sentence. Whatever went wrong, the phone shows it,
+            // and the page keeps retrying on its own tick.
             var host = document.getElementById('app');
+            var reason = String(error && error.message ? error.message : error);
             if (host && host.getAttribute('data-loading') === '1') {
-              host.textContent = 'The bridge did not send this page: ' + String(error && error.message ? error.message : error);
+              host.removeAttribute('data-loading');
+              host.setAttribute('aria-busy', 'false');
+              host.textContent = 'This page did not load: ' + reason;
             }
-            say('This browser could not make or register a key, so this page cannot be opened.');
+            say('Not loaded yet: ' + reason);
           });
 
           document.addEventListener('click', function (event) {
@@ -1688,6 +1739,13 @@ public static class MobilePage
     }
 
     private static string H(string? value) => WebUtility.HtmlEncode(value ?? "");
+
+    /// <summary>The host of a public address, without the scheme or the path.</summary>
+    private static string ShortHost(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        return Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.Host : url;
+    }
 
     /// <summary>A size a person can read on a phone, not a count of bytes.</summary>
     private static string HumanBytes(long bytes)
@@ -1789,7 +1847,7 @@ public static class MobilePage
     /// name, the sessions, the waiting request and the owner's notes are all in the sealed payload, which
     /// the tunnel provider cannot read. A shell that carried the data would defeat the point of sealing it.
     /// </summary>
-    public static string Shell() => """
+    private const string ShellHtml = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
         <meta name="theme-color" content="#0e1114">
@@ -1807,9 +1865,14 @@ public static class MobilePage
         <div id="app" data-loading="1" aria-busy="true">
         <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
+        <!--watchdog-->
         <script src="/m/app.js" defer></script>
         </body></html>
         """;
+
+    /// <summary>The shell a phone receives: the same bytes for every phone, with the watchdog spliced in.</summary>
+    public static string Shell() => ShellHtml.Replace("<!--watchdog-->", "<script>" + ShellWatchdog + "</script>",
+        StringComparison.Ordinal);
 
     /// <summary>
     /// The page's contents, server-rendered and escaped, then sealed to the phone's key by the caller.
@@ -1836,6 +1899,20 @@ public static class MobilePage
         // The thing that is waiting for an answer goes first: it is the only reason to open this page.
         if (view.Approvals.Count > 0)
         {
+        // A public address is the one state a person must not have to go looking for. It sits above
+        // everything else, names the host, and says when it closes by itself.
+        if (view.TunnelUp)
+        {
+            html.Append("<section class=\"card\" id=\"exposure\"><h2>Reachable from the internet</h2>")
+                .Append("<p class=\"ask\">This bridge is public right now at <code>")
+                .Append(H(ShortHost(view.TunnelUrl))).Append("</code>.</p>")
+                .Append("<p class=\"hint\">");
+            if (view.TunnelSince.Length > 0) html.Append("Open since ").Append(H(view.TunnelSince)).Append(". ");
+            if (view.TunnelCloses.Length > 0) html.Append("It closes by itself at ").Append(H(view.TunnelCloses)).Append(".");
+            else html.Append("It stays open until it is turned off on the machine.");
+            html.Append("</p></section>");
+        }
+
             html.Append("<section class=\"card\" id=\"waiting\"><h2>Waiting for you <span class=\"count\">")
                 .Append(view.Approvals.Count).Append("</span></h2>");
             foreach (var approval in view.Approvals)
