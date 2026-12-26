@@ -1508,23 +1508,26 @@ public static class MobilePage
             });
           }
 
-          function registerSigningKey(record) {
-            return ask('/m/key', {
+          // A registration that is not accepted says so with its status and the first words of the body.
+          // Without that, a refused registration looked like a successful one and the page retried for ever
+          // with nothing to read - which is what a phone did, nine times in ninety seconds.
+          function mustAccept(url, record, what) {
+            return ask(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
               body: JSON.stringify(record.jwk)
+            }).then(function (response) {
+              if (response.ok) { return true; }
+              return response.text().then(function (text) {
+                throw new Error(what + ' was refused: HTTP ' + response.status + ' '
+                  + String(text || '').replace(/\s+/g, ' ').slice(0, 120));
+              });
             });
           }
 
-          function registerStateKey(record) {
-            return ask('/m/statekey', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'same-origin',
-              body: JSON.stringify(record.jwk)
-            });
-          }
+          function registerSigningKey(record) { return mustAccept('/m/key', record, 'the signing key'); }
+          function registerStateKey(record) { return mustAccept('/m/statekey', record, 'the page key'); }
 
           function answer(record, id, nonce, decision) {
             var message = id + '.' + nonce + '.' + decision;
@@ -1619,7 +1622,13 @@ public static class MobilePage
             // sitting on a skeleton. It means nothing to any other host.
             return ask('/m/state.json').then(function (response) {
               if (response.status === 409) {
-                // This session has no state key yet (a fresh pairing, or the browser cleared storage).
+                // This session has no state key yet (a fresh pairing, or the browser cleared storage). One
+                // retry, not a loop: a key the bridge keeps refusing is a fault to report, not to hammer.
+                if (keys.retried) {
+                  throw new Error('the bridge still has no page key for this session after registering one. '
+                    + 'Reload once; if it happens again the session is stale - pair the phone again.');
+                }
+                keys.retried = true;
                 return registerStateKey(keys.state).then(function () { return refresh(keys); });
               }
               if (response.status === 429) {
