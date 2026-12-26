@@ -664,7 +664,17 @@ def main():
             call(token, "desktop.scroll", {"x": scroll_x, "y": scroll_y, "delta": -240})
             time.sleep(0.9)
         qr["code"] = mobile_code_on_disk()
-        expected = ("https://" + qr_host + "/m/pair#p=" + qr["code"]) if qr["code"] else ""
+        # The card encodes the address the bridge tells the dashboard to open, and that is the local network
+        # first: a phone on this WiFi reaches this machine directly, and the reserved domain above is only
+        # the origin when the machine has no private address to give. So the expectation is read from the
+        # bridge instead of being built from the domain this check set - which is what makes this check
+        # about the card matching the bridge rather than about one particular way of reaching it.
+        origin = ""
+        try:
+            origin = (get("/admin/mobile", {"X-Bridge-Admin-Token": read_admin_token()}) or {}).get("origin") or ""
+        except Exception as error:  # noqa: BLE001 - a status that cannot be read is reported by the check
+            print("could not read the mobile status for the QR check: " + repr(error))
+        expected = (origin.rstrip("/") + "/m/pair#p=" + qr["code"]) if (qr["code"] and origin) else ""
         qr["ok"] = bool(expected) and qr["decoded"] == expected
         qr["expected"] = expected
     else:
