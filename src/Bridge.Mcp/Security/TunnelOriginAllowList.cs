@@ -30,7 +30,14 @@ public static class TunnelOriginAllowList
         var routes = new List<string>(Base(options));
         // The mobile page is the one route here that is off by default: it exists only when the owner
         // turned it on, and when it is off the path is not mounted and answers 404 like any other.
-        if (options.Mobile.Enabled) routes.Add(MobilePage.Path);
+        if (options.Mobile.Enabled)
+        {
+            // The bare host, so the address a person is given (the tunnel's own host, not ".../m") answers
+            // with a redirect to the page instead of a 404 that reads as "this is broken". It redirects
+            // only; there is nothing at the root to serve and nothing to leak.
+            routes.Add("/");
+            routes.Add(MobilePage.Path);
+        }
         return routes;
     }
 

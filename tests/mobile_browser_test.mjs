@@ -351,6 +351,23 @@ try {
       check(/did not finish loading/i.test(said || ''), 'a page whose script never arrived says so instead of spinning', (said || '').slice(0, 200));
     } finally { await noScript.close(); }
 
+    // The one that actually bites: the state-key registration comes back as a warning page. Without the
+    // skip header every later call is 409 and the page can never fill in - which is the skeleton he saw.
+    const noKey = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
+    const noKeyPage = await noKey.newPage();
+    try {
+      await noKey.route('**/m/statekey', (route) => route.fulfill({
+        status: 200, contentType: 'text/html', body: '<html><body>tunnel warning</body></html>'
+      }));
+      await noKeyPage.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+      await noKeyPage.waitForFunction(
+        () => /did not load|web page instead of the bridge|did not finish loading/i.test(document.body.innerText),
+        { timeout: 12000 }).catch(() => {});
+      const said = await noKeyPage.textContent('body');
+      check(/did not load|web page instead of the bridge|did not finish loading/i.test(said || ''),
+        'a blocked key registration ends in a sentence, not a skeleton', (said || '').slice(0, 200));
+    } finally { await noKey.close(); }
+
     const noData = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: state });
     const noDataPage = await noData.newPage();
     try {
@@ -364,6 +381,18 @@ try {
     } finally { await noData.close(); }
   } catch (error) {
     check(false, 'the tunnel-interception checks ran to the end', String(error).slice(0, 300));
+  }
+
+  // Every call the page makes carries the tunnel skip header, so a free-tier tunnel cannot answer one of
+  // them with its warning page. This is a source assertion on the served script, which is the only place
+  // the guarantee can be seen without a tunnel.
+  {
+    const script = await (await fetch(baseUrl + '/m/app.js')).text();
+    const calls = (script.match(/window\.fetch\(|\bask\(/g) || []).length;
+    const withHeader = (script.match(/ngrok-skip-browser-warning/g) || []).length;
+    check(calls > 0 && withHeader >= 1, 'the page sends the tunnel skip header on its calls', 'calls=' + calls + ' header=' + withHeader);
+    check(!/window\.fetch\('\/m\/(state|key|approve|push)/.test(script),
+      'no data call bypasses the helper', script.slice(0, 0));
   }
 
   // The QR path: the same code, but the link carries it in the fragment instead of the path, so no

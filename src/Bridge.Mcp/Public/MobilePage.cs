@@ -223,7 +223,8 @@ public static class MobilePage
           return readStoredKey()
             .then(function (record) {
               if (!record) { return null; }
-              return self.fetch('/m/state.json', { credentials: 'same-origin' })
+              return self.fetch('/m/state.json', { credentials: 'same-origin',
+                headers: { 'ngrok-skip-browser-warning': 'true' } })
                 .then(function (response) { return response.ok ? response.json() : null; })
                 .then(function (envelope) { return envelope ? unseal(envelope, record) : null; });
             })
@@ -1370,6 +1371,19 @@ public static class MobilePage
 
           var INFO = new window.TextEncoder().encode('bridge-mobile-state-v1');
 
+          // Every call this page makes carries the header a tunnel looks for. Without it a free-tier tunnel
+          // answers a fetch with its own warning page - HTTP 200, text/html - and the page sits on a
+          // skeleton with nothing to show and nothing to say. It means nothing to any other host.
+          function ask(url, options) {
+            var settings = options || {};
+            var headers = settings.headers || {};
+            headers['ngrok-skip-browser-warning'] = 'true';
+            settings.headers = headers;
+            settings.credentials = 'same-origin';
+            return window.fetch(url, settings);
+          }
+
+
           function openDb() {
             return new Promise(function (resolve, reject) {
               var request = window.indexedDB.open('bridge-mobile', 1);
@@ -1442,7 +1456,7 @@ public static class MobilePage
           }
 
           function registerSigningKey(record) {
-            return window.fetch('/m/key', {
+            return ask('/m/key', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
@@ -1451,7 +1465,7 @@ public static class MobilePage
           }
 
           function registerStateKey(record) {
-            return window.fetch('/m/statekey', {
+            return ask('/m/statekey', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
@@ -1465,7 +1479,7 @@ public static class MobilePage
             return window.crypto.subtle
               .sign({ name: 'ECDSA', hash: 'SHA-256' }, record.pair.privateKey, data)
               .then(function (signature) {
-                return window.fetch('/m/approve/' + window.encodeURIComponent(id), {
+                return ask('/m/approve/' + window.encodeURIComponent(id), {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   credentials: 'same-origin',
@@ -1550,7 +1564,7 @@ public static class MobilePage
             // The skip header is for a tunnel that puts a warning page in front of a browser: without it a
             // fetch gets that page back instead of the bridge's answer, which is exactly what left a phone
             // sitting on a skeleton. It means nothing to any other host.
-            return window.fetch('/m/state.json', { credentials: 'same-origin', headers: { 'ngrok-skip-browser-warning': 'true' } }).then(function (response) {
+            return ask('/m/state.json').then(function (response) {
               if (response.status === 409) {
                 // This session has no state key yet (a fresh pairing, or the browser cleared storage).
                 return registerStateKey(keys.state).then(function () { return refresh(keys); });
@@ -1616,7 +1630,7 @@ public static class MobilePage
             window.Notification.requestPermission().then(function (permission) {
               if (button) { button.disabled = false; }
               if (permission !== 'granted') { paintNotifyState(); return; }
-              return window.fetch('/m/push/key', { credentials: 'same-origin' })
+              return ask('/m/push/key')
                 .then(function (response) { return response.ok ? response.json() : null; })
                 .then(function (answer) {
                   if (!answer || !answer.key) { return; }
@@ -1627,7 +1641,7 @@ public static class MobilePage
                     return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
                   }).then(function (subscription) {
                     var json = subscription.toJSON();
-                    return window.fetch('/m/push', {
+                    return ask('/m/push', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       credentials: 'same-origin',
@@ -1696,7 +1710,7 @@ public static class MobilePage
               window.localStorage.setItem('bridge.push.asked', '1');
               window.Notification.requestPermission().then(function (permission) {
                 if (permission !== 'granted') { return; }
-                return window.fetch('/m/push/key', { credentials: 'same-origin' })
+                return ask('/m/push/key')
                   .then(function (response) { return response.ok ? response.json() : null; })
                   .then(function (answer) {
                     if (!answer || !answer.key) { return; }
@@ -1710,7 +1724,7 @@ public static class MobilePage
                       });
                     }).then(function (subscription) {
                       var json = subscription.toJSON();
-                      return window.fetch('/m/push', {
+                      return ask('/m/push', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         credentials: 'same-origin',

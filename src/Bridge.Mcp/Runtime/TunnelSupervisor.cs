@@ -53,6 +53,12 @@ public sealed class TunnelSupervisor : IHostedService
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        var (ok, error) = await _tunnel.StopAsync(CancellationToken.None);
+        if (ok) _logger.LogInformation("tunnel: stopped and the public address no longer answers");
+        else _logger.LogError("tunnel: stop could not be confirmed - {Error}", error);
+    }
+
     /// <summary>
     /// The clock on a public address. Every half minute it asks whether the tunnel has been open longer than
     /// the cap, and closes it if it has. The cap exists because leaving a machine on the internet by
