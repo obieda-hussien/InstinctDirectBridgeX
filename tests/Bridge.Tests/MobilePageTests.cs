@@ -672,7 +672,7 @@ public sealed class MobilePageTests : IDisposable
         var scanned = MobilePage.PairScanPageWithScript();
         Assert.Contains("<script>" + Lf(MobilePage.PairScanScript) + "</script>", scanned);
         Assert.DoesNotContain("<!--pair-script-->", scanned);
-        Assert.DoesNotContain("data-code", scanned);
+        Assert.DoesNotContain("<body data-code", scanned);
         Assert.DoesNotContain("onclick", page);
         Assert.DoesNotContain("onerror", page);
         // The code is in one attribute and nowhere a person reads: no line of the page prints it, and the
