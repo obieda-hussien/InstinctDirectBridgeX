@@ -751,7 +751,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var token = context.Request.Cookies[CookieName];
+            var token = SessionToken(context, options);
             var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
@@ -774,7 +774,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var token = context.Request.Cookies[CookieName];
+            var token = SessionToken(context, options);
             if (SessionFor(context, options, now) is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
@@ -1045,7 +1045,7 @@ public static class MobilePage
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            var token = context.Request.Cookies[CookieName];
+            var token = SessionToken(context, options);
             var session = SessionFor(context, options, now);
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
@@ -1345,6 +1345,18 @@ public static class MobilePage
     /// </summary>
     internal static bool SecureCookie(HttpContext context, BridgeOptions options)
         => context.Request.IsHttps || context.Connection.LocalPort == options.Tunnel.OriginPort;
+
+    /// <summary>
+    /// The session token this request carries, under the name the cookie actually has.
+    ///
+    /// The name depends on the scheme: https gets <c>__Host-bridge_mobile</c>, plain http the unprefixed
+    /// one. Three routes read the raw cookie instead of going through <see cref="SessionFor"/> and looked
+    /// for the unprefixed name unconditionally, so over https - which is the tunnel, and now the local
+    /// network - the session was found by SessionFor and then not found again one line later. That is how
+    /// the page's state key was refused with "no session to attach the key to" and the page never drew.
+    /// </summary>
+    internal static string? SessionToken(HttpContext context, BridgeOptions options)
+        => context.Request.Cookies[CookieNameFor(SecureCookie(context, options))];
 
     /// <summary>
     /// What the owner is being asked to allow, in one sentence, in the language he reads first.

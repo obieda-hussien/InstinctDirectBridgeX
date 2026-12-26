@@ -174,6 +174,33 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_session_token_is_read_under_the_name_the_cookie_actually_has()
+    {
+        // The name depends on the scheme: https carries __Host-bridge_mobile, plain http the unprefixed one.
+        // Three routes read the raw cookie instead of going through the session lookup and looked for the
+        // unprefixed name whatever the scheme was - so over https the session was found and then not found
+        // again one line later, and the page's state key was refused with "no session to attach the key to".
+        // That is the page that never filled in, and https is what the tunnel and the local network both use.
+        var options = BridgeOptions.CreateDefault();
+
+        var secure = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        secure.Request.Scheme = "https";
+        secure.Request.Headers.Cookie = MobilePage.CookieNameFor(true) + "=secure-token";
+        Assert.Equal("secure-token", MobilePage.SessionToken(secure, options));
+
+        var plain = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        plain.Request.Scheme = "http";
+        plain.Request.Headers.Cookie = MobilePage.CookieName + "=plain-token";
+        Assert.Equal("plain-token", MobilePage.SessionToken(plain, options));
+
+        // The other direction: an https request must not read the unprefixed name, which is the bug.
+        var mixedUp = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        mixedUp.Request.Scheme = "https";
+        mixedUp.Request.Headers.Cookie = MobilePage.CookieName + "=plain-token";
+        Assert.Null(MobilePage.SessionToken(mixedUp, options));
+    }
+
+    [Fact]
     public void Every_inline_script_is_hashed_as_the_browser_will_read_it()
     {
         // An HTML parser turns newlines into LF before it builds a script's text, so a hash taken over CRLF
