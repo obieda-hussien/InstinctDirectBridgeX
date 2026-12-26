@@ -85,7 +85,9 @@ try {
   // later than it used to be - and that is the point: a prefetch of this URL spends nothing.
   await page.goto(baseUrl + '/m/pair/' + encodeURIComponent(mobileCode), { waitUntil: 'domcontentloaded' });
   await page.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
-  check(page.url().endsWith('/m'), 'the code is exchanged and the address bar leaves the token behind', page.url());
+  const pairBody = (await page.textContent('body')) || '';
+  check(page.url().endsWith('/m'), 'the code is exchanged and the address bar leaves the token behind',
+    page.url() + ' :: ' + pairBody.replace(/\s+/g, ' ').slice(0, 240));
 
   // The key is generated in the browser and registered with the bridge.
   await page.waitForFunction(() => {
