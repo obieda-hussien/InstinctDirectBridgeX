@@ -289,7 +289,9 @@ try {
   // the page offers the switch and says what state it is in.
   try {
     await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#notify-on', { timeout: 15000 });
+    // The card, not the button: a browser that has already answered the permission question hides the
+    // button, and waiting for a hidden element is a test that fails on correct behaviour.
+    await page.waitForSelector('#notifications', { timeout: 15000 });
     const notifyLine = (await page.textContent('#notify-state')) || '';
     check(/Off|On\./.test(notifyLine), 'the phone says whether it will be woken', notifyLine.slice(0, 120));
     check(await page.locator('#notify-on').count() === 1, 'turning notifications on is a button, not a surprise');
