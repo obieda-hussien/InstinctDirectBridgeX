@@ -205,12 +205,22 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("any", purposes);
         Assert.Contains("maskable", purposes);
 
-        // The worker exists to make the page installable and does nothing else: a cached page would show
-        // state that is no longer true, and would outlive the session that was allowed to see it.
+        // The worker exists to make the page installable and to name a notification. It caches nothing: a
+        // cached page would show state that is no longer true and would outlive the session that was allowed
+        // to see it. It does read the key the page stored, because a notification that says which case it is
+        // has to open the sealed state first - read-only, and it never writes a byte.
         Assert.Contains("addEventListener('fetch'", MobilePage.ServiceWorker);
         Assert.DoesNotContain("caches", MobilePage.ServiceWorker);
         Assert.DoesNotContain("cache.put", MobilePage.ServiceWorker);
-        Assert.DoesNotContain("indexedDB", MobilePage.ServiceWorker);
+        Assert.DoesNotContain("'readwrite'", MobilePage.ServiceWorker);
+        Assert.Contains("indexedDB", MobilePage.ServiceWorker);
+        Assert.Contains("'readonly'", MobilePage.ServiceWorker);
+        // Three sentences, one per case, and a tap that lands on the card that matters.
+        Assert.Contains("Needs your approval", MobilePage.ServiceWorker);
+        Assert.Contains("The computer answered", MobilePage.ServiceWorker);
+        Assert.Contains("A task finished", MobilePage.ServiceWorker);
+        Assert.Contains("/m#waiting", MobilePage.ServiceWorker);
+        Assert.Contains("/m#commands", MobilePage.ServiceWorker);
 
         // Both icons are real PNGs, not placeholder bytes: a broken icon makes the install prompt lie about
         // the app, and an empty one makes it fail silently on some launchers.
