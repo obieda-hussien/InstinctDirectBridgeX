@@ -2,11 +2,11 @@
   <PropertyGroup>
     <!-- One version for every assembly in the product, so the dashboard footer, the release tag and
          the installer cannot disagree about what this build is. -->
-    <Version>1.14.1</Version>
+    <Version>1.14.2</Version>
     <!-- The version stamped on the installer: file name, DisplayVersion and the uninstall entry. It
          lives here rather than in the workflow so a build cannot end up named 0.2.4 while Apps and
          Features calls it something else. -->
-    <BridgeInstallerVersion>1.14.1</BridgeInstallerVersion>
+    <BridgeInstallerVersion>1.14.2</BridgeInstallerVersion>
     <Product>Instinct Direct Bridge X</Product>
     <Company>Instinct</Company>
   </PropertyGroup>

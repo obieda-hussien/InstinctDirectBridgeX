@@ -643,9 +643,9 @@ public static class AdminEndpoints
         {
             var tunnel = app.Services.GetRequiredService<TunnelService>();
             var (ok, url, error) = await tunnel.StartAsync(CancellationToken.None);
-            // Connecting by hand is the owner saying "this machine may be reachable". From here on the
-            // bridge brings the tunnel back by itself after a restart, until they switch that off.
-            if (ok) TunnelAutoConnect.Write(options.DataDirectory, true);
+            // Connecting is one decision about one session of exposure. It used to also record "reconnect me
+            // after a restart", which is how a public address came back with nobody at the keyboard; that
+            // record is no longer written here, and nothing reads it to start anything.
             return Results.Json(new { Ok = ok, PublicUrl = url, Error = error, AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) },
                 statusCode: ok ? 200 : 502);
         });

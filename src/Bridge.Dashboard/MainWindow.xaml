@@ -467,11 +467,12 @@
                                     <Button Content="Get the ngrok agent" Command="{Binding DownloadTunnelAgentCommand}"
                                             Visibility="{Binding TunnelAgentMissing, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
-                                <CheckBox Content="Reconnect automatically after a restart"
-                                          IsChecked="{Binding TunnelAutoConnect, Mode=TwoWay}"
-                                          Foreground="{StaticResource TextPrimary}" Margin="0,12,0,0" />
-                                <TextBlock Text="{Binding TunnelAutoConnectText}" Style="{StaticResource MutedText}"
-                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0" />
+                                <!-- There is no reconnect switch on purpose. A public address that comes back
+                                     after a restart is the one failure this product can least afford, so
+                                     every exposure is a press - and a switch whose copy promised otherwise
+                                     was removed rather than relabelled. -->
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,12,0,0"
+                                           Text="The tunnel never opens by itself: every start of the bridge needs Connect pressed again, and a public address closes itself after four hours." />
                                 <TextBlock Text="{Binding TunnelDetail}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0"

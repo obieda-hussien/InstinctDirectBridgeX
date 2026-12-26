@@ -327,8 +327,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool TunnelAgentMissing => !TunnelClientFound;
 
-    /// <summary>Whether the tunnel comes back by itself after a restart. Readable without clicking, and
-    /// one click to change. Setting it writes the flag the host reads at boot.</summary>
+    /// <summary>
+    /// A record of whether this machine has ever been exposed, kept for the status line. It starts nothing:
+    /// the host does not reopen the tunnel at boot whatever this says, so there is no switch for it on the
+    /// window. A public address that returns with nobody at the keyboard is the failure this product can
+    /// least afford.
+    /// </summary>
     private bool _tunnelAutoConnect;
     public bool TunnelAutoConnect
     {
@@ -342,8 +346,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string TunnelAutoConnectText => TunnelAutoConnect
-        ? "Reconnect automatically after a restart: ON. The tunnel comes back when the bridge starts, without anyone pressing Connect."
-        : "Reconnect automatically after a restart: OFF. After a restart the machine stays local until someone presses Connect.";
+        ? "This machine has been exposed before. It is not reopened at startup: pressing Connect is the only thing that opens it."
+        : "This machine has not been exposed. Pressing Connect is the only thing that opens it.";
 
     private async Task SetAutoConnectAsync(bool enabled)
     {

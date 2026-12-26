@@ -23,6 +23,28 @@ public sealed class TunnelExposureTests
     }
 
     [Fact]
+    public void PressingConnectDoesNotRecordAReconnect()
+    {
+        // Connecting is a decision about one session. It used to also write the reconnect flag, so the next
+        // restart opened a public address with nobody at the keyboard - and the window showed a switch that
+        // promised exactly that. Neither exists now.
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Mcp", "Admin", "AdminEndpoints.cs"));
+        var start = source.IndexOf("group.MapPost(\"/tunnel/start\"", StringComparison.Ordinal);
+        Assert.True(start > 0, "the start route was not found");
+        var end = source.IndexOf("group.Map", start + 10, StringComparison.Ordinal);
+        var route = source[start..(end < 0 ? source.Length : end)];
+        Assert.DoesNotContain("TunnelAutoConnect.Write", route);
+    }
+
+    [Fact]
+    public void TheWindowOffersNoReconnectSwitch()
+    {
+        var xaml = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "MainWindow.xaml"));
+        Assert.DoesNotContain("Reconnect automatically after a restart", xaml);
+        Assert.Contains("The tunnel never opens by itself", xaml);
+    }
+
+    [Fact]
     public void APublicAddressClosesItselfWhenTheCapIsSet()
     {
         var options = BridgeOptions.CreateDefault();
