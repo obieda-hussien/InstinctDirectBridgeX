@@ -1460,17 +1460,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             PairingExpiry = "No prompt was copied: no pairing code could be issued.";
             return;
         }
-        if (string.IsNullOrWhiteSpace(TunnelOrigin))
+        // The tunnel first, because an agent may be anywhere; the local network second, because an agent
+        // running on this machine or on the same WiFi does not need a public address at all - and with the
+        // tunnel never connected there was nothing to copy, which reads as "the bridge cannot do this".
+        var origin = !string.IsNullOrWhiteSpace(TunnelOrigin) ? TunnelOrigin : MobileLanOrigin;
+        if (string.IsNullOrWhiteSpace(origin))
         {
-            PairingExpiry = "No prompt was copied: the tunnel has never run, so there is no public origin for an agent to fetch. Connect once, or set Tunnel:PublicHostname.";
+            PairingExpiry = "No prompt was copied: this machine has no address for an agent to fetch - the tunnel "
+                + "has never run and there is no local network address. Connect once, or set Tunnel:PublicHostname.";
             return;
         }
 
-        var prompt = Bridge.Core.AgentPrompt.Compose(TunnelOrigin, PairingCode);
+        var prompt = Bridge.Core.AgentPrompt.Compose(origin, PairingCode);
         try
         {
             System.Windows.Clipboard.SetText(prompt);
-            PairingExpiry = "Agent prompt copied, with a fresh code valid for five minutes. Paste it into the agent you want to connect.";
+            PairingExpiry = "Agent prompt copied, with a fresh code valid for five minutes and the address "
+                + origin + ". Paste it into the agent you want to connect.";
         }
         catch (Exception error)
         {
