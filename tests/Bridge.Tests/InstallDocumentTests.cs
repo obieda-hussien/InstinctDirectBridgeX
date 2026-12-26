@@ -1,0 +1,171 @@
+using System.Net;
+using System.Net.Sockets;
+using Bridge.Core.Configuration;
+using Bridge.Mcp;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Bridge.Tests;
+
+/// <summary>
+/// The setup document a client reads before it has a token, checked against the server that serves it.
+///
+/// A document that describes an interface the bridge does not have is worse than no document: the agent
+/// follows it, fails, and reports a broken bridge. So this fetches the real document from a running host,
+/// then asks the same host for every path the document names and compares the answer with what the document
+/// says the answer will be.
+/// </summary>
+public class InstallDocumentTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "install-md-" + Guid.NewGuid().ToString("N"));
+
+    public InstallDocumentTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_directory, recursive: true); } catch { /* nothing else uses it */ }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task<(BridgeHostResult Built, BridgeOptions Options, int Port)> StartHostAsync(string directory)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = directory;
+            options.Server.Port = FreePort();
+            options.Tunnel.OriginPort = FreePort();
+            options.Mobile.LanPort = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = false;
+            options.Mobile.Enabled = true;
+
+            var built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                return (built, options, options.Server.Port);
+            }
+            catch (IOException) when (attempt < 8)
+            {
+                await built.App.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_document_is_served_and_every_path_it_names_answers_as_it_says()
+    {
+        var (built, options, port) = await StartHostAsync(_directory);
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            var origin = "http://127.0.0.1:" + port;
+
+            var document = await http.GetAsync(origin + "/install.md");
+            var text = await document.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+            Assert.Equal("text/markdown", document.Content.Headers.ContentType?.MediaType);
+
+            // It states the address it is actually on, and the three paths a client has to know.
+            Assert.Contains("origin: " + origin, text);
+            Assert.Contains("/mcp", text);
+            Assert.Contains("/m", text);
+            Assert.Contains("/install.md", text);
+
+            // The pairing code it describes is the one the server mints: 18 lowercase hex, one use.
+            var pairing = await built.App.Services
+                .GetRequiredService<Bridge.Core.Security.OAuthService>()
+                .CreatePairing("install-md-test");
+            Assert.Equal(18, pairing.Code.Length);
+            Assert.Matches("^[0-9a-f]{18}$", pairing.Code);
+
+            // /health, as the document says, is a plain answer and needs no token.
+            var health = await http.GetAsync(origin + "/health");
+            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+            Assert.Contains("\"ok\"", await health.Content.ReadAsStringAsync());
+
+            // /mcp without a token is a 401, and the document says so.
+            var mcp = await http.PostAsync(origin + "/mcp",
+                new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}",
+                    System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.Unauthorized, mcp.StatusCode);
+
+            // A code that was never minted is a 400 with the exact error the document names.
+            var badPair = await http.PostAsync(origin + "/pair",
+                new StringContent("{\"code\":\"000000000000000000\"}", System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.BadRequest, badPair.StatusCode);
+            var badBody = await badPair.Content.ReadAsStringAsync();
+            Assert.Contains("invalid_pairing_code", badBody);
+            Assert.Contains("invalid_pairing_code", text);
+
+            // A real code pairs once, and the second attempt says it was already used - the two rows the
+            // document spends the most words on.
+            var goodPair = await http.PostAsync(origin + "/pair",
+                new StringContent("{\"code\":\"" + pairing.Code + "\",\"client_name\":\"install-md-test\"}",
+                    System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, goodPair.StatusCode);
+            var tokens = await goodPair.Content.ReadAsStringAsync();
+            Assert.Contains("access_token", tokens);
+            Assert.Contains("refresh_token", tokens);
+            Assert.Contains("client_id", tokens);
+
+            var reused = await http.PostAsync(origin + "/pair",
+                new StringContent("{\"code\":\"" + pairing.Code + "\",\"client_name\":\"install-md-test\"}",
+                    System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
+            Assert.Contains("pairing_code_already_used", await reused.Content.ReadAsStringAsync());
+            Assert.Contains("pairing_code_already_used", text);
+
+            // The phone page is a separate door: it needs its own code, and says so with a 401.
+            var page = await http.GetAsync(origin + "/m");
+            Assert.Equal(HttpStatusCode.Unauthorized, page.StatusCode);
+            var pageBody = await page.Content.ReadAsStringAsync();
+            Assert.Contains("Open the pairing code", pageBody);
+            Assert.Contains("open the pairing code the dashboard showed you", text);
+
+            // And the state behind it, which the document's 409 row is about.
+            var state = await http.GetAsync(origin + "/m/state.json");
+            Assert.Equal(HttpStatusCode.Unauthorized, state.StatusCode);
+
+            // The origin port refuses the admin API, which is the document's "404 on /admin" row.
+            var adminOnOrigin = await http.GetAsync("http://127.0.0.1:" + options.Tunnel.OriginPort + "/admin/mobile");
+            Assert.Equal(HttpStatusCode.NotFound, adminOnOrigin.StatusCode);
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_request_on_the_local_network_is_told_the_local_address()
+    {
+        // The document is served on the phone's own door too, and the address it states there has to be the
+        // one the reader is actually on: an agent on this network told to configure itself against a public
+        // tunnel address it does not need is a client that cannot connect.
+        var (built, options, _) = await StartHostAsync(_directory);
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            // Loopback on the local-network port is how the page is exercised on a build machine; the
+            // listener answers it because loopback counts as this machine's own network.
+            var response = await http.GetAsync("http://127.0.0.1:" + options.Mobile.LanPort + "/install.md");
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("origin: http://127.0.0.1:" + options.Mobile.LanPort, text);
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
+}

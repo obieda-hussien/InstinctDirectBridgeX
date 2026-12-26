@@ -91,6 +91,9 @@ public static class LanNetwork
     {
         var value = path.Value ?? "";
         if (value is "" or "/") return true;
+        // The setup document: an agent on this network reads it and configures itself against this address,
+        // which is the whole point of serving it here as well as on the tunnel. It carries no secret.
+        if (path.StartsWithSegments(Bridge.Mcp.Public.InstallDocument.Path, StringComparison.OrdinalIgnoreCase)) return true;
         // Segment-aware on purpose: a plain string prefix would let "/mcp" through, and the MCP endpoint is
         // the last thing that should answer on a port the WiFi can reach.
         return path.StartsWithSegments(Bridge.Mcp.Public.MobilePage.Path, StringComparison.OrdinalIgnoreCase);

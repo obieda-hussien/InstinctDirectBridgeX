@@ -37,6 +37,16 @@ public static class InstallDocument
     /// </summary>
     internal static string Origin(HttpContext context, BridgeOptions options, TunnelState tunnel)
     {
+        // A request that arrived on the phone's own door is answered with that door's address. The tunnel
+        // being up says nothing about where this request came from: an agent reading this on the local
+        // network would be told to configure itself against a public address it does not need.
+        if (options.Mobile.LanPort > 0 && context.Connection.LocalPort == options.Mobile.LanPort)
+        {
+            var lanHost = context.Request.Host.Value;
+            if (!string.IsNullOrWhiteSpace(lanHost) && Uri.CheckHostName(lanHost.Split(':')[0]) != UriHostNameType.Unknown)
+                return context.Request.Scheme + "://" + lanHost;
+        }
+
         if (tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl))
             return tunnel.PublicUrl.TrimEnd('/');
 
@@ -74,9 +84,26 @@ public static class InstallDocument
 
         - origin: __ORIGIN__
         - MCP endpoint: __ORIGIN__/mcp (Streamable HTTP, JSON-RPC 2.0)
+        - phone page: __ORIGIN__/m (a read-only page for the owner's phone, with its own one-time code)
+        - this document: __ORIGIN__/install.md
         - authentication: `Authorization: Bearer <access_token>` on every /mcp request
         - tunnel: __STATUS__
         - token renewal: POST __ORIGIN__/oauth/token, form encoded, `grant_type=refresh_token`
+
+        ## The two addresses this bridge answers on
+
+        The same routes answer on both; they differ in who can reach them.
+
+        - **The tunnel address** - whatever `origin:` above says when the tunnel is running. It works from
+          anywhere, through a third party that terminates TLS and can see the traffic.
+        - **The local-network address** - `https://<this machine's LAN address>:8788`. It works from the
+          same WiFi and from nowhere else. The certificate is one this machine signed itself, so a browser
+          warns once: **Advanced**, then **Proceed**. An agent that refuses self-signed certificates has to
+          be told to trust this one, or it should use the tunnel address instead.
+
+        Which one to use: the local address when the client is on the same network (nothing in the middle,
+        no public exposure), the tunnel address when it is not. The pairing code, the tokens and the tools
+        are identical on both, and a token issued on one works on the other.
 
         ## If you are an agent, do this in order
 
@@ -221,7 +248,11 @@ public static class InstallDocument
         | Symptom | Cause | Fix |
         |---|---|---|
         | An HTML page instead of JSON | the tunnel provider shows a browser interstitial | send `ngrok-skip-browser-warning: 1` on every request, or use a client that is not browser-like |
-        | 404 with an empty body on /mcp, /pair or /install.md | this build does not serve that path on the public origin, or the tunnel points somewhere else | check `GET __ORIGIN__/health`; `{"status":"ok"}` means the tunnel is fine and the build is old |
+        | 404 with an empty body on /mcp or /pair | the tunnel points at a different port, or the build is older than the document | check `GET __ORIGIN__/health`; `{"status":"ok"}` means the tunnel reaches the bridge and the build is old |
+        | The browser warns the certificate is not trusted | the local-network address is https with a certificate this machine signed | Advanced, then Proceed. It is a warning about who signed it, not about the connection being unencrypted |
+        | 401 `open the pairing code the dashboard showed you` on /m | the phone has no session yet, or its session expired | open the pairing link from the dashboard once; a code works one time and lives ten minutes |
+        | 409 `register a state key first` on /m/state.json | the page has a session but has not registered its key yet | reload the page once; it registers the key itself and retries |
+        | 404 on /install.md | the request arrived on the local-network port of a build older than 1.15.2 | use the tunnel address, or update the bridge |
         | 404 on /admin/... | expected: the admin API is loopback-only and never public | nothing to fix |
         | 401 `missing_token` | no Authorization header | add it |
         | 401 `invalid_token` | token expired or revoked | renew, or ask for a new pairing code |
@@ -231,6 +262,19 @@ public static class InstallDocument
         | 400 `pairing_code_already_used` | the code was already redeemed | ask for a fresh one |
         | 429 `rate_limited` | more than 5 pair attempts a minute from one address | wait for the `Retry-After` seconds |
         | 405 on /pair | you used GET | POST it |
+
+        ## What is not supported
+
+        Say one of these out loud rather than working around it.
+
+        - **The browser authorization-code flow from outside.** `/oauth/token` on the tunnel address accepts
+          `grant_type=refresh_token` only. The code exchange and its consent page stay on the machine.
+        - **The phone page as a way in for an agent.** `/m` is for the owner's phone: it reads state and
+          answers requests that are already waiting. It starts no work and holds no MCP session.
+        - **Writes without the gate.** Every tool that writes, deletes or changes a setting stops at the
+          confirmation gate and waits for the owner's phone, whichever client asked.
+        - **A token in a URL.** Tokens go in the `Authorization` header. Nothing here reads one from a query
+          string, and a URL ends up in logs.
 
         ## What this document cannot do
 
