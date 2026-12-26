@@ -175,14 +175,17 @@ def main():
     # Started WITHOUT the config switch this time: only the flag can bring the tunnel back.
     host = start_host(config_enabled=False)
     status, state = tunnel_state()
-    record("with the flag on the host tries to reconnect by itself",
-           state.get("autoConnect") is True, state.get("autoConnect"))
-    record("the reconnect attempt is journalled as automatic, not as a manual connect",
-           any(row[3] in ("auto-start", "auto-start-failed") for row in audit_rows()),
+    # The rule changed on purpose: the flag records that this machine was exposed once, and it never opens
+    # the tunnel by itself again. A public address is a press, every time - that is what stops a machine
+    # being reachable from the internet days after the owner forgot about it.
+    record("with the flag on the host still does not reopen the tunnel by itself",
+           state.get("autoConnect") is True and state.get("running") is False,
+           {"autoConnect": state.get("autoConnect"), "running": state.get("running")})
+    record("the refusal to reopen is journalled, so the silence has a reason in it",
+           any(row[3] == "not-started" for row in audit_rows()),
            [row[1:4] for row in audit_rows(4)])
-    record("a failed reconnect leaves the tunnel off rather than half-up",
-           state.get("running") is False, state.get("running"))
-    record("a failed reconnect leaves no process behind", not ngrok_processes(), ngrok_processes()[:2])
+    record("nothing was started, so nothing was left half-up", state.get("running") is False, state.get("running"))
+    record("no process was spawned by a restart", not ngrok_processes(), ngrok_processes()[:2])
 
     status, body = admin("/admin/tunnel/auto-connect", "POST", {"enabled": False})
     record("the flag can be switched off again", status == 200 and "false" in body, str(status) + " " + body[:120])
@@ -192,7 +195,7 @@ def main():
     status, state = tunnel_state()
     record("with the flag off a restart does not start the tunnel", state.get("running") is False, state.get("running"))
     record("with the flag off nothing is journalled as an automatic start",
-           not any(row[3] in ("auto-start", "auto-start-failed") for row in audit_since(mark)),
+           not any(row[3] in ("auto-start", "auto-start-failed", "not-started") for row in audit_since(mark)),
            [row[1:4] for row in audit_since(mark)])
 
     # ---- clearing the token and shutting down ----
