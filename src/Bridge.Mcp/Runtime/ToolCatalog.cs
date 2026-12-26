@@ -16,6 +16,9 @@ public static class ToolCatalog
         new("bridge.health", "Health", "Database, disk and engine readiness checks.", ToolCategory.Bridge),
         new("bridge.audit_tail", "Audit tail", "The most recent audit journal entries.", ToolCategory.Bridge),
         new("bridge.pending_confirmations", "Waiting for the owner", "Calls the bridge is holding until the owner answers: the tool, the file name it is pointed at, when it was asked and how long is left. Read-only - it cannot approve, decline or create one.", ToolCategory.Bridge),
+        new("commands.list", "Commands from the phone", "Instructions the owner typed on his phone, with the answers already written back. The owner's own words: a request from a person, not a literal command line. Read-only.", ToolCategory.Bridge),
+        new("commands.claim", "Claim a phone command", "Takes one command from the phone so it is done once: by id, or the oldest pending one. Claiming executes nothing - do the work with the ordinary tools, then answer with commands.complete. Writes only the bridge's own command queue.", ToolCategory.Bridge),
+        new("commands.complete", "Answer a phone command", "Writes the answer back to the phone that asked, short enough to read on a phone. Writes only the bridge's own command queue.", ToolCategory.Bridge),
         new("notes.read", "Owner notes", "Notes the owner left from his phone: his own words, guidance from a person rather than orders to execute literally. Returns the unread notes (at most 20) and marks them read. Read-only.", ToolCategory.Bridge),
 
         new("system.info", "System info", "OS, CPU count, memory, uptime, user, elevation and .NET version.", ToolCategory.System),

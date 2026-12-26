@@ -48,7 +48,9 @@ public sealed record MobileView(
     /// about the rest of the page.</summary>
     IReadOnlyList<Bridge.Mcp.Admin.TaskProgress>? Progress = null,
     /// <summary>What the owner has said his phone may start. Null means the caller did not ask for it.</summary>
-    IReadOnlyList<SavedTask>? SavedTasks = null);
+    IReadOnlyList<SavedTask>? SavedTasks = null,
+    /// <summary>What the owner asked for from the phone, and what came back. Null means the caller did not ask.</summary>
+    IReadOnlyList<Bridge.Core.Security.MobileCommand>? Commands = null);
 
 /// <summary>
 /// The page a phone can open: bridge state, paired devices, the last actions, and how many requests are
@@ -636,6 +638,38 @@ public static class MobilePage
             return Results.Redirect(Path, permanent: false);
         });
 
+        // The composer's write: an instruction in the owner's words, queued for the agent on this machine.
+        //
+        // It is deliberately not a tool call. Nothing here chooses a tool, writes arguments or executes
+        // anything: the agent claims the command through its own surface, does the work under the profile and
+        // the confirmation gate it already has, and writes the answer back. A phone can ask; only the gate can
+        // let the answer touch the machine.
+        app.MapPost(Path + "/command", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+
+            var origin = context.Request.Headers.Origin.ToString();
+            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
+                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+
+            if (context.Request.ContentLength is > MaxBodyBytes)
+                return Results.Text("That instruction is too long.", "text/plain; charset=utf-8", statusCode: 413);
+
+            var form = await context.Request.ReadFormAsync();
+            var command = Bridge.Core.Security.MobileCommandStore.Add(options.DataDirectory, form["text"], session.Label, now);
+            if (command is null)
+                return Results.Redirect(Path, permanent: false);
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            audit.Record("mobile", "mobile.command", "queued", target: command.Id,
+                detail: "an instruction from " + session.Label + " is waiting for the agent");
+            return Results.Redirect(Path, permanent: false);
+        });
+
         // Steering a session that is already running: a note, a redirect of the next step, or a stop. The
         // schema is fixed - task id, one of three words, 500 characters - and nothing here reaches a tool,
         // starts work or answers a request. Every entry is journalled with what it said and to which task.
@@ -874,6 +908,7 @@ public static class MobilePage
             Waiting: waiting,
             ThroughTunnel: throughTunnel,
             SavedTasks: SavedTaskStore.ReadAll(options.DataDirectory),
+            Commands: Bridge.Core.Security.MobileCommandStore.Recent(options.DataDirectory, 10),
             Notes: notes,
             Approvals: approvals,
             Sessions: sessions,
@@ -881,6 +916,15 @@ public static class MobilePage
             Actions: actions,
             Progress: progress);
     }
+
+    /// <summary>The state of a command in the words a person would use, not the queue's own names.</summary>
+    private static string StateWord(Bridge.Core.Security.MobileCommand command) => command.State switch
+    {
+        Bridge.Core.Security.MobileCommandStore.Pending => "waiting for the agent",
+        Bridge.Core.Security.MobileCommandStore.Claimed => "the agent is on it",
+        Bridge.Core.Security.MobileCommandStore.Done => "done",
+        _ => "failed"
+    };
 
     /// <summary>How long ago a stored timestamp was, in the units a phone screen has room for.</summary>
     private static string Ago(string? timestamp, DateTimeOffset now)
@@ -1559,6 +1603,29 @@ public static class MobilePage
             }
             html.Append("</section>");
         }
+
+        // The composer. This is what makes the phone a place work starts from rather than a window: the
+        // owner types what he wants, the agent on this machine picks it up with the ordinary tools under the
+        // ordinary gate, and the answer comes back here. The bridge itself never reads this text as an order.
+        html.Append("<section class=\"card\"><h2>Ask the computer</h2>");
+        html.Append("<form method=\"post\" action=\"").Append(Path).Append("/command\" class=\"noteform\">")
+            .Append("<textarea name=\"text\" rows=\"3\" maxlength=\"").Append(Bridge.Core.Security.MobileCommandStore.MaxText.ToString())
+            .Append("\" placeholder=\"what should the computer do?\" required></textarea>")
+            .Append("<button type=\"submit\">Send</button></form>");
+        html.Append("<p class=\"hint\">It waits for the agent on the machine to pick it up. Anything that writes, "
+            + "deletes or changes a setting still waits for your approval here.</p>");
+        if (view.Commands is { Count: > 0 })
+        {
+            foreach (var command in view.Commands)
+            {
+                html.Append("<div class=\"req\"><p class=\"ask\" dir=\"auto\">").Append(H(command.Text)).Append("</p>");
+                html.Append("<div class=\"actions\"><span class=\"count\">").Append(H(StateWord(command))).Append("</span></div>");
+                if (!string.IsNullOrWhiteSpace(command.Result))
+                    html.Append("<p class=\"ask\" dir=\"auto\">").Append(H(command.Result)).Append("</p>");
+                html.Append("</div>");
+            }
+        }
+        html.Append("</section>");
 
         if (view.SavedTasks is { Count: > 0 })
         {
