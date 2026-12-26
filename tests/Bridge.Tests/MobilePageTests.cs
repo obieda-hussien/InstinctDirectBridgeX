@@ -17,6 +17,9 @@ public sealed class MobilePageTests : IDisposable
     private readonly string _directory =
         Path.Combine(Path.GetTempPath(), "bridge-mobile-" + Guid.NewGuid().ToString("n"));
 
+    /// <summary>What an HTML parser makes of the newlines before a script's text is hashed.</summary>
+    private static string Lf(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
     public void Dispose()
     {
         try { Directory.Delete(_directory, true); } catch (Exception) { }
@@ -152,13 +155,13 @@ public sealed class MobilePageTests : IDisposable
         // The page's script rides in the document: a subresource is a request a middlebox can answer with
         // its own page, which is exactly how a phone ended up on a skeleton behind a tunnel.
         Assert.DoesNotContain("<script src=", shell);
-        Assert.Contains("<script>" + MobilePage.Script + "</script>", shell);
+        Assert.Contains("<script>" + Lf(MobilePage.Script) + "</script>", shell);
         // One inline script, and it is the watchdog: a script whose job is to report that the page's script
         // never arrived cannot itself be a file that can fail to arrive. Its hash is in the policy, so the
         // browser runs that exact text and nothing else inline.
-        Assert.Contains("<script>" + MobilePage.ShellWatchdog + "</script>", shell);
+        Assert.Contains("<script>" + Lf(MobilePage.ShellWatchdog) + "</script>", shell);
         var watchdogHash = "sha256-" + Convert.ToBase64String(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(MobilePage.ShellWatchdog)));
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(MobilePage.ShellWatchdog))));
         Assert.Contains(watchdogHash, MobilePage.ContentSecurityPolicy);
         // Two inline scripts: the watchdog, and the page itself. Both are pinned by hash in the policy.
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(shell, "<script>").Count);
@@ -168,6 +171,34 @@ public sealed class MobilePageTests : IDisposable
             Assert.DoesNotContain(" onsubmit", part, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("javascript:", part, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    [Fact]
+    public void Every_inline_script_is_hashed_as_the_browser_will_read_it()
+    {
+        // An HTML parser turns newlines into LF before it builds a script's text, so a hash taken over CRLF
+        // bytes never matches on a checkout with Windows line endings - and the browser then refuses the
+        // script as if it were an injection. That is how the pairing page rendered its script and sat on
+        // "Reading the code you scanned" instead of spending the code. This walks every inline script in
+        // every document the phone can be handed and hashes the text the way the browser will.
+        static string HashOf(string text) => "sha256-" + Convert.ToBase64String(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(text))));
+
+        var seen = 0;
+        foreach (var document in new[] { MobilePage.Shell(), MobilePage.PairScanPageFor("ABCD1234") })
+        {
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                document, "<script>(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline))
+            {
+                seen++;
+                var text = match.Groups[1].Value;
+                Assert.DoesNotContain("\r", text);
+                Assert.Contains(HashOf(text), MobilePage.ContentSecurityPolicy);
+            }
+        }
+
+        // Two in the shell (the watchdog and the page) and one in the pairing link's page.
+        Assert.Equal(3, seen);
     }
 
     [Fact]

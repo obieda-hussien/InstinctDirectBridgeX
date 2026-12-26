@@ -310,7 +310,7 @@ public static class MobilePage
         (string.IsNullOrWhiteSpace(code)
             ? PairScanPage
             : PairScanPage.Replace("<body>", "<body data-code=\"" + WebUtility.HtmlEncode(code) + "\">", StringComparison.Ordinal))
-        .Replace("<!--pair-script-->", "<script>" + PairScanScript + "</script>", StringComparison.Ordinal);
+        .Replace("<!--pair-script-->", InlineScript(PairScanScript), StringComparison.Ordinal);
 
     public const string PairScanPage = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -440,8 +440,24 @@ public static class MobilePage
         "bridge, open the bridge address once in this browser and tap through the warning, then reload." +
         "<br><br><a style=\"color:#7fd3e0\" href=\"' + location.pathname + '\">Reload</a></div>';},6000);";
 
+    /// <summary>
+    /// The bytes a browser hashes for an inline script.
+    ///
+    /// An HTML parser turns every newline in the document into LF before it builds the script's text, so a
+    /// hash taken over CRLF bytes never matches on a checkout with Windows line endings - and the browser
+    /// then refuses the script exactly as it would refuse an injection. That is not hypothetical: it is how
+    /// the pairing page sat on "Reading the code you scanned" with the script that spends the code present
+    /// in the document and never run. Every inlined script goes through here, so the text in the document
+    /// and the text in the policy are the same bytes on any checkout.
+    /// </summary>
+    private static string Lf(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
     private static string Hash(string script) => "sha256-" + Convert.ToBase64String(
-        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(script)));
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(script))));
+
+    /// <summary>An inline script as it goes into the document: one shape, so it can only be hashed one way.</summary>
+    private static string InlineScript(string script) => "<script>" + Lf(script) + "</script>";
 
     private static readonly string WatchdogHash = Hash(ShellWatchdog);
 
@@ -1948,8 +1964,8 @@ public static class MobilePage
 
     /// <summary>The shell a phone receives: the same bytes for every phone, with the watchdog spliced in.</summary>
     public static string Shell() => ShellHtml
-        .Replace("<!--watchdog-->", "<script>" + ShellWatchdog + "</script>", StringComparison.Ordinal)
-        .Replace("<!--page-script-->", "<script>" + Script + "</script>", StringComparison.Ordinal);
+        .Replace("<!--watchdog-->", InlineScript(ShellWatchdog), StringComparison.Ordinal)
+        .Replace("<!--page-script-->", InlineScript(Script), StringComparison.Ordinal);
 
     /// <summary>
     /// The page's contents, server-rendered and escaped, then sealed to the phone's key by the caller.
