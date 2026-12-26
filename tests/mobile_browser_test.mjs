@@ -237,6 +237,53 @@ try {
       }
     }
   }
+  // The composer: an instruction from the phone becomes work on the machine, and the answer comes back.
+  // This is the point of the phase, and a unit test cannot prove a form posts, a queue is claimed once and
+  // the answer lands on the page the phone is holding.
+  try {
+    await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => (document.getElementById('app')?.textContent || '').length > 40, { timeout: 15000 }).catch(() => {});
+    const composer = page.locator('textarea[name="text"]');
+    check(await composer.count() === 1, 'the phone offers a box to ask the computer for something');
+    await composer.fill('how much space is left on C:');
+    await page.locator('form[action="/m/command"] button[type="submit"]').click();
+    await page.waitForLoadState('domcontentloaded');
+    await page.waitForFunction(() => /how much space is left on C:/.test(document.body.innerText), { timeout: 15000 }).catch(() => {});
+    const asked = await page.textContent('body');
+    check(/how much space is left on C:/.test(asked || '') && /waiting for the agent/.test(asked || ''),
+      'the instruction is on the page, waiting for the agent', (asked || '').slice(0, 300));
+
+    const listed = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
+      body: JSON.stringify({ tool: 'commands.list', arguments: {} }) });
+    const listedText = await listed.text();
+    check(/how much space is left on C:/.test(listedText), 'the agent can see the waiting instruction', listedText.slice(0, 300));
+
+    const claimed = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
+      body: JSON.stringify({ tool: 'commands.claim', arguments: {} }) });
+    const claimedText = await claimed.text();
+    const idMatch = claimedText.match(/cmd-[0-9a-f]{6,}/);
+    check(!!idMatch, 'the agent can claim it once', claimedText.slice(0, 300));
+
+    const again = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
+      body: JSON.stringify({ tool: 'commands.claim', arguments: {} }) });
+    const againText = await again.text();
+    check(/no command was waiting/.test(againText), 'a claimed instruction is not handed out twice', againText.slice(0, 300));
+
+    if (idMatch) {
+      const done = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
+        body: JSON.stringify({ tool: 'commands.complete', arguments: { id: idMatch[0], ok: true, result: 'C: has 84 GB free' } }) });
+      const doneText = await done.text();
+      check(/completed/.test(doneText), 'the answer is written back to the phone', doneText.slice(0, 300));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => /84 GB free/.test(document.body.innerText), { timeout: 15000 }).catch(() => {});
+      const after = await page.textContent('body');
+      check(/84 GB free/.test(after || '') && /done/.test(after || ''),
+        'the phone shows the answer on the page it is holding', (after || '').slice(0, 300));
+    }
+  } catch (error) {
+    check(false, 'the composer round trip ran to the end', String(error).slice(0, 300));
+  }
+
   // The QR path: the same code, but the link carries it in the fragment instead of the path, so no
   // server ever sees it. A fresh browser with no cookie, exactly like a phone that just scanned.
   const scanned = await adminPost('/admin/mobile/pairing', {});
