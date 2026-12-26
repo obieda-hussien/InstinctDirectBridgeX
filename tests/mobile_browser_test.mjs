@@ -523,6 +523,18 @@ try {
       check(refused.status === 404, 'the local-network port refuses ' + path, String(refused.status));
     }
 
+    // The setup document an agent on this network reads before it has a token. It is the one path on this
+    // port that is meant for a client rather than a phone, and it has to state the address it is on: an
+    // agent told to configure itself against a public address it does not need cannot connect.
+    const document = await fetch(origin + '/install.md');
+    const documentText = await document.text();
+    check(document.status === 200
+        && /text\/markdown/.test(document.headers.get('content-type') || '')
+        && documentText.includes('origin: ' + origin)
+        && documentText.includes('/mcp'),
+      'the setup document is served on the local-network address and states that address',
+      String(document.status) + ' ' + (documentText.slice(0, 120) || '(empty)'));
+
     // A phone-shaped browser on that address, pairing the way a phone would: the code in the link, then
     // the page it lands on.
     const lanContext = await browser.newContext({
