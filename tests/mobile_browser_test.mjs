@@ -32,6 +32,24 @@ function check(ok, what, detail) {
   else { console.log('  FAILED: ' + what + (detail ? ' :: ' + detail : '')); failures++; }
 }
 
+// The page says why it did not draw in #app, and the line that reports a key sits inside the sealed
+// payload - so a page that never drew has no #key-state at all. Waiting for that element and letting the
+// timeout stand on its own threw away the only sentence that explains it.
+async function keyStateOf(page, timeout) {
+  try {
+    await page.waitForFunction(() => {
+      const element = document.getElementById('key-state');
+      return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
+    }, { timeout: timeout || 20000 });
+    return { ok: true, text: (await page.textContent('#key-state')) || '' };
+  } catch {
+    const app = ((await page.textContent('#app').catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300);
+    const sw = await page.evaluate(() => window.__swError || '').catch(() => '');
+    const state = ((await page.textContent('#key-state').catch(() => '')) || '');
+    return { ok: false, text: state, why: 'no #key-state; #app says: ' + (app || '(empty)') + (sw ? ' sw=' + sw : '') };
+  }
+}
+
 async function adminGet(path) {
   const response = await fetch(baseUrl + path, { headers: admin });
   const text = await response.text();
@@ -102,12 +120,9 @@ try {
     page.url() + ' :: ' + pairBody.replace(/\s+/g, ' ').slice(0, 240));
 
   // The key is generated in the browser and registered with the bridge.
-  await page.waitForFunction(() => {
-    const element = document.getElementById('key-state');
-    return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
-  }, { timeout: 15000 });
-  const keyState = await page.textContent('#key-state');
-  check(/holds a signing key/.test(keyState || ''), 'the browser generated a key and the bridge accepted it', keyState);
+  const firstKeys = await keyStateOf(page, 15000);
+  check(firstKeys.ok && /holds a signing key/.test(firstKeys.text),
+    'the browser generated a key and the bridge accepted it', firstKeys.why || firstKeys.text);
 
   // What the tunnel provider sees. The page arrives as a shell and its contents as a sealed envelope:
   // this reads the envelope straight off the wire, the way a provider in the middle would, and asserts
@@ -522,13 +537,10 @@ try {
         const body = (await lanPage.textContent('body')) || '';
         check(new URL(landed).pathname === '/m' && new URL(landed).port === String(lanPort),
           'a phone on the local network pairs and lands on the page', landed + ' :: ' + body.replace(/\s+/g, ' ').slice(0, 200));
-        await lanPage.waitForFunction(() => {
-          const element = document.getElementById('key-state');
-          return element && /holds a signing key|could not|did not accept/.test(element.textContent || '');
-        }, { timeout: 15000 }).catch(() => {});
-        const keyState = (await lanPage.textContent('#key-state')) || '';
-        check(/holds a signing key/.test(keyState),
-          'the same browser generates its key and the bridge accepts it over the local network', keyState);
+        const lanKeys = await keyStateOf(lanPage, 15000);
+        check(lanKeys.ok && /holds a signing key/.test(lanKeys.text),
+          'the same browser generates its key and the bridge accepts it over the local network',
+          lanKeys.why || lanKeys.text);
         const rendered = (await lanPage.textContent('body')) || '';
         check(!/Open the pairing code/.test(rendered) && !/did not finish loading/.test(rendered),
           'the page fills in on the local-network address instead of a skeleton', rendered.replace(/\s+/g, ' ').slice(0, 200));
