@@ -307,9 +307,10 @@ public static class MobilePage
 
     /// <summary>The pairing page with a code from the path in it, for a link that was pasted rather than scanned.</summary>
     public static string PairScanPageFor(string? code) =>
-        string.IsNullOrWhiteSpace(code)
+        (string.IsNullOrWhiteSpace(code)
             ? PairScanPage
-            : PairScanPage.Replace("<body>", "<body data-code=\"" + WebUtility.HtmlEncode(code) + "\">", StringComparison.Ordinal);
+            : PairScanPage.Replace("<body>", "<body data-code=\"" + WebUtility.HtmlEncode(code) + "\">", StringComparison.Ordinal))
+        .Replace("<!--pair-script-->", "<script>" + PairScanScript + "</script>", StringComparison.Ordinal);
 
     public const string PairScanPage = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -338,7 +339,7 @@ public static class MobilePage
         <p id="state">Reading the code you scanned...</p>
         <p><a id="retry" href="/m" hidden>Open the bridge page</a></p>
         </div>
-        <script src="/m/pair.js" defer></script>
+        <!--pair-script-->
         </body></html>
         """;
 
@@ -439,12 +440,27 @@ public static class MobilePage
         "bridge, open the bridge address once in this browser and tap through the warning, then reload." +
         "<br><br><a style=\"color:#7fd3e0\" href=\"' + location.pathname + '\">Reload</a></div>';},6000);";
 
-    private static readonly string WatchdogHash = "sha256-" + Convert.ToBase64String(
-        System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(ShellWatchdog)));
+    private static string Hash(string script) => "sha256-" + Convert.ToBase64String(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(script)));
+
+    private static readonly string WatchdogHash = Hash(ShellWatchdog);
+
+    /// <summary>
+    /// The page's script rides in the document, not as a subresource.
+    ///
+    /// It used to be `<script src="/m/app.js">`, and a tunnel in front of the bridge answered that request
+    /// with its own warning page - the browser will not send a custom header for a script tag - so no script
+    /// ran and the phone got a skeleton. A subresource a middlebox can replace is a page that cannot load;
+    /// inlined, there is nothing to replace. Both scripts are pinned by hash here, so the browser runs these
+    /// exact bytes and nothing else inline.
+    /// </summary>
+    private static readonly string ScriptHash = Hash(Script);
+
+    private static readonly string PairScriptHash = Hash(PairScanScript);
 
     public static string ContentSecurityPolicy =>
-        "default-src 'none'; script-src 'self' '" + WatchdogHash + "'; style-src 'unsafe-inline'; img-src 'self'; " +
+        "default-src 'none'; script-src 'self' '" + WatchdogHash + "' '" + ScriptHash + "' '" + PairScriptHash + "'; " +
+        "style-src 'unsafe-inline'; img-src 'self'; " +
         "manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; " +
         "base-uri 'none'; frame-ancestors 'none'";
 
@@ -1917,13 +1933,14 @@ public static class MobilePage
         <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
         <!--watchdog-->
-        <script src="/m/app.js" defer></script>
+        <!--page-script-->
         </body></html>
         """;
 
     /// <summary>The shell a phone receives: the same bytes for every phone, with the watchdog spliced in.</summary>
-    public static string Shell() => ShellHtml.Replace("<!--watchdog-->", "<script>" + ShellWatchdog + "</script>",
-        StringComparison.Ordinal);
+    public static string Shell() => ShellHtml
+        .Replace("<!--watchdog-->", "<script>" + ShellWatchdog + "</script>", StringComparison.Ordinal)
+        .Replace("<!--page-script-->", "<script>" + Script + "</script>", StringComparison.Ordinal);
 
     /// <summary>
     /// The page's contents, server-rendered and escaped, then sealed to the phone's key by the caller.

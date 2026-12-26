@@ -387,7 +387,8 @@ try {
   // them with its warning page. This is a source assertion on the served script, which is the only place
   // the guarantee can be seen without a tunnel.
   {
-    const script = await (await fetch(baseUrl + '/m/app.js')).text();
+    // The script rides in the document now, so it is read from the page the phone is holding.
+    const script = await page.content();
     const calls = (script.match(/window\.fetch\(|\bask\(/g) || []).length;
     const withHeader = (script.match(/ngrok-skip-browser-warning/g) || []).length;
     check(calls > 0 && withHeader >= 1, 'the page sends the tunnel skip header on its calls', 'calls=' + calls + ' header=' + withHeader);

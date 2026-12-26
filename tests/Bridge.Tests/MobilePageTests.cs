@@ -149,7 +149,10 @@ public sealed class MobilePageTests : IDisposable
         // The only script on the page is the file, loaded from this origin - and it is in the shell,
         // because the contents arrive sealed and are drawn by that script. Neither part carries an inline
         // body, a handler attribute or a javascript: URL: those are what a policy cannot save you from.
-        Assert.Contains("<script src=\"" + MobilePage.ScriptPath + "\"", shell);
+        // The page's script rides in the document: a subresource is a request a middlebox can answer with
+        // its own page, which is exactly how a phone ended up on a skeleton behind a tunnel.
+        Assert.DoesNotContain("<script src=", shell);
+        Assert.Contains("<script>" + MobilePage.Script + "</script>", shell);
         // One inline script, and it is the watchdog: a script whose job is to report that the page's script
         // never arrived cannot itself be a file that can fail to arrive. Its hash is in the policy, so the
         // browser runs that exact text and nothing else inline.
@@ -157,7 +160,8 @@ public sealed class MobilePageTests : IDisposable
         var watchdogHash = "sha256-" + Convert.ToBase64String(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(MobilePage.ShellWatchdog)));
         Assert.Contains(watchdogHash, MobilePage.ContentSecurityPolicy);
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(shell, "<script>").Count);
+        // Two inline scripts: the watchdog, and the page itself. Both are pinned by hash in the policy.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(shell, "<script>").Count);
         foreach (var part in new[] { shell, html })
         {
             Assert.DoesNotContain(" onclick", part, StringComparison.OrdinalIgnoreCase);
