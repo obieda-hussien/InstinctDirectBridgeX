@@ -50,7 +50,12 @@ public sealed record MobileView(
     /// <summary>What the owner has said his phone may start. Null means the caller did not ask for it.</summary>
     IReadOnlyList<SavedTask>? SavedTasks = null,
     /// <summary>What the owner asked for from the phone, and what came back. Null means the caller did not ask.</summary>
-    IReadOnlyList<Bridge.Core.Security.MobileCommand>? Commands = null);
+    IReadOnlyList<Bridge.Core.Security.MobileCommand>? Commands = null,
+    /// <summary>The newest files that arrived in the inbox, so the phone can see its own upload land.</summary>
+    IReadOnlyList<MobileInboxFile>? Files = null);
+
+/// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
+public sealed record MobileInboxFile(string Name, long Bytes, string When);
 
 /// <summary>
 /// The page a phone can open: bridge state, paired devices, the last actions, and how many requests are
@@ -722,6 +727,65 @@ public static class MobilePage
             return Results.Redirect(Path, permanent: false);
         });
 
+        // A file from the phone, into the inbox a partner writes to. The phone sends one file per request, the
+        // name is checked by the same policy the inbox uses, nothing is ever overwritten, and the bytes land
+        // whole or not at all. This is the owner sending himself a file: it writes nothing outside the inbox
+        // and it runs nothing.
+        app.MapPost(Path + "/upload", async (HttpContext context) =>
+        {
+            Harden(context.Response);
+            var now = DateTimeOffset.UtcNow;
+            var session = SessionFor(context, options, now);
+            if (session is null)
+                return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
+
+            if (!SameSite(context))
+                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+
+            if (!context.Request.HasFormContentType)
+                return Results.Text("That was not a file.", "text/plain; charset=utf-8", statusCode: 400);
+
+            var form = await context.Request.ReadFormAsync();
+            var upload = form.Files.FirstOrDefault();
+            if (upload is null || upload.Length == 0)
+                return Results.Redirect(Path, permanent: false);
+
+            var policy = new Bridge.Core.Security.FileInboxPolicy
+            {
+                InboxDirectory = InboxDirectory(options),
+                MaxFileBytes = MobileUploadMaxBytes
+            };
+            var refusal = Bridge.Core.Security.FileInbox.NameRefusal(upload.FileName);
+            if (refusal is not null)
+                return Results.Text(refusal, "text/plain; charset=utf-8", statusCode: 400);
+            if (upload.Length > policy.MaxFileBytes)
+                return Results.Text("That file is larger than this page accepts.", "text/plain; charset=utf-8", statusCode: 413);
+
+            var destination = Bridge.Core.Security.FileInbox.DestinationFor(policy, upload.FileName);
+            var staging = destination + ".part";
+            try
+            {
+                Directory.CreateDirectory(policy.InboxDirectory);
+                await using (var stream = System.IO.File.Create(staging))
+                {
+                    await upload.CopyToAsync(stream);
+                }
+                System.IO.File.Move(staging, destination);
+            }
+            catch (Exception error)
+            {
+                try { System.IO.File.Delete(staging); } catch (Exception) { }
+                audit.Record("mobile", "mobile.upload", "failed", target: upload.FileName,
+                    detail: "a file from " + session.Label + " did not land: " + error.GetType().Name);
+                return Results.Text("The file did not land. Try again.", "text/plain; charset=utf-8", statusCode: 500);
+            }
+
+            MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            audit.Record("mobile", "mobile.upload", "received", target: Path.GetFileName(destination),
+                detail: "a file from " + session.Label + " landed in the inbox (" + upload.Length + " bytes)");
+            return Results.Redirect(Path, permanent: false);
+        });
+
         // The composer's write: an instruction in the owner's words, queued for the agent on this machine.
         //
         // It is deliberately not a tool call. Nothing here chooses a tool, writes arguments or executes
@@ -992,6 +1056,7 @@ public static class MobilePage
             ThroughTunnel: throughTunnel,
             SavedTasks: SavedTaskStore.ReadAll(options.DataDirectory),
             Commands: Bridge.Core.Security.MobileCommandStore.Recent(options.DataDirectory, 10),
+            Files: NewestInboxFiles(options, 5),
             Notes: notes,
             Approvals: approvals,
             Sessions: sessions,
@@ -1033,6 +1098,35 @@ public static class MobilePage
         var requestPort = host.Port ?? -1;
         return string.Equals(parsed.Host, host.Host, StringComparison.OrdinalIgnoreCase)
             && (originPort == requestPort || originPort == -1 || requestPort == -1);
+    }
+
+    /// <summary>What a phone may send in one file. Big enough for a video, small enough that a mistake on a
+    /// phone plan is not a mistake on the disk.</summary>
+    public const long MobileUploadMaxBytes = 64L * 1024 * 1024;
+
+    /// <summary>Where a file from the phone lands: the same inbox a partner writes to, one directory.</summary>
+    public static string InboxDirectory(BridgeOptions options) => Path.Combine(options.DataDirectory, "inbox");
+
+    /// <summary>The newest files in the inbox, for the phone's own "it arrived" line. Names and sizes only:
+    /// the page never lists a directory it was not asked about, and never shows a path.</summary>
+    public static IReadOnlyList<MobileInboxFile> NewestInboxFiles(BridgeOptions options, int count)
+    {
+        try
+        {
+            var directory = InboxDirectory(options);
+            if (!Directory.Exists(directory)) return Array.Empty<MobileInboxFile>();
+            return new DirectoryInfo(directory).GetFiles()
+                .Where(f => f.Extension != ".part")
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Take(Math.Max(0, count))
+                .Select(f => new MobileInboxFile(f.Name, f.Length, f.LastWriteTimeUtc.ToString("O")))
+                .ToList();
+        }
+        catch (Exception)
+        {
+            // A folder that cannot be read is a folder with nothing to show; it is not a page that fails.
+            return Array.Empty<MobileInboxFile>();
+        }
     }
 
     /// <summary>The state of a command in the words a person would use, not the queue's own names.</summary>
@@ -1593,6 +1687,15 @@ public static class MobilePage
 
     private static string H(string? value) => WebUtility.HtmlEncode(value ?? "");
 
+    /// <summary>A size a person can read on a phone, not a count of bytes.</summary>
+    private static string HumanBytes(long bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) return (bytes / 1024.0).ToString("0.#") + " KB";
+        if (bytes < 1024L * 1024 * 1024) return (bytes / (1024.0 * 1024)).ToString("0.#") + " MB";
+        return (bytes / (1024.0 * 1024 * 1024)).ToString("0.#") + " GB";
+    }
+
     /// <summary>
     /// The page's stylesheet. In one place because the shell and the fragment it receives are rendered at
     /// different times: the shell is served, the fragment arrives encrypted.
@@ -1890,6 +1993,26 @@ public static class MobilePage
             .Count(c => c.State is Bridge.Core.Security.MobileCommandStore.Done or Bridge.Core.Security.MobileCommandStore.Failed);
         html.Append("<div id=\"hint\" data-approval=\"").Append(view.Approvals.Count)
             .Append("\" data-answer=\"").Append(answers).Append("\" hidden></div>");
+
+        // Files from the phone go to the inbox the owner already opens. One file, a name the inbox policy
+        // checks, nothing overwritten, and the newest few listed back so he can see it landed.
+        html.Append("<section class=\"card\" id=\"files\"><h2>Send a file to the computer</h2>")
+            .Append("<form method=\"post\" action=\"").Append(Path).Append("/upload\" enctype=\"multipart/form-data\" class=\"noteform\">")
+            .Append("<input type=\"file\" name=\"file\" required>")
+            .Append("<button type=\"submit\">Send</button></form>")
+            .Append("<p class=\"hint\">It lands in the inbox on the machine. It is not opened or run.</p>");
+        if (view.Files is { Count: > 0 })
+        {
+            html.Append("<dl class=\"kv\">");
+            foreach (var file in view.Files)
+            {
+                html.Append("<dt>").Append(H(file.Name)).Append("</dt><dd>")
+                    .Append(H(HumanBytes(file.Bytes))).Append(" · ").Append(H(Ago(file.When, DateTimeOffset.UtcNow)))
+                    .Append("</dd>");
+            }
+            html.Append("</dl>");
+        }
+        html.Append("</section>");
 
         // Turning the phone's notifications on is a press, not something that happens to a person on their
         // first visit. A refusal is remembered, and the button says what state it is in.

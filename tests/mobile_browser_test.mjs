@@ -284,6 +284,39 @@ try {
     check(false, 'the composer round trip ran to the end', String(error).slice(0, 300));
   }
 
+  // A file from the phone: it lands in the inbox, and the page shows it back. This is the owner sending
+  // himself something, so what matters is that the bytes arrive whole, under a name the inbox accepts, and
+  // that nothing about it is opened or run.
+  try {
+    await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#files', { timeout: 15000 });
+    const stamp = Date.now();
+    const fileName = 'from-the-phone-' + stamp + '.txt';
+    await page.setInputFiles('input[type=file][name=file]', {
+      name: fileName,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('sent from the phone\n')
+    });
+    await page.locator('form[action="/m/upload"] button[type="submit"]').click();
+    await page.waitForLoadState('domcontentloaded');
+    await page.waitForFunction((name) => document.body.innerText.includes(name), fileName, { timeout: 15000 }).catch(() => {});
+    const afterUpload = await page.textContent('body');
+    check((afterUpload || '').includes(fileName), 'the file the phone sent is in the inbox', (afterUpload || '').slice(0, 300));
+
+    // The inbox refuses a name that is really a program, and says why instead of taking it.
+    await page.setInputFiles('input[type=file][name=file]', {
+      name: 'payload.exe',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('MZ')
+    });
+    await page.locator('form[action="/m/upload"] button[type="submit"]').click();
+    await page.waitForLoadState('domcontentloaded');
+    const refusal = await page.textContent('body');
+    check(/does not accept \.exe/.test(refusal || ''), 'the inbox refuses an executable by name', (refusal || '').slice(0, 200));
+  } catch (error) {
+    check(false, 'the file upload ran to the end', String(error).slice(0, 300));
+  }
+
   // Notifications are a press, not something that happens to a person on their first visit. Whether a push
   // actually arrives depends on a push service this runner does not have; what can be checked here is that
   // the page offers the switch and says what state it is in.
