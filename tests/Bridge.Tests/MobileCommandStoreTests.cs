@@ -22,7 +22,7 @@ public sealed class MobileCommandStoreTests : IDisposable
     public void AnEmptyInstructionIsNotQueued()
     {
         Assert.Null(MobileCommandStore.Add(_dir, "   ", "phone", DateTimeOffset.UtcNow));
-        Assert.Empty(MobileCommandStore.Pending(_dir));
+        Assert.Empty(MobileCommandStore.Waiting(_dir));
     }
 
     [Fact]

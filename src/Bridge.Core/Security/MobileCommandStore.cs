@@ -82,7 +82,9 @@ public static class MobileCommandStore
         return command;
     }
 
-    public static IReadOnlyList<MobileCommand> Pending(string dataDirectory) =>
+    /// <summary>What is still waiting to be taken. Named Waiting rather than Pending because the state's own
+    /// name is Pending, and one identifier cannot be both.</summary>
+    public static IReadOnlyList<MobileCommand> Waiting(string dataDirectory) =>
         ReadAll(dataDirectory).Where(c => c.State == Pending).OrderBy(c => c.CreatedAt).ToList();
 
     /// <summary>What the phone shows: what is still open, and the newest answers, newest first.</summary>
