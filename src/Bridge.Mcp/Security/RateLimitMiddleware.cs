@@ -78,6 +78,9 @@ public sealed class RateLimitMiddleware
         // The phone page had no bucket at all: it fell through to "no limit", and its approve route does an
         // ECDSA verification per call. The page polls while it is open, so the number is generous and the
         // point is only that a flood is bounded at all.
+        // The bare host is the phone page's front door: a redirect to /m, and nothing else. It shares the
+        // page's bucket so that a flood against the address printed in a chat is bounded like the page.
+        if (path == "/") return "mobile";
         if (path.StartsWith("/m", StringComparison.OrdinalIgnoreCase))
             return IsMobileAsset(path) ? null : "mobile";
         return null;

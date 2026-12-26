@@ -39,7 +39,9 @@ public sealed class MobilePageTests : IDisposable
         var on = BridgeOptions.CreateDefault();
         on.Mobile.Enabled = true;
         var added = TunnelOriginAllowList.Routes(on).Except(TunnelOriginAllowList.Routes(off)).ToArray();
-        Assert.Equal(new[] { MobilePage.Path }, added);
+        // Two: the page, and the bare host that redirects to it. The host is the address a person is given,
+        // and answering 404 there read as "the bridge is broken" to the owner who tried it.
+        Assert.Equal(new[] { "/", MobilePage.Path }, added);
         Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.Path));
         Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.Path + "/token"));
     }
@@ -55,7 +57,7 @@ public sealed class MobilePageTests : IDisposable
         {
             "/mcp", "/tools/call", "/pair", "/health", "/oauth/token",
             "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
-            "/install.md", "/m"
+            "/install.md", "/", "/m"
         }, TunnelOriginAllowList.Routes(options));
     }
 
@@ -148,9 +150,16 @@ public sealed class MobilePageTests : IDisposable
         // because the contents arrive sealed and are drawn by that script. Neither part carries an inline
         // body, a handler attribute or a javascript: URL: those are what a policy cannot save you from.
         Assert.Contains("<script src=\"" + MobilePage.ScriptPath + "\"", shell);
+        // One inline script, and it is the watchdog: a script whose job is to report that the page's script
+        // never arrived cannot itself be a file that can fail to arrive. Its hash is in the policy, so the
+        // browser runs that exact text and nothing else inline.
+        Assert.Contains("<script>" + MobilePage.ShellWatchdog + "</script>", shell);
+        var watchdogHash = "sha256-" + Convert.ToBase64String(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(MobilePage.ShellWatchdog)));
+        Assert.Contains(watchdogHash, MobilePage.ContentSecurityPolicy);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(shell, "<script>").Count);
         foreach (var part in new[] { shell, html })
         {
-            Assert.DoesNotContain("<script>", part, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(" onclick", part, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(" onsubmit", part, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("javascript:", part, StringComparison.OrdinalIgnoreCase);
