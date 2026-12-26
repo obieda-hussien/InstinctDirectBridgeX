@@ -1267,9 +1267,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
         PairingCode = pairing.Code;
-        PairingExpiry = "Valid until " + (DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
+        // "Valid until -" was what this printed when the bridge issued a code without an expiry in the
+        // answer: the sentence kept its slot and lost its fact. When there is no time to show, the line
+        // says what the code is instead of showing a dash where a time belongs.
+        var expires = DateTimeOffset.TryParse(pairing.ExpiresAt, out var expiry)
             ? expiry.ToLocalTime().ToString("HH:mm:ss")
-            : pairing.ExpiresAt) + " - paste it into the client once.";
+            : "";
+        PairingExpiry = expires.Length == 0
+            ? "Single use - paste it into the client once."
+            : "Valid until " + expires + " - paste it into the client once.";
     }
 
     /// <summary>

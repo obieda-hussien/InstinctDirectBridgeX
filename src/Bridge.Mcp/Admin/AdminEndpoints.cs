@@ -292,7 +292,10 @@ public static class AdminEndpoints
             return Results.Json(new
             {
                 code,
-                expires_at = expires.ToString("O"),
+                // camelCase like every other field on this API. It was expires_at, and the dashboard's
+                // record - ExpiresAt - never bound it, so the pairing card printed "Valid until -" with a
+                // dash where the time belongs and nobody could tell whether the code expired.
+                expiresAt = expires.ToString("O"),
                 note = "Paste this one-time code into the client to pair it without a browser flow."
             });
         });

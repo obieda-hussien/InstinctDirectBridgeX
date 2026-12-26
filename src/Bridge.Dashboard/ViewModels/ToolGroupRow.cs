@@ -29,4 +29,16 @@ public sealed class ToolGroupRow
     public string State => Allowed ? "on" : "off - refused by name";
     public RelayCommand SetCommand { get; }
     public string ToggleLabel => Allowed ? "Turn off" : "Turn on";
+
+    /// <summary>
+    /// The whole switch on one button, for the row of them on the Permissions tab: the group's name and
+    /// what state it is in. "Turn off" on its own said nothing about which group it would turn off.
+    /// </summary>
+    public string CompactLabel => Name + (Allowed ? " - on" : " - off");
+
+    /// <summary>What pressing it does, and what it cannot do. A tooltip, because the sentence is long and
+    /// the tab already says it once above the row.</summary>
+    public string Tip => Detail + (Allowed
+        ? ". Press to refuse these tools by name."
+        : ". Off: these tools are refused by name. Press to allow them again.");
 }

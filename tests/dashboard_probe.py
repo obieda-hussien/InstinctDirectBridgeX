@@ -549,6 +549,12 @@ def main():
             joined = " | ".join(texts)
             pairing["ok"] = ("Could not issue a code" not in joined) and (
                 "expires" in joined.lower() or any(len(t) >= 6 and t.isupper() for t in texts))
+            # A sentence that keeps its slot and loses its fact. The card printed "Valid until -" for a
+            # whole release because the field it wanted was named expires_at on the wire and ExpiresAt in
+            # the window. A dash where a time belongs is a failure, not a detail.
+            pairing["placeholder"] = "valid until -" in " ".join(joined.lower().split())
+            if pairing["placeholder"]:
+                pairing["ok"] = False
         if pairing["ok"]:
             break
         position, buttons = pairing_button()
