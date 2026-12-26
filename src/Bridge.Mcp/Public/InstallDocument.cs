@@ -105,6 +105,20 @@ public static class InstallDocument
         no public exposure), the tunnel address when it is not. The pairing code, the tokens and the tools
         are identical on both, and a token issued on one works on the other.
 
+        ## Two kinds of code, and they are not interchangeable
+
+        The dashboard mints both, and mixing them up is the first thing that goes wrong.
+
+        - **The client code** - 18 lowercase hex characters, redeemed at `POST __ORIGIN__/pair`, valid for
+          five minutes, one use. This is the one an agent uses, and the one the rest of this document is
+          about. It comes from **Create pairing code** under Pairing & Access.
+        - **The phone code** - 8 characters, opened at `__ORIGIN__/m/pair` (or scanned as a QR), valid for
+          ten minutes, one use. It pairs the owner's phone page, not an agent. It is a different store with
+          a different lifetime, and it cannot be exchanged for an MCP token.
+
+        A client code posted to `/m/pair`, or a phone code posted to `/pair`, is refused. If you were given
+        eight characters and you are an agent, ask for the client code instead.
+
         ## If you are an agent, do this in order
 
         1. If you do not already have a pairing code in your instructions, ask the person who owns the

@@ -80,7 +80,7 @@ public class InstallDocumentTests : IDisposable
             Assert.Contains("/install.md", text);
 
             // The pairing code it describes is the one the server mints: 18 lowercase hex, one use.
-            var pairing = await built.App.Services
+            var pairing = built.App.Services
                 .GetRequiredService<Bridge.Core.Security.OAuthService>()
                 .CreatePairing("install-md-test");
             Assert.Equal(18, pairing.Code.Length);
@@ -93,13 +93,12 @@ public class InstallDocumentTests : IDisposable
 
             // /mcp without a token is a 401, and the document says so.
             var mcp = await http.PostAsync(origin + "/mcp",
-                new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}",
-                    System.Text.Encoding.UTF8, "application/json"));
+                System.Net.Http.Json.JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "initialize" }));
             Assert.Equal(HttpStatusCode.Unauthorized, mcp.StatusCode);
 
             // A code that was never minted is a 400 with the exact error the document names.
             var badPair = await http.PostAsync(origin + "/pair",
-                new StringContent("{\"code\":\"000000000000000000\"}", System.Text.Encoding.UTF8, "application/json"));
+                System.Net.Http.Json.JsonContent.Create(new { code = "000000000000000000" }));
             Assert.Equal(HttpStatusCode.BadRequest, badPair.StatusCode);
             var badBody = await badPair.Content.ReadAsStringAsync();
             Assert.Contains("invalid_pairing_code", badBody);
@@ -108,8 +107,7 @@ public class InstallDocumentTests : IDisposable
             // A real code pairs once, and the second attempt says it was already used - the two rows the
             // document spends the most words on.
             var goodPair = await http.PostAsync(origin + "/pair",
-                new StringContent("{\"code\":\"" + pairing.Code + "\",\"client_name\":\"install-md-test\"}",
-                    System.Text.Encoding.UTF8, "application/json"));
+                System.Net.Http.Json.JsonContent.Create(new { code = pairing.Code, client_name = "install-md-test" }));
             Assert.Equal(HttpStatusCode.OK, goodPair.StatusCode);
             var tokens = await goodPair.Content.ReadAsStringAsync();
             Assert.Contains("access_token", tokens);
@@ -117,8 +115,7 @@ public class InstallDocumentTests : IDisposable
             Assert.Contains("client_id", tokens);
 
             var reused = await http.PostAsync(origin + "/pair",
-                new StringContent("{\"code\":\"" + pairing.Code + "\",\"client_name\":\"install-md-test\"}",
-                    System.Text.Encoding.UTF8, "application/json"));
+                System.Net.Http.Json.JsonContent.Create(new { code = pairing.Code, client_name = "install-md-test" }));
             Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
             Assert.Contains("pairing_code_already_used", await reused.Content.ReadAsStringAsync());
             Assert.Contains("pairing_code_already_used", text);
@@ -134,8 +131,21 @@ public class InstallDocumentTests : IDisposable
             var state = await http.GetAsync(origin + "/m/state.json");
             Assert.Equal(HttpStatusCode.Unauthorized, state.StatusCode);
 
+            // The port the tunnel client knocks on. Every path an agent needs has to answer there, because
+            // that is the surface the internet reaches: a 404 here is a 404 from outside, whatever the
+            // loopback port does.
+            var originPort = "http://127.0.0.1:" + options.Tunnel.OriginPort;
+            Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(originPort + "/install.md")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(originPort + "/health")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await http.PostAsync(originPort + "/mcp",
+                    System.Net.Http.Json.JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "initialize" }))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await http.PostAsync(originPort + "/pair",
+                    System.Net.Http.Json.JsonContent.Create(new { code = "000000000000000000" }))).StatusCode);
+
             // The origin port refuses the admin API, which is the document's "404 on /admin" row.
-            var adminOnOrigin = await http.GetAsync("http://127.0.0.1:" + options.Tunnel.OriginPort + "/admin/mobile");
+            var adminOnOrigin = await http.GetAsync(originPort + "/admin/mobile");
             Assert.Equal(HttpStatusCode.NotFound, adminOnOrigin.StatusCode);
         }
         finally
@@ -143,6 +153,25 @@ public class InstallDocumentTests : IDisposable
             await built.App.StopAsync();
             await built.App.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public void The_host_refuses_to_start_when_the_phone_door_and_the_tunnel_door_share_a_port()
+    {
+        // The failure this prevents is silent and looks like a tunnel fault: both doors are loopback on the
+        // same port, the route gate is chosen by port, and every agent-facing path answers 404 from outside
+        // while the phone page keeps working. One line at startup instead of an afternoon.
+        var options = BridgeOptions.CreateDefault();
+        options.DataDirectory = _directory;
+        options.Server.Port = FreePort();
+        options.Tunnel.OriginPort = FreePort();
+        options.Mobile.LanPort = options.Tunnel.OriginPort;
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => BridgeHost.Build(Array.Empty<string>(), options: options));
+        Assert.Contains("Mobile:LanPort", error.Message);
+        Assert.Contains("Tunnel:OriginPort", error.Message);
+        Assert.Single(error.Message.Split('\n'));
     }
 
     [Fact]

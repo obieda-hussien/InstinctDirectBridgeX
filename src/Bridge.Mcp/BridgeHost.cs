@@ -73,6 +73,20 @@ public static class BridgeHost
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
         builder.Logging.AddFilter("System", LogLevel.Warning);
 
+        // Two doors that share a port are one door, and the wrong one. The route gates are chosen by port,
+        // so a collision silently hands tunnel traffic to the phone page's gate: /pair, /mcp, /health and
+        // /install.md all answer 404 from outside while the phone page keeps working, which looks like a
+        // tunnel fault and is not. Refuse to start and say which two settings to change.
+        if (options.Mobile.LanPort > 0
+            && (options.Mobile.LanPort == options.Tunnel.OriginPort || options.Mobile.LanPort == options.Server.Port))
+        {
+            throw new InvalidOperationException(
+                "Mobile:LanPort (" + options.Mobile.LanPort + ") must differ from Tunnel:OriginPort ("
+                + options.Tunnel.OriginPort + ") and Server:Port (" + options.Server.Port + "): the phone page's "
+                + "local-network door and the tunnel's origin are told apart by port, so sharing one serves the "
+                + "wrong routes. Set Mobile:LanPort to 8788 or Tunnel:OriginPort to 8790.");
+        }
+
         var scheme = options.Server.RequireHttps ? "https" : "http";
         var bind = string.IsNullOrWhiteSpace(options.Server.BindAddress) ? "127.0.0.1" : options.Server.BindAddress;
         var listenUrl = $"{scheme}://{bind}:{options.Server.Port}";

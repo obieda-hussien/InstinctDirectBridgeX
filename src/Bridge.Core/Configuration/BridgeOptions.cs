@@ -114,8 +114,14 @@ public sealed class TunnelOptions
     /// The extra loopback port the tunnel client points at. It serves the MCP and OAuth endpoints only;
     /// the admin API the dashboard uses is not mounted on it, so exposing the tunnel cannot expose the
     /// dashboard surface.
+    ///
+    /// It must not be <see cref="MobileOptions.LanPort"/>. The two doors look identical to a request -
+    /// same loopback address, same port - and the route gates are chosen by port, so an accidental match
+    /// hands tunnel traffic to the phone page's gate and every agent-facing path answers 404 from outside.
+    /// That is exactly what 1.15.0 shipped, and it is why the default is 8790 and why the host refuses to
+    /// start when the two are equal.
     /// </summary>
-    public int OriginPort { get; set; } = 8788;
+    public int OriginPort { get; set; } = 8790;
 
     /// <summary>
     /// How long a tunnel stays open before it closes itself, in hours. Four by default, and 0 means never.
