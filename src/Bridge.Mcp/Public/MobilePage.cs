@@ -305,6 +305,9 @@ public static class MobilePage
         </body></html>
         """;
 
+    /// <summary>The QR page with its script spliced in, which is the only page a scanned code has.</summary>
+    public static string PairScanPageWithScript() => PairScanPageFor(null);
+
     /// <summary>The pairing page with a code from the path in it, for a link that was pasted rather than scanned.</summary>
     public static string PairScanPageFor(string? code) =>
         (string.IsNullOrWhiteSpace(code)
@@ -547,7 +550,10 @@ public static class MobilePage
         app.MapGet(PairPath, (HttpContext context) =>
         {
             Harden(context.Response);
-            return Results.Content(PairScanPage, "text/html; charset=utf-8");
+            // The script has to ride in this document: a scanned code only ever exists in the fragment, so
+            // nothing else can post it. Serving the page without its script is a phone that waits for ever
+            // on "Reading the code you scanned".
+            return Results.Content(PairScanPageWithScript(), "text/html; charset=utf-8");
         });
 
         app.MapGet(PairScanScriptPath, (HttpContext context) =>

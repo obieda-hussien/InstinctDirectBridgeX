@@ -185,7 +185,12 @@ public sealed class MobilePageTests : IDisposable
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(text))));
 
         var seen = 0;
-        foreach (var document in new[] { MobilePage.Shell(), MobilePage.PairScanPageFor("ABCD1234") })
+        foreach (var document in new[]
+                 {
+                     MobilePage.Shell(),
+                     MobilePage.PairScanPageFor("ABCD1234"),
+                     MobilePage.PairScanPageWithScript()
+                 })
         {
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
                 document, "<script>(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline))
@@ -197,8 +202,8 @@ public sealed class MobilePageTests : IDisposable
             }
         }
 
-        // Two in the shell (the watchdog and the page) and one in the pairing link's page.
-        Assert.Equal(3, seen);
+        // Two in the shell (the watchdog and the page), one in each pairing page.
+        Assert.Equal(4, seen);
     }
 
     [Fact]
@@ -658,9 +663,16 @@ public sealed class MobilePageTests : IDisposable
         var page = MobilePage.PairScanPageFor("ABC123");
         // The pairing script rides in the document too: a tunnel answered the <script src> subresource with
         // its own warning page, and a page whose script never arrives cannot pair anything.
-        Assert.Contains("<script>" + MobilePage.PairScanScript + "</script>", page);
+        Assert.Contains("<script>" + Lf(MobilePage.PairScanScript) + "</script>", page);
         Assert.DoesNotContain("<script src=", page);
         Assert.Contains("data-code=\"ABC123\"", page);
+        // The page a QR code opens has no code in its path, and it has to carry the script for the same
+        // reason: a scanned code only exists in the fragment, so the document is the only thing that can
+        // post it. Served without the script it sat on "Reading the code you scanned" for ever.
+        var scanned = MobilePage.PairScanPageWithScript();
+        Assert.Contains("<script>" + Lf(MobilePage.PairScanScript) + "</script>", scanned);
+        Assert.DoesNotContain("<!--pair-script-->", scanned);
+        Assert.DoesNotContain("data-code", scanned);
         Assert.DoesNotContain("onclick", page);
         Assert.DoesNotContain("onerror", page);
         // The code is in one attribute and nowhere a person reads: no line of the page prints it, and the
