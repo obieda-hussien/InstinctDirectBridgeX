@@ -637,7 +637,10 @@ def main():
         qr["reached_bottom"] = False
         previous_digest = ""
         same_frames = 0
-        for attempt in range(1, 25):
+        # Thirty steps of 160 pixels, not twenty-four of 240: the pairing card carries a 200-pixel QR, and a
+        # sweep whose step is larger than the picture can step over it - every capture shows part of it and
+        # none shows all of it. That is what "the camera could not read it" turned out to be.
+        for attempt in range(1, 31):
             entry_qr = capture(token, handle, "pairing-%02d-qr" % attempt, report)
             qr["steps"] = attempt
             if entry_qr.get("copied_to") and os.path.exists(entry_qr["copied_to"]):
@@ -661,7 +664,7 @@ def main():
             window_now = (report[0].get("window") if report and isinstance(report[0], dict) else None) or {}
             scroll_x = int(window_now.get("x", 0) + window_now.get("width", 900) / 2)
             scroll_y = int(window_now.get("y", 0) + window_now.get("height", 600) / 2)
-            call(token, "desktop.scroll", {"x": scroll_x, "y": scroll_y, "delta": -240})
+            call(token, "desktop.scroll", {"x": scroll_x, "y": scroll_y, "delta": -160})
             time.sleep(0.9)
         qr["code"] = mobile_code_on_disk()
         # The card encodes the address the bridge tells the dashboard to open, and that is the local network

@@ -1375,13 +1375,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var codeExpiry = FriendlyTime(mobile.PairingExpiresAt);
         // Where to open it comes first, in the sentence the owner actually reads: on the same WiFi this
         // machine answers the phone directly, and the tunnel is only for when he is away from it.
+        // Two sentences, not four: the address and what to expect on the way in. The tunnel has its own card
+        // and its own sentence, and a hint that grows a line pushes the code below the fold on a small window.
         var reach = string.IsNullOrWhiteSpace(mobile.LanPageUrl)
             ? ""
-            : "On the same WiFi open " + mobile.LanPageUrl + " - no tunnel needed; the phone warns once about the "
-              + "certificate, and Advanced then Proceed gets past it. ";
-        var outside = string.IsNullOrWhiteSpace(mobile.TunnelOrigin)
-            ? ""
-            : " From outside, " + mobile.TunnelOrigin + ".";
+            : "On the same WiFi open " + mobile.LanPageUrl + " - no tunnel needed, one certificate warning "
+              + "(Advanced, then Proceed). ";
+        var outside = "";
         MobileHint = reach + (string.IsNullOrWhiteSpace(mobile.PairingCode)
             ? "Press New code for a code to type on the phone."
             : "Type " + mobile.PairingCode + " on the phone, or open the link once: the code works one time and "
