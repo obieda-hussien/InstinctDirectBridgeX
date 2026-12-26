@@ -1390,6 +1390,17 @@ public static class MobilePage
             host.removeAttribute('data-loading');
             host.setAttribute('aria-busy', 'false');
             if (scroll) { window.scrollTo(0, scroll); }
+            // The switch lives inside the sealed payload, so it only exists after a draw. Painting its state
+            // once at startup ran before the card was on the page and left the line saying "checking this
+            // browser" for ever - which the browser test caught.
+            paintNotifyState();
+            // A notification that opened at /m#waiting or /m#commands should land on that card, and the card
+            // only exists now.
+            var anchor = (window.location.hash || '').replace('#', '');
+            if (anchor) {
+              var target = document.getElementById(anchor);
+              if (target && target.scrollIntoView) { target.scrollIntoView({ block: 'start' }); }
+            }
           }
 
           var answering = false;
