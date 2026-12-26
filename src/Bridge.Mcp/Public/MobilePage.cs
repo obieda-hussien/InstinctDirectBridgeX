@@ -925,6 +925,18 @@ public static class MobilePage
     {
         var origin = context.Request.Headers.Origin.ToString().Trim().TrimEnd('/');
         if (origin.Length == 0) return true;
+        // "null" is what a browser sends when the submitting document has no usable origin. Chromium does
+        // this for the form on this page, and refusing it refused the owner's own phone. What actually stops
+        // another site here is the SameSite=Strict session cookie, which the caller has already proved it
+        // holds; Sec-Fetch-Site says where the browser thinks the request came from, and it is the header to
+        // trust when Origin has nothing to say.
+        if (string.Equals(origin, "null", StringComparison.OrdinalIgnoreCase))
+        {
+            var site = context.Request.Headers["Sec-Fetch-Site"].ToString();
+            return site.Length == 0
+                || string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(site, "none", StringComparison.OrdinalIgnoreCase);
+        }
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var parsed)) return false;
         var host = context.Request.Host;
         if (string.Equals(parsed.Authority, host.Value, StringComparison.OrdinalIgnoreCase)) return true;
