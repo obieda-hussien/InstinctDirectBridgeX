@@ -269,8 +269,11 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("min-height:44px", html);
         Assert.Contains("font-size:16px", html);
         // The shell carries no state: no device name, no session, no request. It is the same bytes for
-        // every phone, which is what makes it safe to serve through a provider that terminates TLS.
-        Assert.DoesNotContain("this machine", html);
+        // every phone, which is what makes it safe to serve through a provider that terminates TLS. The
+        // page's own script rides in the document now, and its copy says "this machine" - so the guarantee
+        // is checked as what it is: two calls produce identical bytes, and nothing per-request is in them.
+        Assert.Equal(MobilePage.Shell(), MobilePage.Shell());
+        Assert.DoesNotContain("data-session", html);
     }
 
     [Fact]
@@ -621,12 +624,17 @@ public sealed class MobilePageTests : IDisposable
         Assert.Equal("/m/pair.js", MobilePage.PairScanScriptPath);
         Assert.StartsWith(MobilePage.Path, MobilePage.PairScanScriptPath);
 
-        var page = MobilePage.PairScanPage;
-        Assert.Contains("src=\"/m/pair.js\"", page);
-        Assert.DoesNotContain("<script>", page);           // no inline script: the policy would refuse it
+        var page = MobilePage.PairScanPageFor("ABC123");
+        // The pairing script rides in the document too: a tunnel answered the <script src> subresource with
+        // its own warning page, and a page whose script never arrives cannot pair anything.
+        Assert.Contains("<script>" + MobilePage.PairScanScript + "</script>", page);
+        Assert.DoesNotContain("<script src=", page);
+        Assert.Contains("data-code=\"ABC123\"", page);
         Assert.DoesNotContain("onclick", page);
         Assert.DoesNotContain("onerror", page);
-        Assert.DoesNotContain("Code", page.Replace("carried no code", "").Replace("Reading the code", ""));
+        // The code is in one attribute and nowhere a person reads: no line of the page prints it, and the
+        // address bar never keeps it.
+        Assert.DoesNotContain("ABC123", page.Replace("data-code=\"ABC123\"", ""));
 
         var script = MobilePage.PairScanScript;
         Assert.Contains("location.hash", script);
