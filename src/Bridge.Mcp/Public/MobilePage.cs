@@ -376,9 +376,8 @@ public static class MobilePage
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+            if (!SameSite(context))
+                return Results.Json(new { error = "that request came from another site", origin = context.Request.Headers.Origin.ToString(), host = context.Request.Host.Value }, statusCode: 403);
 
             if (context.Request.ContentLength is > MaxBodyBytes)
                 return Results.Json(new { error = "that body is too large" }, statusCode: 413);
@@ -424,9 +423,8 @@ public static class MobilePage
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+            if (!SameSite(context))
+                return Results.Json(new { error = "that request came from another site", origin = context.Request.Headers.Origin.ToString(), host = context.Request.Host.Value }, statusCode: 403);
 
             // A key is a few hundred bytes. Reading an unbounded body to then reject it is the kind of
             // detail that turns one request into a memory problem.
@@ -459,9 +457,8 @@ public static class MobilePage
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+            if (!SameSite(context))
+                return Results.Json(new { error = "that request came from another site", origin = context.Request.Headers.Origin.ToString(), host = context.Request.Host.Value }, statusCode: 403);
 
             if (string.IsNullOrWhiteSpace(session.PublicKey))
                 return Results.Json(new { error = "this phone has no signing key registered" }, statusCode: 400);
@@ -587,9 +584,8 @@ public static class MobilePage
             if (SessionFor(context, options, now) is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+            if (!SameSite(context))
+                return Results.Json(new { error = "that request came from another site", origin = context.Request.Headers.Origin.ToString(), host = context.Request.Host.Value }, statusCode: 403);
 
             if (context.Request.ContentLength is > MaxBodyBytes)
                 return Results.Json(new { error = "that body is too large" }, statusCode: 413);
@@ -623,9 +619,9 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+            if (!SameSite(context))
+                return Results.Text("That request came from another site (" + context.Request.Headers.Origin.ToString()
+                    + " for " + context.Request.Host + ").", "text/plain; charset=utf-8", statusCode: 403);
 
             var form = await context.Request.ReadFormAsync();
             var note = MobileNoteStore.Add(options.DataDirectory, form["task"], form["text"], now);
@@ -652,9 +648,9 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+            if (!SameSite(context))
+                return Results.Text("That request came from another site (" + context.Request.Headers.Origin.ToString()
+                    + " for " + context.Request.Host + ").", "text/plain; charset=utf-8", statusCode: 403);
 
             if (context.Request.ContentLength is > MaxBodyBytes)
                 return Results.Text("That instruction is too long.", "text/plain; charset=utf-8", statusCode: 413);
@@ -681,9 +677,9 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+            if (!SameSite(context))
+                return Results.Text("That request came from another site (" + context.Request.Headers.Origin.ToString()
+                    + " for " + context.Request.Host + ").", "text/plain; charset=utf-8", statusCode: 403);
 
             var form = await context.Request.ReadFormAsync();
             var action = form["action"].ToString();
@@ -716,9 +712,9 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Text("That request came from another site.", "text/plain; charset=utf-8", statusCode: 403);
+            if (!SameSite(context))
+                return Results.Text("That request came from another site (" + context.Request.Headers.Origin.ToString()
+                    + " for " + context.Request.Host + ").", "text/plain; charset=utf-8", statusCode: 403);
 
             var form = await context.Request.ReadFormAsync();
             var saved = SavedTaskStore.Find(options.DataDirectory, form["saved"].ToString());
@@ -762,9 +758,8 @@ public static class MobilePage
             if (session is null)
                 return Results.Json(new { error = "open the pairing code the dashboard showed you" }, statusCode: 401);
 
-            var origin = context.Request.Headers.Origin.ToString();
-            if (origin.Length > 0 && !string.Equals(origin.TrimEnd('/'), context.Request.Scheme + "://" + context.Request.Host, StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "that request came from another site" }, statusCode: 403);
+            if (!SameSite(context))
+                return Results.Json(new { error = "that request came from another site", origin = context.Request.Headers.Origin.ToString(), host = context.Request.Host.Value }, statusCode: 403);
 
             string endpoint = "", key = "", auth = "";
             try
@@ -915,6 +910,29 @@ public static class MobilePage
             Devices: devices,
             Actions: actions,
             Progress: progress);
+    }
+
+    /// <summary>
+    /// Whether a write came from this page rather than from somewhere else.
+    ///
+    /// The Origin has to name the host the request arrived on. The scheme is allowed to differ on purpose: a
+    /// phone that reaches this page through the tunnel is on https while the bridge receives the request on
+    /// http at its origin port, and comparing the whole string refused the owner's own phone with "that
+    /// request came from another site". The cookie is SameSite=Strict and is the first guard; this is the
+    /// second, and it is about which site, not which scheme.
+    /// </summary>
+    private static bool SameSite(HttpContext context)
+    {
+        var origin = context.Request.Headers.Origin.ToString().Trim().TrimEnd('/');
+        if (origin.Length == 0) return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var parsed)) return false;
+        var host = context.Request.Host;
+        if (string.Equals(parsed.Authority, host.Value, StringComparison.OrdinalIgnoreCase)) return true;
+        // A default port written out on one side and left implicit on the other is the same site.
+        var originPort = parsed.IsDefaultPort ? -1 : parsed.Port;
+        var requestPort = host.Port ?? -1;
+        return string.Equals(parsed.Host, host.Host, StringComparison.OrdinalIgnoreCase)
+            && (originPort == requestPort || originPort == -1 || requestPort == -1);
     }
 
     /// <summary>The state of a command in the words a person would use, not the queue's own names.</summary>
