@@ -283,6 +283,34 @@ public static class MobilePage
     /// fragment, which a browser never sends to a server, so it is in no request log here and none at the
     /// tunnel provider. The script reads it, strips it from the address bar, and posts it once.
     /// </summary>
+    /// <summary>
+    /// What a spent or expired link gets. It says what happened, what to press, and where - a dead end that
+    /// sends a person back to a window they have to find is how a five-minute setup becomes a support thread.
+    /// </summary>
+    public static string PairSpentPage() => """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="theme-color" content="#0e1114">
+        <title>That link is spent</title><style>
+        body{margin:0;background:#0e1114;color:#e6edf3;font:16px/1.55 ui-sans-serif,system-ui;padding:24px}
+        h1{font-size:19px;margin:0 0 10px}
+        p{margin:0 0 12px;color:#a9b4c0}
+        a{color:#7fd3e0}
+        </style></head><body>
+        <h1>That pairing link is spent</h1>
+        <p>The code in it has been used, or it expired. A code works once and lives ten minutes.</p>
+        <p>Open the bridge on the computer, go to <b>Pairing &amp; Access</b>, and press <b>Create pairing code</b>
+        (or <b>New code</b> on the phone card). Then scan the QR with the camera, or open the new link once.</p>
+        <p><a href="/m">Try the page again</a></p>
+        </body></html>
+        """;
+
+    /// <summary>The pairing page with a code from the path in it, for a link that was pasted rather than scanned.</summary>
+    public static string PairScanPageFor(string? code) =>
+        string.IsNullOrWhiteSpace(code)
+            ? PairScanPage
+            : PairScanPage.Replace("<body>", "<body data-code=\"" + WebUtility.HtmlEncode(code) + "\">", StringComparison.Ordinal);
+
     public const string PairScanPage = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -341,6 +369,10 @@ public static class MobilePage
             catch (error) { window.location.hash = ''; }
           }
 
+          if (!code) {
+            // A link from the dashboard carries the code in the path, and the page it opens puts it here.
+            code = (document.body && document.body.getAttribute('data-code') || '').toUpperCase();
+          }
           if (!code) {
             say('That link carried no code. Scan the code in the dashboard again.', true);
             return;
@@ -457,18 +489,23 @@ public static class MobilePage
                 : Results.Text("The phone page is off on this bridge. Turn it on in the dashboard, "
                     + "under Pairing & Access, and this address will open it.", "text/plain; charset=utf-8"));
 
+        // Opening the link does not spend the code.
+        //
+        // It used to: a GET redeemed it and set the cookie. Chrome prefetches a URL pasted into the address
+        // bar, so the code was spent by a request the owner never saw, and pressing Enter landed on "that
+        // code has expired or was already used" - with minutes still left on it. A prefetch fetches HTML and
+        // runs no script, so the page is served here and the code is spent by the POST that page makes.
         app.MapGet(PairPath + "/{code}", (HttpContext context, string code) =>
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
-            if (!MobilePairingCodeStore.Redeem(options.DataDirectory, code, now))
-                return Results.Text("That code has expired or was already used. Ask the dashboard for a new one.",
-                    "text/plain; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
-
-            // Each phone gets its own session, so the dashboard can name it and cut it off without
-            // touching the phone in the owner's hand.
-            IssueSession(context, options, now);
-            return Results.Redirect(Path);
+            var current = MobilePairingCodeStore.Read(options.DataDirectory);
+            if (current is null || current.IsExpired(now)
+                || !string.Equals(current.Code, (code ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Content(PairSpentPage(), "text/html; charset=utf-8", statusCode: StatusCodes.Status401Unauthorized);
+            }
+            return Results.Content(PairScanPageFor(code), "text/html; charset=utf-8");
         });
 
         // The page a QR code opens. No code in the path, so nothing here lands in a request log: the code

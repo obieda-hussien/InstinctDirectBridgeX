@@ -431,6 +431,39 @@ try {
     }
   }
 
+  // Opening the pair link must not spend the code: Chrome prefetches a URL pasted into the address bar, and
+  // a prefetch used to eat it, so pressing Enter landed on "that code has expired". A GET renders the
+  // confirm page and runs no script in a prefetch; the POST spends it.
+  {
+    const minted = await adminPost('/admin/mobile/pairing', {});
+    const linkCode = minted.body?.pairingCode;
+    check(!!linkCode, 'the bridge minted a code for the link path', JSON.stringify(minted.body).slice(0, 160));
+    if (linkCode) {
+      const link = baseUrl + '/m/pair/' + encodeURIComponent(linkCode);
+      const first = await fetch(link, { redirect: 'manual' });
+      const firstBody = await first.text();
+      check(first.status === 200 && /data-code/.test(firstBody),
+        'opening the link renders the confirm page instead of spending the code', String(first.status));
+      // The prefetch did not spend it: the code is still good, which is the whole point.
+      const second = await fetch(link, { redirect: 'manual' });
+      check(second.status === 200, 'a second fetch of the same link still works, because nothing was spent', String(second.status));
+
+      const linkContext = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+      const linkPage = await linkContext.newPage();
+      try {
+        await linkPage.goto(link, { waitUntil: 'domcontentloaded' });
+        await linkPage.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
+        check(new URL(linkPage.url()).pathname === '/m', 'the page itself spends the code and lands on the bridge', linkPage.url());
+      } finally { await linkContext.close(); }
+
+      const again = await fetch(link, { redirect: 'manual' });
+      check(again.status === 401, 'once it is really used, the link is spent', String(again.status));
+      const spentBody = await again.text();
+      check(/Create pairing code/.test(spentBody) && /Pairing &amp; Access|Pairing & Access/.test(spentBody),
+        'the spent page says where to get a new code instead of a dead end', spentBody.slice(0, 160));
+    }
+  }
+
   // A scanned code is spent the moment it is used: the same link again must not pair a second phone.
   if (scanCode) {
     const reuse = await fetch(baseUrl + '/m/pair', {
