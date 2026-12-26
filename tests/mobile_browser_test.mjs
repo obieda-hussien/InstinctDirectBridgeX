@@ -104,7 +104,10 @@ const asked = /owner confirmation required: ([0-9a-f]{8})/.exec(first.text);
 check(!!asked, 'the gate holds the write and names a request', first.text.slice(0, 200));
 if (!asked) { process.exit(1); }
 
-const browser = await chromium.launch();
+// The bridge's certificate is one this machine signed itself, and a phone that has tapped through the
+// warning carries on with a working page - including its service worker. The flag is passed to the browser
+// rather than the context because the worker's own script fetch is not covered by the context option.
+const browser = await chromium.launch({ args: ['--ignore-certificate-errors', '--allow-insecure-localhost'] });
 // A phone, not a desktop: 360 CSS pixels wide is the screen this page is designed for.
 const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
 const page = await context.newPage();
@@ -541,8 +544,10 @@ try {
         check(lanKeys.ok && /holds a signing key/.test(lanKeys.text),
           'the same browser generates its key and the bridge accepts it over the local network',
           lanKeys.why || lanKeys.text);
-        const rendered = (await lanPage.textContent('body')) || '';
-        check(!/Open the pairing code/.test(rendered) && !/did not finish loading/.test(rendered),
+        // #app, not body: the body carries the watchdog's own source, which contains the sentence
+        // "did not finish loading", so a check against the body failed on a page that had drawn perfectly.
+        const rendered = (await lanPage.textContent('#app')) || '';
+        check(!/did not load/.test(rendered) && !/not paired yet/.test(rendered) && /Ask the computer/.test(rendered),
           'the page fills in on the local-network address instead of a skeleton', rendered.replace(/\s+/g, ' ').slice(0, 200));
       }
     } finally { await lanContext.close(); }

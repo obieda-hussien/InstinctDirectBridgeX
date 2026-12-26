@@ -42,6 +42,9 @@ public class UpgradeFrom190Tests : IDisposable
             options.DataDirectory = directory;
             options.Server.Port = FreePort();
             options.Tunnel.OriginPort = FreePort();
+            // And the phone page's local-network listener has a fixed default of its own (8788): two hosts
+            // booting at once fight over it exactly as they did over the origin port.
+            options.Mobile.LanPort = FreePort();
             options.Server.RequireHttps = false;
             options.Server.EnableDashboardApi = false;
             options.Mobile.Enabled = true;

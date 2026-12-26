@@ -50,6 +50,9 @@ public class UpgradeBootTests : IDisposable
             // The tunnel-origin listener has its own fixed default (8788). Two tests booting a host at the same
             // time fight over it, and the loser fails on a port that has nothing to do with what it is testing.
             options.Tunnel.OriginPort = FreePort();
+            // And the phone page's local-network listener has a fixed default of its own (8788): two hosts
+            // booting at once fight over it exactly as they did over the origin port.
+            options.Mobile.LanPort = FreePort();
             options.Server.RequireHttps = false;
             options.Server.EnableDashboardApi = false;
             options.Mobile.Enabled = true;
