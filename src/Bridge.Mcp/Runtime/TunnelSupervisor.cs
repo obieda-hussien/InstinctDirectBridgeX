@@ -20,10 +20,13 @@ public sealed class TunnelSupervisor : IHostedService
     private readonly ILogger<TunnelSupervisor> _logger;
     private readonly Bridge.Core.Logging.AuditJournal _audit;
 
-    public TunnelSupervisor(TunnelService tunnel, BridgeOptions options, ILogger<TunnelSupervisor> logger,
-        Bridge.Core.Logging.AuditJournal audit)
+    private readonly TunnelState _state;
+
+    public TunnelSupervisor(TunnelService tunnel, TunnelState state, BridgeOptions options,
+        ILogger<TunnelSupervisor> logger, Bridge.Core.Logging.AuditJournal audit)
     {
         _tunnel = tunnel;
+        _state = state;
         _options = options;
         _logger = logger;
         _audit = audit;
@@ -81,8 +84,8 @@ public sealed class TunnelSupervisor : IHostedService
             }
             try
             {
-                if (!_tunnel.IsRunning) continue;
-                var started = _tunnel.StartedAt;
+                if (!_state.IsRunning) continue;
+                var started = _state.StartedAt;
                 if (started is null) continue;
                 if (DateTimeOffset.UtcNow - started.Value < cap) continue;
                 _logger.LogWarning("tunnel: open for {Hours}h, closing it by itself", _options.Tunnel.AutoCloseHours);
