@@ -537,6 +537,37 @@ try {
       'the setup document is served on the local-network address and states that address',
       String(document.status) + ' ' + (documentText.slice(0, 120) || '(empty)'));
 
+    // The handoff line, which is the thing the owner actually does: mint a client code on the bridge, open
+    // the page he already has, and copy one line out of it. The page shows it only while the code is alive,
+    // and only on this door - never through the tunnel.
+    {
+      const mintedForPage = await adminPost('/admin/pairing', {});
+      const clientCode = mintedForPage.body?.code || '';
+      const handoffContext = await browser.newContext({
+        viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true,
+        permissions: ['clipboard-read', 'clipboard-write']
+      });
+      const handoffPage = await handoffContext.newPage();
+      try {
+        // The page needs a session of its own: pair it the same way a phone would.
+        const code = (await adminPost('/admin/mobile/pairing', {})).body?.pairingCode || '';
+        if (code) {
+          await handoffPage.goto(origin + '/m/pair/' + encodeURIComponent(code), { waitUntil: 'domcontentloaded' });
+          await handoffPage.waitForURL((url) => url.pathname === '/m', { timeout: 15000 }).catch(() => {});
+          await keyStateOf(handoffPage, 15000);
+          const line = ((await handoffPage.textContent('#handoff-line').catch(() => '')) || '').trim();
+          check(line.includes(origin + '/install.md') && line.includes(clientCode),
+            'the page hands over one line: the document on this address and a live client code',
+            line || '(no handoff card)');
+
+          await handoffPage.click('#copy-handoff').catch(() => {});
+          const copied = await handoffPage.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+          check(copied.includes(origin + '/install.md') && copied.includes(clientCode),
+            'the copy button puts that whole line on the clipboard', String(copied).slice(0, 120));
+        }
+      } finally { await handoffContext.close(); }
+    }
+
     // A phone-shaped browser on that address, pairing the way a phone would: the code in the link, then
     // the page it lands on.
     const lanContext = await browser.newContext({
