@@ -258,9 +258,15 @@ public static class OAuthEndpoints
                 var tokens = oauth.RedeemPairing(code!, name, out var error);
                 if (tokens is null)
                 {
+                    // A code that is already spent must stop being shown on the page: a code the owner can
+                    // still read and paste is a code he will paste into an error he cannot explain.
+                    if (error == "pairing_code_already_used")
+                        Bridge.Core.Security.ClientPairingCodeStore.Clear(options.DataDirectory);
                     audit.Record("oauth", "pairing", "denied", detail: error ?? "invalid_pairing_code");
                     return Results.Json(new { error }, statusCode: StatusCodes.Status400BadRequest);
                 }
+
+                Bridge.Core.Security.ClientPairingCodeStore.Clear(options.DataDirectory);
 
                 audit.Record("oauth", "pairing", "accepted", target: name, detail: "pairing code redeemed");
                 return Results.Json(TokenPayload(tokens));

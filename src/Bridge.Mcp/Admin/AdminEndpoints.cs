@@ -304,6 +304,9 @@ public static class AdminEndpoints
         {
             var oauth = app.Services.GetRequiredService<OAuthService>();
             var (code, expires) = oauth.CreatePairing("dashboard pairing");
+            // The plaintext copy the phone page shows, so the owner can hand one line to an agent instead of
+            // assembling four. Same lifetime, and the redemption below deletes it.
+            Bridge.Core.Security.ClientPairingCodeStore.Mint(options.DataDirectory, code, expires);
             audit.Record("dashboard", "pairing_code", "issued", detail: "expires " + expires.ToString("O"));
             return Results.Json(new
             {

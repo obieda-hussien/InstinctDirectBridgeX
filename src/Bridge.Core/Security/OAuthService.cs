@@ -231,9 +231,6 @@ public sealed class OAuthService
             VALUES ($id, $hash, $now, $expires, $client)
             """, ("$id", Guid.NewGuid().ToString("N")), ("$hash", Hash(code)),
             ("$now", now.ToString("O")), ("$expires", expires.ToString("O")), ("$client", clientName));
-        // The plaintext copy the owner can hand over without assembling anything. Same lifetime, same
-        // single use, deleted the moment the code is redeemed.
-        ClientPairingCodeStore.Mint(_options.DataDirectory, code, expires);
         return (code, expires);
     }
 
@@ -248,17 +245,11 @@ public sealed class OAuthService
 
         if (rows.Count == 0) { error = "invalid_pairing_code"; return null; }
         var record = rows[0];
-        if (record.UsedAt is not null)
-        {
-            ClientPairingCodeStore.Clear(_options.DataDirectory);
-            error = "pairing_code_already_used";
-            return null;
-        }
+        if (record.UsedAt is not null) { error = "pairing_code_already_used"; return null; }
         if (record.Expires < DateTimeOffset.UtcNow) { error = "pairing_code_expired"; return null; }
 
         Sql.Exec(conn, "UPDATE pairing_secret SET used_at = $ts WHERE id = $id",
             ("$ts", DateTimeOffset.UtcNow.ToString("O")), ("$id", record.Id));
-        ClientPairingCodeStore.Clear(_options.DataDirectory);
 
         var clientId = "paired-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
         Sql.Exec(conn, """
