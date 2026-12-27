@@ -86,6 +86,11 @@ public class InstallDocumentTests : IDisposable
             Assert.Equal(18, pairing.Code.Length);
             Assert.Matches("^[0-9a-f]{18}$", pairing.Code);
 
+            // The plaintext copy the phone page shows: same code, and gone the moment it is redeemed.
+            var shown = Bridge.Core.Security.ClientPairingCodeStore.Read(_directory, DateTimeOffset.UtcNow);
+            Assert.NotNull(shown);
+            Assert.Equal(pairing.Code, shown!.Code);
+
             // /health, as the document says, is a plain answer and needs no token.
             var health = await http.GetAsync(origin + "/health");
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
@@ -113,6 +118,9 @@ public class InstallDocumentTests : IDisposable
             Assert.Contains("access_token", tokens);
             Assert.Contains("refresh_token", tokens);
             Assert.Contains("client_id", tokens);
+
+            // Redeemed once: the plaintext copy is gone, so the page cannot show a dead code.
+            Assert.Null(Bridge.Core.Security.ClientPairingCodeStore.Read(_directory, DateTimeOffset.UtcNow));
 
             var reused = await http.PostAsync(origin + "/pair",
                 System.Net.Http.Json.JsonContent.Create(new { code = pairing.Code, client_name = "install-md-test" }));

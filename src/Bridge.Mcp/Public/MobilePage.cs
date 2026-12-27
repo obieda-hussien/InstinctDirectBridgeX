@@ -55,7 +55,12 @@ public sealed record MobileView(
     IReadOnlyList<MobileInboxFile>? Files = null,
     /// <summary>When the public address was opened, and when it will close by itself. Empty when it is off.</summary>
     string TunnelSince = "",
-    string TunnelCloses = "");
+    string TunnelCloses = "",
+    /// <summary>
+    /// The whole handoff, ready to paste: where the setup document is, and a client code that works once.
+    /// Empty when there is no live code, and empty through the tunnel, where a provider terminates TLS.
+    /// </summary>
+    string SetupLine = "");
 
 /// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
 public sealed record MobileInboxFile(string Name, long Bytes, string When);
@@ -762,7 +767,8 @@ public static class MobilePage
             MobileSessionStore.Touch(options.DataDirectory, token, now);
             context.Response.Headers.CacheControl = "no-store";
             var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
-            var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel);
+            var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel,
+                context.Request.Scheme + "://" + context.Request.Host.Value);
             var html = Render(view);
             return Results.Content(MobileStateEnvelope.Seal(html, phoneKey), "application/json; charset=utf-8");
         });
@@ -1057,7 +1063,8 @@ public static class MobilePage
     }
 
     public static MobileView Build(BridgeOptions options, BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit,
-        OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations, bool throughTunnel = false)
+        OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations, bool throughTunnel = false,
+        string origin = "")
     {
         var devices = new List<MobileDevice>();
         try
@@ -1165,7 +1172,28 @@ public static class MobilePage
             Sessions: sessions,
             Devices: devices,
             Actions: actions,
-            Progress: progress);
+            Progress: progress,
+            SetupLine: SetupLine(options, origin, throughTunnel, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// The line the owner hands to an agent, ready to paste: the document to read and a code that works once.
+    ///
+    /// He asked for this because the alternative is four steps - open the dashboard, press Create pairing
+    /// code, copy the code, copy the address - and the code he did copy had expired by the time it was used.
+    /// The page he already has open can carry the whole thing.
+    ///
+    /// Not through the tunnel: there a provider terminates TLS and reads the traffic, and a live code is a
+    /// credential for the five minutes it lives. On his own network the page is sealed to his phone's key.
+    /// </summary>
+    internal static string SetupLine(BridgeOptions options, string origin, bool throughTunnel, DateTimeOffset now)
+    {
+        if (throughTunnel || string.IsNullOrWhiteSpace(origin)) return "";
+        var code = Bridge.Core.Security.ClientPairingCodeStore.Read(options.DataDirectory, now);
+        if (code is null) return "";
+        var root = origin.TrimEnd('/');
+        return root + "/install.md\ncode: " + code.Code + " (one use, expires "
+            + code.ExpiresAt.ToLocalTime().ToString("HH:mm") + ")";
     }
 
     /// <summary>
@@ -1448,7 +1476,10 @@ public static class MobilePage
     {
         Approvals = view.Approvals.Select(a => a with { Target = FileName(a.Target) }).ToList(),
         Devices = view.Devices.Select(d => d with { Remote = "hidden over the tunnel" }).ToList(),
-        Actions = view.Actions.Select(a => a with { Detail = "" }).ToList()
+        Actions = view.Actions.Select(a => a with { Detail = "" }).ToList(),
+        // A live pairing code is a credential for five minutes. Over the tunnel a provider terminates TLS
+        // and reads the traffic, so the handoff line stays on the owner's own network.
+        SetupLine = ""
     };
 
     /// <summary>The last part of a path, with no directory and no user name in it.</summary>
@@ -1787,6 +1818,22 @@ public static class MobilePage
 
           document.addEventListener('click', function (event) {
             if (event.target && event.target.id === 'notify-on') { window.bridgeTurnOnNotifications(); }
+            // The handoff line. Clipboard access needs a secure origin, which this page is on both doors
+            // (https on the local network, loopback on the machine). When it is refused - a browser that
+            // wants a different gesture - the line is still on screen to select by hand.
+            if (event.target && event.target.id === 'copy-handoff') {
+              var button = event.target;
+              var line = button.getAttribute('data-line') || '';
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(line).then(function () {
+                  button.textContent = 'Copied';
+                }).catch(function () {
+                  button.textContent = 'Select the line above and copy it';
+                });
+              } else {
+                button.textContent = 'Select the line above and copy it';
+              }
+            }
           });
 
           ready.then(function (keys) {
@@ -1958,6 +2005,10 @@ public static class MobilePage
         .progress{font-size:12.5px;color:var(--dim);margin:0 0 2px}
         /* One line per instruction the owner sent from the phone: where it is, and how long it has been there. */
         .cmdline{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:12.5px;color:var(--dim)}
+        /* The handoff line is copied, not read: monospace, wraps anywhere, and keeps its own line break. */
+        .handoff{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card2);
+        border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;white-space:pre-wrap;
+        word-break:break-all;direction:ltr;text-align:left}
         details.log{margin-top:11px}
         details.log summary{cursor:pointer;color:var(--dim);font-size:13px;list-style:none;min-height:32px;display:flex;align-items:center}
         details.log summary::-webkit-details-marker{display:none}
@@ -2138,6 +2189,19 @@ public static class MobilePage
                 html.Append("</div>");
             }
             html.Append("</section>");
+        }
+
+        // The handoff: one line, one paste. He asked for this because the four-step version - open the
+        // dashboard, create a code, copy the code, copy the address - left a code that expired before it was
+        // used. Only shown when there is a live code and the page is not being read through the tunnel.
+        if (view.SetupLine.Length > 0)
+        {
+            html.Append("<section class=\"card\" id=\"handoff\"><h2>Hand this to your agent</h2>")
+                .Append("<p class=\"hint\">Paste this to the agent you want to connect. It reads the document "
+                    + "and pairs with the code, once.</p>")
+                .Append("<pre class=\"handoff\" id=\"handoff-line\">").Append(H(view.SetupLine)).Append("</pre>")
+                .Append("<button id=\"copy-handoff\" data-line=\"").Append(H(view.SetupLine))
+                .Append("\" type=\"button\">Copy the line</button></section>");
         }
 
         // The composer. This is what makes the phone a place work starts from rather than a window: the
