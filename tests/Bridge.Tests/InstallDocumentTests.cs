@@ -43,7 +43,7 @@ public class InstallDocumentTests : IDisposable
             options.Tunnel.OriginPort = FreePort();
             options.Mobile.LanPort = FreePort();
             options.Server.RequireHttps = false;
-            options.Server.EnableDashboardApi = false;
+            options.Server.EnableDashboardApi = true;
             options.Mobile.Enabled = true;
 
             var built = BridgeHost.Build(Array.Empty<string>(), options: options);
@@ -79,17 +79,23 @@ public class InstallDocumentTests : IDisposable
             Assert.Contains("/m", text);
             Assert.Contains("/install.md", text);
 
-            // The pairing code it describes is the one the server mints: 18 lowercase hex, one use.
-            var pairing = built.App.Services
-                .GetRequiredService<Bridge.Core.Security.OAuthService>()
-                .CreatePairing("install-md-test");
-            Assert.Equal(18, pairing.Code.Length);
-            Assert.Matches("^[0-9a-f]{18}$", pairing.Code);
+            // The pairing code it describes is the one the server mints, through the same endpoint the
+            // dashboard's button calls: 18 lowercase hex, one use, and a plaintext copy on disk for the
+            // phone page to show.
+            using var admin = new HttpRequestMessage(HttpMethod.Post, origin + "/admin/pairing");
+            admin.Headers.Add("X-Bridge-Admin-Token", built.AdminToken);
+            admin.Content = System.Net.Http.Json.JsonContent.Create(new { });
+            var minted = await http.SendAsync(admin);
+            Assert.Equal(HttpStatusCode.OK, minted.StatusCode);
+            using var mintedJson = System.Text.Json.JsonDocument.Parse(await minted.Content.ReadAsStringAsync());
+            var pairingCode = mintedJson.RootElement.GetProperty("code").GetString()!;
+            Assert.Equal(18, pairingCode.Length);
+            Assert.Matches("^[0-9a-f]{18}$", pairingCode);
 
             // The plaintext copy the phone page shows: same code, and gone the moment it is redeemed.
             var shown = Bridge.Core.Security.ClientPairingCodeStore.Read(_directory, DateTimeOffset.UtcNow);
             Assert.NotNull(shown);
-            Assert.Equal(pairing.Code, shown!.Code);
+            Assert.Equal(pairingCode, shown!.Code);
 
             // /health, as the document says, is a plain answer and needs no token.
             var health = await http.GetAsync(origin + "/health");
@@ -112,7 +118,7 @@ public class InstallDocumentTests : IDisposable
             // A real code pairs once, and the second attempt says it was already used - the two rows the
             // document spends the most words on.
             var goodPair = await http.PostAsync(origin + "/pair",
-                System.Net.Http.Json.JsonContent.Create(new { code = pairing.Code, client_name = "install-md-test" }));
+                System.Net.Http.Json.JsonContent.Create(new { code = pairingCode, client_name = "install-md-test" }));
             Assert.Equal(HttpStatusCode.OK, goodPair.StatusCode);
             var tokens = await goodPair.Content.ReadAsStringAsync();
             Assert.Contains("access_token", tokens);
@@ -123,7 +129,7 @@ public class InstallDocumentTests : IDisposable
             Assert.Null(Bridge.Core.Security.ClientPairingCodeStore.Read(_directory, DateTimeOffset.UtcNow));
 
             var reused = await http.PostAsync(origin + "/pair",
-                System.Net.Http.Json.JsonContent.Create(new { code = pairing.Code, client_name = "install-md-test" }));
+                System.Net.Http.Json.JsonContent.Create(new { code = pairingCode, client_name = "install-md-test" }));
             Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
             Assert.Contains("pairing_code_already_used", await reused.Content.ReadAsStringAsync());
             Assert.Contains("pairing_code_already_used", text);
