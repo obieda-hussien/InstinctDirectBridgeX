@@ -121,6 +121,13 @@ public static class BridgeHost
             // everything else in middleware below, so neither can carry anyone to the dashboard surface.
             builder.WebHost.ConfigureKestrel(kestrel =>
             {
+                // The one body limit, set where it is actually enforced: a request over this never reaches the
+                // application, so nothing has to decide what to do with a body it cannot read. The setting was
+                // declared in ServerOptions and read by nobody, which is the worst kind of security setting -
+                // it looks like a limit and does nothing. A route that legitimately takes more (the phone's
+                // own file upload) raises it for itself, by name, where the reason is visible.
+                kestrel.Limits.MaxRequestBodySize = options.Server.MaxRequestBodyBytes;
+
                 void Listen(IPAddress address, int port)
                 {
                     kestrel.Listen(address, port, listen =>

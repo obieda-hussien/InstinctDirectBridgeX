@@ -69,12 +69,18 @@ public sealed class CommandTools
      Description("Writes the answer to a command back to the phone that asked. Say what was done and what it produced, in the owner's language, short enough to read on a phone. Writes only the bridge's own command queue.")]
     public string Complete([Description("The command id.")] string id,
         [Description("True when the work succeeded, false when it failed.")] bool ok,
-        [Description("The answer, for a phone screen.")] string? result = null)
+        [Description("The answer, for a phone screen.")] string? result = null,
+        [Description("What is doing the work. It has to be the same name that claimed the command.")] string? by = null)
         => ToolResult.Guard(() =>
         {
             var now = DateTimeOffset.UtcNow;
-            var done = MobileCommandStore.Complete(_options.DataDirectory, id, ok, result, now);
-            if (done is null) return new { completed = false, reason = "no open command had that id" };
+            var (done, refusal) = MobileCommandStore.CompleteChecked(_options.DataDirectory, id, ok, result, now, by);
+            if (done is null)
+            {
+                _audit.Record("tool", "commands.complete", "refused", toolName: "commands.complete",
+                    target: id, detail: refusal ?? "the answer was not written");
+                return new { completed = false, reason = refusal ?? "the answer was not written" };
+            }
             _audit.Record("tool", "commands.complete", ok ? "done" : "failed", toolName: "commands.complete",
                 target: done.Id, detail: "the answer was written back to the phone");
             return new { completed = true, id = done.Id, state = done.State };

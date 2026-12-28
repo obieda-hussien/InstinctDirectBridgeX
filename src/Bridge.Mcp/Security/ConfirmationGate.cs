@@ -54,8 +54,41 @@ public sealed class ConfirmationGate
         "format", "wipe", "truncate", "remove-item", "clear-content", "remove", "trash", "-delete"
     };
 
-    /// <summary>Tokens that only ever mean deletion, wherever they appear: `find . -delete`.</summary>
-    private static readonly string[] UnambiguousDestructiveTokens = { "-delete", "-recurse -force" };
+    /// <summary>
+    /// Tokens that only ever mean deletion, wherever they appear: `find . -delete`. A token with a space in it
+    /// used to sit in this list ("-recurse -force") and could never match: the line is split on spaces before
+    /// it is compared. It was removed rather than left as a reminder of a rule that was never enforced.
+    /// </summary>
+    private static readonly string[] UnambiguousDestructiveTokens = { "-delete" };
+
+    /// <summary>
+    /// Verbs whose effect this file can read: they list, print, read, build, or move a file to a place the
+    /// owner named. Anything else - a variable, a call operator, a command assembled out of a string, a verb
+    /// nobody wrote down here - is a line whose effect is not known, and an unknown line asks.
+    /// </summary>
+    private static readonly HashSet<string> KnownVerbs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dir", "ls", "cd", "pwd", "echo", "type", "cat", "more", "head", "tail", "find", "findstr", "grep",
+        "rg", "select-string", "where", "which", "whoami", "hostname", "ipconfig", "ping", "curl", "wget",
+        "git", "dotnet", "python", "python3", "node", "npm", "pnpm", "yarn", "java", "javac", "mvn", "gradle",
+        "winget", "choco", "scoop", "tasklist", "systeminfo", "ver", "set", "env", "get-date", "get-childitem",
+        "get-content", "get-process", "get-service", "get-command", "get-item", "get-location", "test-path",
+        "measure-object", "sort-object", "select-object", "where-object", "format-table", "format-list",
+        "out-string", "write-output", "write-host", "resolve-path", "split-path", "join-path", "copy-item",
+        "move-item", "new-item", "mkdir", "md", "touch", "cp", "mv", "ren", "rename", "robocopy", "xcopy",
+        "tar", "zip", "unzip", "7z", "code", "notepad", "explorer", "docker", "kubectl", "ssh", "scp", "rsync",
+        "make", "cmake", "gcc", "clang", "cargo", "go", "rustc", "pip", "py", "start-sleep", "wait-process",
+        "stop-process", "taskkill", "get-help", "help", "man", "date", "time", "cls", "clear", "exit"
+    };
+
+    /// <summary>Ways of running something this file cannot read: a variable, a built string, a decoded blob.</summary>
+    private static readonly string[] OpaqueForms =
+    {
+        // Deliberately not "&" or "|": a pipeline and a chained command are readable, and asking about every
+        // one of them would train the owner to approve without reading. What is here is what turns text into a
+        // command the reader cannot see: a variable, a decoded blob, a script run from a string.
+        "iex", "invoke-expression", "-encodedcommand", "-enc", "frombase64string", "start-job", "invoke-command"
+    };
 
     /// <summary>Words that put the real command later in the line: `cmd /c del x`, `sudo rm -rf x`.</summary>
     private static readonly string[] CommandLaunchers =
@@ -81,8 +114,14 @@ public sealed class ConfirmationGate
     }
 
     /// <summary>
-    /// True when a command line destroys something. Ambiguity asks: `echo rd` gets a prompt, and a prompt
-    /// on a rare command is cheaper than a silent delete.
+    /// True when a command line destroys something, or when this file cannot read what it does.
+    ///
+    /// The second half is the rule that changed. The old rule passed any line that did not look like a delete,
+    /// so a line that builds its command out of a string - `$c='Remove-Item'; & $c path` - deleted without a
+    /// prompt, and the comment above the code claimed `echo rd` would ask when the code did not ask. Now a
+    /// segment whose verb is not in <see cref="KnownVerbs"/>, or which runs something through a variable, a
+    /// call operator or a decoded string, is a line whose effect is unknown, and unknown asks. A prompt on a
+    /// rare command costs a tap; a silent delete costs the file.
     /// </summary>
     public static bool DestructiveCommand(string? command)
     {
@@ -94,6 +133,12 @@ public sealed class ConfirmationGate
             // `git clean -fd` removes untracked files; clean is only destructive under git.
             if (segment[0] == "git" && segment.Contains("clean")) return true;
             if (segment.Any(word => UnambiguousDestructiveTokens.Contains(word))) return true;
+            // Anything this file cannot read asks. The verb is the first word that is not a launcher; if it is
+            // a variable, an expression or a verb nobody wrote down, the effect is unknown.
+            if (OpaqueForms.Any(form => segment.Any(word => word.Contains(form, StringComparison.OrdinalIgnoreCase))))
+                return true;
+            var verb = segment.SkipWhile(word => CommandLaunchers.Contains(word)).FirstOrDefault();
+            if (verb is not null && !KnownVerbs.Contains(verb) && !DestructiveCommands.Contains(verb)) return true;
             // Anything after a launcher is still the command: `cmd /c del x`, `powershell -Command Remove-Item x`.
             // The switch that follows a launcher is itself a launcher, so it is the prefix that counts, not the
             // word immediately before the verb.

@@ -1,3 +1,827 @@
+# Release notes - v1.15.8
+
+Published 2026-12-28 as tag `v1.15.8`, cut from `main`. `Directory.Build.props` says 1.15.8 / 1.15.8.
+
+## What this one is for
+
+Five defects, four of them found by reading the code rather than by using it. None of them had been noticed
+in a release because none of them leaves a mark: they fail quietly.
+
+**A request the gate could not read ran unguarded.** The tool guard is the only thing between a paired client
+and every tool on this machine, and it works by reading the request body. It read bodies up to two megabytes
+and passed anything larger straight to the transport - so a three-megabyte `tools/call` naming
+`filesystem.write_text` executed with no profile check, no confirmation and no journal row, and Kestrel's own
+default would have accepted thirty megabytes of it. Now: `Server.MaxRequestBodyBytes` (8 MiB) is enforced by
+Kestrel itself, so an oversized body never reaches the application; every body that does reach the guard is
+parsed; and a body the guard cannot parse is refused in the same `isError` envelope as every other refusal,
+with a journal row. The two-megabyte number was the guard's own parse limit, never the product's, so nothing
+legitimate that worked before is refused now - the phone's file upload raises the limit for itself, by name.
+
+**A corrupt command queue was read as an empty one.** If `mobile.commands.json` could not be parsed, the read
+answered "nothing waiting", and the next instruction the phone sent wrote that empty list over the file: every
+waiting instruction and every answer gone, without a word. Now a file that cannot be parsed is set aside under
+a name that says what it is (`mobile.commands.corrupt-<time>.json`), the queue starts again, and the page and
+the dashboard say what happened. If the file cannot even be moved, the write is refused and the bytes stay
+where they are - overwriting them is the one outcome that destroys the owner's instructions.
+
+**An instruction that was taken and dropped disappeared.** A claimed command was deleted after a day. It is
+now closed as `abandoned`, with the reason on the phone: "Whoever took this never finished it, so it was
+closed after a day." A queue and a fault look different now, which is the point.
+
+**Only the session that claimed an instruction can answer it.** `commands.complete` now takes the name of the
+worker and refuses an answer from anyone else - the phone was otherwise readable as answered work that the
+answering session never did.
+
+**The shell analyser's dead rule, and the rule that replaces it.** `UnambiguousDestructiveTokens` held the
+entry `"-recurse -force"`, which could never match: the line is split on spaces before comparison. The
+comment above it claimed `echo rd` would ask; the code never asked. Both are fixed, and the rule is now the
+one the owner asked for: a line whose verb this file cannot read - a variable, a call operator, a decoded
+blob, a verb nobody wrote down - asks first, instead of passing because it does not look like a delete.
+
+Also: a task started from the phone that throws now records the failure instead of going silent, and
+`docs/SHA256SUMS.txt` is written by the release that builds the installer, so the README's verification step
+has a line for the version it just handed you.
+
+## What the tests proved
+
+- A three-megabyte `tools/call` for `filesystem.write_text` is read and held for confirmation, and no file
+  appears on disk; a nine-megabyte one is refused before the application sees it; `initialize` and a body that
+  is not JSON-RPC are answered as they should be.
+- A corrupt queue file is set aside with its bytes intact and the next instruction lands; a corrupt file that
+  cannot be set aside stops the write and keeps its bytes; a claimed-and-dropped command is closed with a
+  reason and still shown; an answer from a session that did not claim the command is refused.
+- `$c='Remove-Item'; & $c path`, `iex`, `-EncodedCommand` and an unknown verb all ask; `echo hello`,
+  `git status` and `Get-ChildItem -Recurse` do not.
+- 625 unit tests, the browser run, the dashboard probe and the silent installer, all green.
+
+## Still yours to do
+
+Nothing for this release. If a shell line you use every day starts asking for approval, that is the new rule
+working; tell me the verb and it goes on the list of ones the analyser can read.
+
+---
+
+# Release notes - v1.15.7
+
+Published 2026-12-28 as tag `v1.15.7`, cut from `main`. `Directory.Build.props` says 1.15.7 / 1.15.7.
+
+## What this one is for
+
+Two changes to the block the owner copies into his agent, and one of them is the reason for the release.
+
+**The prompt says how often to look at the queue.** The pasted block now ends with:
+
+> The queue: I type instructions on my phone and they wait here. If you have no always-on connection
+> or push to this bridge, call commands.list every 5 minutes and answer what is waiting with
+> commands.claim and then commands.complete. If you do have one, no polling is needed.
+
+It is short enough to paste and it says the condition plainly: poll only when there is no persistent
+connection or push, and then every five minutes. The same sentence is in the setup document an agent
+fetches instead, step 5 under "If you are an agent, do this in order", so an agent following either one
+gets the same instruction.
+
+**Five minutes, and nothing says two.** There was no two-minute interval anywhere in the bridge to
+change: the cadence was never stated before this release. It is stated once now, at five, in the two
+places an agent reads it.
+
+## What the tests proved
+
+- The dashboard probe presses "Copy agent prompt" and reads the clipboard back: the block arrives whole,
+  with the cadence line and the install document address in it, and it is not a stale clipboard.
+- The prompt is asserted as text in the unit tests, including that it says five minutes and never two.
+- The setup document is asserted to carry the same instruction.
+
+## Still yours to do
+
+Paste the new block into your agent once. An agent that already has a live connection does not need to
+poll, and the line says so.
+
+---
+
+# Release notes - v1.15.6
+
+Published 2026-12-28 as tag `v1.15.6`, cut from `main`. `Directory.Build.props` says 1.15.6 / 1.15.6.
+
+## What this one is for
+
+Three things the phone page was missing.
+
+**Send the same text on Telegram.** Under the composer, next to Send, there is now a second way out: a
+link that opens the agent's Telegram chat with what you typed already in the message box. It appears
+when there is text and disappears when there is not. The address is built in the browser from the text
+alone - nothing else travels in it, no token, no session, no key - and it is cut at the URL's own ceiling
+on whole characters, so Arabic and emoji are never split and the page says how much of a long message
+Telegram takes. The queue still keeps all of it.
+
+**The queue says what is waiting.** A count above the list - "1 instruction is still waiting for the
+agent" - and the same count in the dashboard's phone card, with how long the oldest has been there. What
+the agent answers still comes back to the page the way it did; nothing about that changed.
+
+**A real Windows toast when an instruction arrives.** The person at the machine may have the page closed.
+A new instruction now raises a Windows notification with the text. The script that raises it is a fixed
+file and the text arrives in a file of its own, so nothing typed is ever part of a command line, and a
+toast Windows refuses is journalled with the reason instead of failing silently.
+
+## What the tests proved
+
+- The browser run against a live bridge on Windows: 75 checks, including that the link carries
+  `راجع البريد\nوابعتلي ملخص ✅` back out of the href byte for byte, that it holds the message and no other
+  parameter, that a 900-character Arabic message is cut with a stated limit, and that the toast attempt
+  lands in the journal - Windows took it there (`mobile.toast shown`).
+- 608 unit tests, including the page shipping the button hidden with a dead href, and the script naming
+  exactly one outside address, as a link, never as somewhere it sends data.
+- The silent install, start, uninstall, reinstall and upgrade-over-previous runs, all green.
+
+## Still yours to do
+
+Open the phone page and press Send with something typed, then long-press the Telegram button and look at
+the address: it starts `https://t.me/instinct_telegram_bot?text=` and the rest is your own words, encoded.
+If Windows does not show the toast, the journal says why - Windows notifications for PowerShell are off.
+
+---
+
+# Release notes - v1.15.5
+
+Published 2026-12-28 as tag `v1.15.5`, cut from `main`. `Directory.Build.props` says 1.15.5 / 1.15.5.
+
+# Release notes - v1.15.5
+
+Published 2026-12-28 as tag `v1.15.5`, cut from `main`. `Directory.Build.props` says 1.15.5 / 1.15.5.
+
+The dashboard is a WPF window, so "does it still render" is not a unit test. Until now the only record of what
+it looked like was a CI artifact, which expires - and a layout that changed by accident looked exactly like a
+layout that changed on purpose.
+
+## Every tab is a picture in the repository
+
+The probe walks the dashboard's tabs and captures each one; those captures are now saved as
+`docs/dashboard/<tab>.png` and committed on `main`, so what the window looked like at a commit is in the
+repository. `tests/dashboard_shots.py` compares each new capture with the committed one and fails when a tab
+moved more than the threshold - 3% on a branch, 15% on `main`, where the pictures are committed anyway so the
+next run compares against what this one saw.
+
+## The handoff is one tap on a phone
+
+The pairing line the page shows now has a button that uses the phone's share sheet when the browser has one -
+the share sheet has the chat with the agent in it, so the line goes straight there - and falls back to the
+clipboard where it does not.
+
+The page cannot send the line by itself: it has no account, no address for the agent and no channel that is not
+the person holding the phone. One tap into a share sheet is as close to "nothing from him" as a page can get.
+
+## Nothing left that asks him to open a file
+
+The one message in the dashboard that said "set Tunnel:PublicHostname" now points at the Connect button
+instead. Nothing in the window tells him to edit a config file or read a log.
+
+## Verified on this build
+
+Windows end-to-end on `34ef761`, all three jobs green, and the run committed the twelve tab captures as
+`docs/dashboard/01-tab.png` … `12-tab.png` (commit `e3386fc`). Unit tests: 607 on Linux, 602 on Windows.
+Installer `InstinctDirectBridgeX-1.15.5-setup.exe`, 212,601,234 bytes, sha256
+`860b23eb9bacc696aa360b7b605e2f1b652a2ec5c663818ca774aa152b5ec547`.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi, and tap the handoff button. One certificate warning
+  the first time, Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.15.4
+
+Published 2026-12-27 as tag `v1.15.4`, cut from `main`. `Directory.Build.props` says 1.15.4 / 1.15.4.
+
+# Release notes - v1.15.4
+
+Published 2026-12-27 as tag `v1.15.4`, cut from `main`. `Directory.Build.props` says 1.15.4 / 1.15.4.
+
+Pairing was four steps: open the dashboard, press **Create pairing code**, copy the code, copy the address -
+and the code he did copy at midnight had expired by the time it was used. The page he already has open now
+carries the whole thing.
+
+## One line, one paste
+
+The phone page shows a card with a single line:
+
+```
+https://192.168.1.7:8788/install.md
+code: 4f1c9a7e2b6d8035aa (one use, expires 14:52)
+```
+
+One button copies it. The agent reads the document and redeems the code once.
+
+- The plaintext code lives on disk for its five minutes - the hash is what `/pair` redeems, and a hash cannot
+  be shown to anyone - and it is deleted the moment the code is redeemed or a newer code replaces it, so the
+  page never shows a code that would be refused.
+- Not through the tunnel: there a provider terminates TLS and reads the traffic, and a live code is a
+  credential for as long as it lives. On his own network the page is sealed to his phone's key.
+- It is a read, not a new write path from the phone. Nothing on that page can mint a code, pair a client or
+  start anything.
+
+## Why not a private handoff file in his Drive, or a status URL on his ngrok domain
+
+Both were considered first, and neither works without him doing something.
+
+- **Drive:** the bridge has no Google client and no Drive credentials of its own - there is no Drive code in
+  the repository at all. Adding one needs an OAuth consent on his machine, which is the manual step this is
+  trying to remove.
+- **A stable URL:** his ngrok dev domain is stable, so the address is findable. But anything served there is
+  readable by whoever finds it, and a one-time code read by a stranger is a stranger who pairs first. A
+  secret path does not fix it either: the tunnel provider logs every request path, so the secret would sit in
+  its request log - the same leak the design avoids everywhere else.
+
+## Verified on this build
+
+Windows end-to-end on `21a2b8f`, all three jobs green. The browser test now does what he will do: mint a
+client code, open the page on the local-network address, read the handoff line off the page, press the copy
+button, and check the clipboard holds exactly that line - 64 checks in total. Unit tests: 607 pass on Linux,
+602 on Windows. Installer `InstinctDirectBridgeX-1.15.4-setup.exe`, 212,601,258 bytes, sha256
+`37d182048de474738f291fcc97494cb1103a5ae14606f95a21d22b6188a102ff`.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi, and press **Copy the line** on the page. One
+  certificate warning the first time, Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.15.3
+
+Published 2026-12-26 as tag `v1.15.3`, cut from `main`. `Directory.Build.props` says 1.15.3 / 1.15.3.
+
+# Release notes - v1.15.3
+
+Published 2026-12-27 as tag `v1.15.3`, cut from `main`. `Directory.Build.props` says 1.15.3 / 1.15.3.
+
+Two small things that were dead ends, and one that was a lie.
+
+## The agent prompt no longer refuses when the tunnel is off
+
+The button that copies a paste-ready prompt needs an address for the agent to fetch. It only ever used the
+tunnel's, so with the tunnel never connected it answered "no public origin for an agent to fetch" - which
+reads as a bridge that cannot do this, on a machine that has an address on the local network an agent on the
+same WiFi can reach directly.
+
+- The tunnel is still preferred, because an agent may be anywhere.
+- The local-network address is the fallback, and the line under the button names the address it copied, so
+  the owner can see which one he is handing over.
+
+## The pairing card is shorter, and the probe stops stepping over the QR
+
+The hint under the phone card grew to four clauses when it started naming the local address, and on a small
+window that pushed the pairing code below the fold. It is two sentences now: the address, and the one
+certificate warning to expect. The dashboard probe also swept the tab in 240-pixel steps and never captured
+the 200-pixel QR whole, which it reported as "the camera could not read it"; the sweep moves 160 pixels at a
+time over thirty steps.
+
+## Verified on this build
+
+Windows end-to-end on `d2ed669`, all three jobs green: the mobile page (62 checks in a real browser, including
+the local-network pass and the setup document read there), the dashboard (including the pairing QR decoding to
+the address the bridge hands out), and the installer. Unit tests: 604 pass on Linux, 599 on Windows.
+Installer `InstinctDirectBridgeX-1.15.3-setup.exe`, 212,600,206 bytes, sha256
+`915245d2b4cd23d388f93341e63e9573e7408b4605db96746e05af54140529e8`.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi. One certificate warning, Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.15.2
+
+Published 2026-12-26 as tag `v1.15.2`, cut from `main`. `Directory.Build.props` says 1.15.2 / 1.15.2.
+
+# Release notes - v1.15.2
+
+Published 2026-12-27 as tag `v1.15.2`, cut from `main`. `Directory.Build.props` says 1.15.2 / 1.15.2.
+
+The tunnel's door and the phone's door were the same port, and every agent-facing path answered 404 from
+outside because of it.
+
+## Two doors on one port
+
+`Tunnel:OriginPort` defaulted to 8788, and so did `Mobile:LanPort`. Both doors are loopback on the same port,
+and the route gate is chosen by port - so the phone page's gate, which allows `/`, `/m` and `/install.md` and
+nothing else, caught every request the tunnel client forwarded. From the internet: `/pair`, `/mcp`, `/health`
+and `/install.md` all 404, while the phone page worked perfectly. An agent following a setup document the
+bridge was generating correctly the whole time could not get in, and the failure looks exactly like a tunnel
+fault.
+
+- `Tunnel:OriginPort` is 8790 now. The config file never wrote it, so no install needs a migration.
+- If the two ever collide again, the bridge repairs itself at startup: it moves the origin to the first free
+  port from 8790, writes it into `bridge.config.json`, and logs one line saying what it was, what it is now
+  and why. Nothing for the owner to edit, and the next start reads the repaired value.
+- A `Server:Port` collision is repaired the same way. A bridge that will not start is worse than one on a
+  different port.
+
+## The setup document reaches both addresses
+
+- `/install.md` is served on the tunnel origin and on the local-network address. It was refused on the local
+  one, which is the address the dashboard now hands out.
+- A request on the local-network port is answered with that port's address, not the tunnel's: an agent on
+  this network told to configure itself against a public address it does not need cannot connect.
+- The document now says which address to use, what the certificate warning on the local address means, the
+  401 and 409 the phone page answers with, and what is not supported.
+- It also says the two kinds of code are not interchangeable: the 18-hex **client code** redeemed at `/pair`
+  (five minutes, one use, for an agent), and the 8-character **phone code** opened at `/m/pair` (ten
+  minutes, one use, for the phone page).
+
+## The test that keeps the document honest
+
+It boots the host, fetches the real document, then asks that same host for every path the document names -
+`/health`, `/mcp` without a token, `/pair` with a code that was never minted, `/pair` with a real one and then
+again, `/m`, `/m/state.json` - and compares each answer with the status and the error string the document
+prints. A second test walks the port the tunnel client actually knocks on and asserts `/install.md`,
+`/health`, `/mcp` and `/pair` all answer there and only `/admin` is refused. A third proves the repair: two
+doors on one port, the host starts anyway, and the config carries the new value.
+
+## Verified on this build
+
+Windows end-to-end on `055d7a9`, all three jobs green:
+
+- the mobile page, 62 checks in a real browser: the local-network pass reads `/install.md` there and asserts
+  the address it states, the port refuses `/admin/mobile`, `/mcp`, `/health` and `/pair`, and the phone pairs
+  and draws its page on that address.
+- dashboard renders, drives the bridge, and its cost is measured.
+- installer installs, upgrades over a running build and uninstalls; user data survives both.
+
+Unit tests: 604 pass on Linux, 599 on Windows. Installer `InstinctDirectBridgeX-1.15.2-setup.exe`,
+212,600,231 bytes, sha256 `6cdf04536c44a595a1105fe821299fdd1d3a83a7732692567905bee595293d7d`.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi. One certificate warning, Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.15.1
+
+Published 2026-12-26 as tag `v1.15.1`, cut from `main`. `Directory.Build.props` says 1.15.1 / 1.15.1.
+
+# Release notes - v1.15.1
+
+Published 2026-12-26 as tag `v1.15.1`, cut from `main`. `Directory.Build.props` says 1.15.1 / 1.15.1.
+
+Two questions a phone exists to answer, and the page answered neither: how far along is the thing that is
+running, and what happened to what I asked for.
+
+## A running task says how many steps it is through
+
+The steps were already drawn as a list, which tells the owner whether a job is moving only if he counts them
+himself. Each task now carries the counter - **2 of 3 steps** - and a bar beside it.
+
+- The bar is a real `progressbar`: `aria-valuenow`, `aria-valuemax` and a label, so a screen reader gets the
+  same fact a glance gets.
+- It goes green when the task completes and red when it fails, and the header's own bar is untouched: the
+  progress bar is called `pbar` on purpose, because the page header is the element called `bar` and a
+  progress rule on that name would have shrunk the header to six pixels and hidden the device name.
+
+## A command from the phone shows where it got to
+
+"waiting for the agent" does not say whether that is ten seconds or ten minutes, and that difference is the
+whole question when the owner is away from the machine. Every instruction he sends now has a line under it:
+
+- **waiting for the agent** · sent 3m ago
+- **the agent is on it** · started 2m ago
+- **done** · finished in 2m
+- **failed** · failed after 3m
+
+The words are the store's own states, and the times come from the three timestamps it already keeps, so the
+line is a fact rather than an impression.
+
+## Verified on this build
+
+Windows end-to-end on `5bbda16`, all three jobs green:
+
+- the mobile page, 61 checks in a real browser, including the local-network pass from 1.15.0.
+- dashboard renders, drives the bridge, and its cost is measured.
+- installer installs, upgrades over a running build and uninstalls; user data survives both.
+
+Unit tests: 601 pass on Linux, 596 on Windows. Installer `InstinctDirectBridgeX-1.15.1-setup.exe`,
+212,600,585 bytes, sha256 `d22de4a62909ef919ccc3b44ed3f4259e554f8df4bb23efa4904955a5250e988`.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi, and confirm it fills in. One certificate warning,
+  Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.15.0
+
+Published 2026-12-26 as tag `v1.15.0`, cut from `main`. `Directory.Build.props` says 1.15.0 / 1.15.0.
+
+# Release notes - v1.15.0
+
+Published 2026-12-26 as tag `v1.15.0`, cut from `main`. `Directory.Build.props` says 1.15.0 / 1.15.0.
+
+Two things here. The phone page can now be reached on his own WiFi, without the tunnel - and the reason the
+page never filled in turned out to be in the bridge, not in the tunnel.
+
+## The page never filled in because it could not register its key
+
+The page draws nothing until the bridge accepts the key it makes for itself. Three routes read the session
+cookie by its unprefixed name whatever the scheme was. Over https the cookie is `__Host-bridge_mobile`, so
+the session was found on one line and not found on the next: the key registration answered
+`401 no session to attach the key to`, and the page sat on its skeleton. The page said so itself once the
+browser test started printing what it had written: *"This page did not load: the page key was refused:
+HTTP 401"*.
+
+Every origin the owner actually uses is https - the tunnel always was, and the local network is now - so this
+is the "page does not fill in" he reported from the beginning, and it survived 1.14.1 because the browser
+test ran with TLS off, where the unprefixed name is the right one. The test now runs the bridge with TLS on,
+which is the shape he runs.
+
+- One helper reads the session token under the name the cookie actually has, and a test pins that to the
+  scheme.
+
+## The phone page on his own WiFi, with the tunnel as the way in from outside
+
+A phone on the same network can talk to this machine directly. That is the path the dashboard now hands him,
+because it needs no account, no provider, and has nothing in the middle that can rewrite a resource.
+
+- A third listener on port **8788**, serving the phone page and nothing else. The route check is
+  segment-aware, because a plain prefix would let `/mcp` through; the admin API, the setup document and the
+  health endpoint are not on this port at all.
+- It answers only clients on this machine's own subnet - the request's addresses are compared against the
+  adapter's own mask - and a foreign or public address gets 404.
+- It serves **https** with the bridge's own certificate, and the certificate now carries this machine's
+  local-network addresses in its subject alternative names, so a stored certificate that does not cover the
+  current address is replaced. A plain-http page on `192.168.x.y` is not a secure origin: no WebCrypto, no
+  service worker, no Secure cookie, and the page is built on all three. The cost is one certificate warning
+  on the phone, once - **Advanced**, then **Proceed** - and the dashboard says so.
+- The dashboard shows the address to open as `https://192.168.x.y:8788/m`, in the same line it used to fill
+  with a tunnel link, and the sentence under it starts with that address. The tunnel card now says what it
+  is: the way in from outside this network, and optional.
+- The listener exists whether the page is on or off, so turning the page on needs no restart; while it is
+  off every request on that port answers 404, exactly as the page's own path does.
+
+## Verified on this build
+
+Windows end-to-end on `05e0eb1`, all three jobs green, and the browser test now runs the bridge with TLS on:
+
+- the mobile page, 61 checks in a real browser: pairing over the link and over the QR, the address bar left
+  clean, the key registered, the sealed payload, approving and denying a held write, the composer round
+  trip, the upload, and the local-network pass - a private https address handed out, `/admin/mobile`, `/mcp`,
+  `/install.md` and `/health` all refused on that port, a phone-shaped browser pairing there, generating its
+  key, and drawing the page instead of a skeleton.
+- dashboard renders, drives the bridge, and its cost is measured.
+- installer installs, upgrades over a running build and uninstalls; user data survives both.
+
+Installer `InstinctDirectBridgeX-1.15.0-setup.exe`, 212,600,562 bytes, sha256
+`a604e69ef25e28e3d5274cbc3814344040296c4741b85f6e1038f6b5896ff924`.
+
+Unit tests: 599 pass on Linux, 594 on Windows.
+
+## Still open on the owner's side
+
+- Open the address the dashboard shows, on the same WiFi, and confirm it fills in. One certificate warning,
+  Advanced then Proceed.
+- Press **Turn on notifications** and let a task finish.
+
+---
+
+# Release notes - v1.14.3
+
+Published 2026-12-26 as tag `v1.14.3`, cut from `main`. `Directory.Build.props` says 1.14.3 / 1.14.3.
+
+# Release notes - v1.14.3
+
+Published 2026-12-26 as tag `v1.14.3`, cut from `main`. `Directory.Build.props` says 1.14.3 / 1.14.3.
+
+This one is about the phone page reaching the computer, and about nothing opening or spending itself. What a
+partner may reach did not change.
+
+## The page's own script was being refused by the page's own policy
+
+The page's script and the watchdog ride in the document instead of as files, because a tunnel answered the
+script file with its own warning page. Inline scripts are allowed by hash, and the hash was taken over the
+bytes in the source file. An HTML parser turns every newline into LF before it builds a script's text, so on a
+checkout with Windows line endings - which is how the installer is built - the policy named a hash of
+different bytes and the browser refused the script exactly as it would refuse an injection.
+
+That is the "skeleton that never fills in" from the owner's phone, arriving by a second route: the tunnel was
+fixed in 1.14.1, and the script that would have drawn the page was still being blocked.
+
+- Every inline script now goes through one helper that normalises to LF before it is hashed and before it is
+  written into the document, so the two can only agree.
+- A test walks every inline script in every document a phone can be handed and hashes the text the way the
+  browser will. On the Windows runner it failed before the fix with the CRLF hash printed in the message.
+
+## The page a QR code opens has its script
+
+The route for a scanned code served the page with the script placeholder still in it: the link page got its
+script, the QR page got nothing. A scanned code only exists in the fragment the browser keeps to itself, so
+that document is the only thing that can post it - and it sat on "Reading the code you scanned" for ever.
+Both pairing documents are now built by the same pair of methods.
+
+## A pairing link cannot be spent by a prefetch
+
+Chrome prefetches a URL pasted into the address bar. The link used to spend its code on the GET, so the
+prefetch ate it and pressing Enter landed on "that code has expired" with minutes still left on it.
+
+- Opening the link renders a confirm page and spends nothing; the page's own POST spends the code.
+- A spent or expired link is not a dead end: it says what happened, where to press **Create pairing code**, and
+  offers the page again.
+- The link and the QR page both end at the same place: one POST, one session, one redirect.
+
+## Connect is a press, not a setting
+
+The dashboard offered "Reconnect automatically after a restart", already ticked. Pressing Connect is what
+recorded it, so the switch was effectively on without anyone choosing it.
+
+- The switch is gone from the window.
+- Pressing Connect no longer records anything for the next start. The tunnel opens when it is pressed and
+  closes itself after four hours; nothing brings it back on its own.
+
+## A refused key registration says so, and stops
+
+A phone that registered its key while the bridge refused it retried nine times in ninety seconds and then
+showed nothing. Now a refused registration ends in one sentence with the status and the bridge's own words,
+and a 409 gets exactly one retry instead of a loop.
+
+## Verified on this build
+
+Windows end-to-end on `fddc43f`, all three jobs green:
+
+- mobile page, real browser, 51 checks, including the four that reproduce the tunnel (a script answered with
+  HTML, a data call answered with HTML, a blocked key registration, the skip header on every call) and the
+  pairing paths: the link spends nothing on the GET, the page's POST lands on the bridge, a scanned code pairs
+  and lands, the code leaves the address bar, and a used code is refused the second time.
+- dashboard renders, drives the bridge, and its cost is measured.
+- installer installs, upgrades over a running build and uninstalls; user data survives both.
+
+Unit tests: 584 pass on Linux, 579 on Windows. Installer `InstinctDirectBridgeX-1.14.3-setup.exe`,
+212,598,115 bytes, sha256 `f959b4b8d8ac3f99c2ea0fecbf4e5ef6af9dc3fc8558018ed1988d8836a5a191`.
+
+## Still open on the owner's side
+
+- Open the phone page once and confirm it fills in, on this build.
+- Press **Turn on notifications** and let a task finish, so the notification path is proven on his phone.
+
+---
+
+# Release notes - v1.14.1
+
+Published 2026-12-26 as tag `v1.14.1`, cut from `main`. `Directory.Build.props` says 1.14.1 / 1.14.1.
+
+# Release notes - v1.14.1
+
+Published 2026-12-26 as tag `v1.14.1`, cut from `main`. `Directory.Build.props` says 1.14.1 / 1.14.1.
+
+Two things from the owner's phone: a page that never filled in over the tunnel, and a public address that
+could open itself. Nothing about what a partner may reach changed.
+
+## The page over a tunnel fills in
+
+Opened through the public address, the phone page showed its skeleton and stayed there. The tunnel in front of
+it - a free-tier one - answers any browser request that does not carry its skip header with **its own warning
+page, HTTP 200, text/html**. The first call the page makes is the one that registers its state key, so the
+warning page arrived instead of JSON, the key was never registered, every later call answered 409, and the
+page sat there for ever.
+
+- Every call the page makes carries that header now, through one helper, including the service worker's.
+- A reply that is HTML instead of JSON says so on the phone instead of being swallowed.
+- The shell carries a watchdog: if nothing has drawn after six seconds it says the page did not finish
+  loading and offers a reload. It is the one inline script on the page and its hash is in the policy, because
+  a script whose job is to report a script that never arrived cannot be a file that can fail to arrive.
+- The bare tunnel host answers with a redirect to the page now. It used to be a 404, which read as "the
+  bridge is broken" to the person who tried it.
+
+## A public address never opens by itself, and it closes by itself
+
+The bridge recorded when the owner had connected the tunnel by hand and used that record to bring the tunnel
+back at every start - including after an upgrade, with nobody at the keyboard. That is how a machine is still
+reachable from a hotel room three days after it was left.
+
+- It never opens itself now. The record produces one journal row: it was on last time, it needs a press.
+- A public address closes itself after four hours (`Tunnel.AutoCloseHours`, `0` turns that off), with a journal
+  row when it does.
+- The phone page says it at the top: the host, since when, and the time it closes.
+
+## Verified on this build
+
+Windows end-to-end on `3ba8b5b`. The mobile job drives a real browser through 44 checks, including the four
+that reproduce the tunnel: a script answered with HTML, a data call answered with HTML, a blocked key
+registration, and the presence of the skip header on every call - each ends in a sentence on the page, not a
+skeleton. Pairing, approving, denying, the composer round trip, the upload and the QR path all still pass.
+The installer installs, upgrades over itself and uninstalls; the dashboard renders and drives the bridge; 581
+unit tests pass.
+
+---
+
+# Release notes - v1.14.0
+
+Published 2026-12-26 as tag `v1.14.0`, cut from `main`. `Directory.Build.props` says 1.14.0 / 1.14.0.
+
+# Release notes - v1.14.0
+
+Published 2026-12-26 as tag `v1.14.0`, cut from `main`. `Directory.Build.props` says 1.14.0 / 1.14.0.
+
+A file can go from the phone to the computer now. Nothing about what a partner may reach changed: read,
+folders, files into the inbox, and a screenshot with your approval for each one.
+
+## Send a file from the phone
+
+The page could ask for work and answer a request. It could not hand over a file, which is the other half of
+doing anything real from a phone. There is a card now: pick a file, send it, and it lands in the same inbox a
+partner writes to, with the newest five listed back on the page so you can see it arrived.
+
+What the inbox already enforced, it enforces here too:
+
+- **One directory, one file per request.** A name carrying a separator, a drive letter, a traversal, a
+  control character or a device name is refused, not cleaned up. A name that had to be repaired was a name
+  that was trying something.
+- **Nothing is overwritten.** A second file called the same thing becomes "report (2).pdf".
+- **Nothing executable is accepted.** `.exe`, `.bat`, `.ps1`, `.js`, `.msi` and the rest of that family are
+  refused by extension, with the reason on the page.
+- **Whole or not at all.** The bytes are written to a `.part` and moved into place only when they are all
+  there, so a dropped connection never leaves a truncated file with a real name.
+- **64 MB per file**, and every upload is a journal row naming the file and the phone that sent it.
+
+Nothing that arrives is opened or run. It is a file in a folder you open.
+
+## Verified on this build
+
+Windows end-to-end on `61c3abc`: the mobile job drives a real browser through pairing, approving a held write,
+denying another, the composer round trip (write, claim once, answer, read it back), the notifications card, the
+upload (a file lands and is listed; a `.exe` name is refused with its reason) and the QR path - 40 checks, all
+green. The installer installs, upgrades over itself and uninstalls; the dashboard renders and drives the
+bridge; 577 unit tests pass.
+
+---
+
+# Release notes - v1.13.1
+
+Published 2026-12-26 as tag `v1.13.1`, cut from `main`. `Directory.Build.props` says 1.13.1 / 1.13.1.
+
+# Release notes - v1.13.1
+
+Published 2026-12-26 as tag `v1.13.1`, cut from `main`. `Directory.Build.props` says 1.13.1 / 1.13.1.
+
+The phone's notifications, made honest. Nothing about what a partner may reach changed: read, folders, files
+into the inbox, and a screenshot with your approval for each one.
+
+## A notification that says which case it is
+
+There was one sentence for everything - "something on the bridge is waiting for you" - and it opened the page
+at the top whatever had happened. Now:
+
+- **Needs your approval** - a request is held, and tapping it lands on the card that holds it (`/m#waiting`).
+- **The computer answered** - the answer to something you asked from the phone is ready (`/m#commands`).
+- **A task finished** - work on the machine reached a final state.
+
+The push still carries no text. The worker opens the sealed page with the key this browser made and never
+exported, reads a small hint inside it, and says what it found. The push service learns that a phone was told
+something happened, and nothing about what.
+
+## Turning it on is a press
+
+Notifications used to be requested on the first visit. There is a card now: what state the phone is in - on,
+off, or refused by the browser and how to undo that - and a button that asks. On an iPhone it says what iOS
+requires: add the page to the Home Screen first.
+
+## The page's own writes were being refused
+
+The guard that decides a write came from this page compared the whole `Origin` string, scheme included, and
+Chromium sends `Origin: null` for a form post from this page. A phone on the tunnel - https in the browser,
+http at the origin port - was refused with "that request came from another site", which would have broken the
+composer, the notes and the redirect buttons on a real phone. The guard compares the host now, and when the
+browser has no usable origin it reads `Sec-Fetch-Site`; the SameSite=Strict session cookie remains the thing
+that actually stops another site.
+
+## Verified on this build
+
+Windows end-to-end on `ea3ddc5`, 38 browser checks in the mobile job: pairing, approving a held write, denying
+another, the composer round trip (write, claim once, answer, read it back on the page), the notifications card
+and its state line, and the QR path. The installer installs, upgrades over itself and uninstalls; the
+dashboard renders and drives the bridge; 577 unit tests pass.
+
+What a runner cannot prove: that a push actually arrives and what it says on a lock screen. That needs a real
+phone with a push service.
+
+---
+
+# Release notes - v1.13.0
+
+Published 2026-12-26 as tag `v1.13.0`, cut from `main`. `Directory.Build.props` says 1.13.0 / 1.13.0.
+
+# Release notes - v1.13.0
+
+Published 2026-12-26 as tag `v1.13.0`, cut from `main`. `Directory.Build.props` says 1.13.0 / 1.13.0.
+
+Work can start from the phone now. Nothing about what a partner may reach changed: read, folders, files into
+the inbox, and a screenshot with your approval for each one. There is still no write path from the phone.
+
+## The phone can ask the computer for something
+
+The phone page had two verbs: approve a request, and leave a note for a session already running. Starting
+anything new meant picking an entry from a list saved on the machine first.
+
+There is a box on the page now. Type what you want - "how much space is left on C:", "summarise today's
+inbox" - and it goes into a queue on the bridge. The agent on this machine claims it with `commands.claim`,
+does the work with the tools it already has, under the profile and the confirmation gate it already has, and
+writes the answer back with `commands.complete`. The page shows each instruction with its state - waiting for
+the agent, the agent is on it, done, failed - and the answer underneath it.
+
+The bridge never interprets that text and never turns it into a tool call. A phone can ask; only the gate can
+let the answer touch the machine. Anything that writes, deletes or changes a setting still waits for your
+approval, and the phone is one of the places you can give it.
+
+A command is claimed once, so two sessions cannot do the same instruction twice, every step is a journal row,
+and the queue file keeps open work plus the last fifty answers so it cannot grow without limit.
+
+## The page's own writes were being refused
+
+The guard that decides a write came from this page compared the whole `Origin` string, scheme included, and
+Chromium sends `Origin: null` for a form post from this page. A phone on the tunnel - https in the browser,
+http at the origin port - was refused with "that request came from another site" on its own composer. The
+guard compares the host now, and when the browser has no usable origin it reads `Sec-Fetch-Site` instead; the
+SameSite=Strict session cookie remains the thing that actually stops another site.
+
+## Verified on this build
+
+Windows end-to-end on `78e6a24`. The mobile job drives a real browser: it pairs, it approves a held write, it
+denies another and the caller is told, it types an instruction into the composer, the agent claims it once
+(a second claim is told nothing is waiting), the answer is written back, and the page the phone is holding
+shows that answer. The installer installs, upgrades over itself and uninstalls; the dashboard renders and
+drives the bridge.
+
+---
+
+# Release notes - v1.12.3
+
+Published 2026-12-26 as tag `v1.12.3`, cut from `main`. `Directory.Build.props` says 1.12.3 / 1.12.3.
+
+# Release notes - v1.12.3
+
+Published 2026-12-26 as tag `v1.12.3`, cut from `main`. `Directory.Build.props` says 1.12.3 / 1.12.3.
+
+One fix, on the phone card. Nothing about what a partner may reach changed: read, folders, files into the
+inbox, and a screenshot with your approval for each one. There is still no write path from the phone.
+
+## The card says a time a person can read
+
+The hint under the pairing link printed the raw stamp the bridge sends:
+
+> the code works one time and expires 2026-12-26T05:39:59.5068438+00:00
+
+It reads `expires 26 Dec 05:49` now, the same friendly time the line above it uses, and so does the sentence
+the **Copy the link** button writes. When the bridge sends no time at all, the sentence says "expires shortly"
+instead of leaving a hole where a time belongs.
+
+## Verified on this build
+
+Windows end-to-end on `558da73`: the mobile page pairs, signs and approves in a real browser; the installer
+installs, upgrades over itself and uninstalls; the dashboard renders, drives the bridge, its pairing QR decodes
+to the link the phone needs, and the pairing card shows both a real expiry and the whole QR.
+
+---
+
+# Release notes - v1.12.2
+
+Published 2026-12-26 as tag `v1.12.2`, cut from `main`. `Directory.Build.props` says 1.12.2 / 1.12.2.
+
+# Release notes - v1.12.2
+
+Published 2026-12-26 as tag `v1.12.2`, cut from `main`. `Directory.Build.props` says 1.12.2 / 1.12.2.
+
+Two fixes on the Permissions tab. Nothing about what a partner may reach changed: read, folders, files into the
+inbox, and a screenshot with your approval for each one. There is still no write path from the phone.
+
+## The tool-group switches are where you would look for them
+
+They shipped in 1.12.0 on the Status tab, below the device card, where nobody looks for a permission. The
+endpoints existed and the window did not offer them. They are on the Permissions tab now, under the
+administrator switch: one button per group - bridge, system, shell, filesystem, process, desktop,
+applications, tasks, network - each saying the group's name and whether it is on, and each writing a journal
+row when pressed.
+
+The switch only subtracts. A group that is off refuses its tools by name, and every write and every delete
+still waits for your approval below it.
+
+## "Valid until -" shows its time
+
+The one-time pairing code card printed a dash where the expiry belonged. The route sent `expires_at` and the
+window's record is `ExpiresAt`, so the field never bound and the sentence kept its slot with no fact in it. The
+route sends `expiresAt` like the rest of this API, the card shows the time, and the end-to-end probe now fails
+the run if a dash comes back.
+
+## Verified on this build
+
+Windows end-to-end on `0b023b2`: the mobile page pairs, signs and approves in a real browser; the installer
+installs, upgrades over itself and uninstalls; the dashboard renders, drives the bridge, its pairing QR decodes
+to the link the phone needs, and the Permissions frame shows the group switches above a waiting request.
+
+---
+
 # Release notes - v1.12.1
 
 Published 2026-12-25 as tag `v1.12.1`, cut from `main`. `Directory.Build.props` says 1.12.1 / 1.12.1.

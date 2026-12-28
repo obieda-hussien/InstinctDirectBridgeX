@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,6 +26,19 @@ public static class ToolGuard
 {
     public const string Actor = "mcp-client";
 
+    /// <summary>
+    /// The largest request body this endpoint will read, and the reason it exists.
+    ///
+    /// This gate is the only thing between a paired client and every tool on this machine, and it works by
+    /// reading the body. A body it does not read is a body it cannot authorize. The number is the product's
+    /// own limit - <see cref="BridgeOptions.Server"/>'s MaxRequestBodyBytes, which Kestrel now enforces - and
+    /// the old two-megabyte threshold was only ever this gate's parse limit, so nothing here is refused that
+    /// the server would have accepted. Before this, a body over that threshold fell through to the transport
+    /// untouched: a three-megabyte tools/call ran with no profile check, no confirmation and no journal row,
+    /// and Kestrel's own default would have accepted thirty megabytes of it.
+    /// </summary>
+    public const int DefaultMaxBodyBytes = 8 * 1024 * 1024;
+
     public static async Task InvokeAsync(HttpContext context, RequestDelegate next, ToolAuthorizer authorizer,
         AuditJournal journal, BridgeRuntime runtime, ElevationGate? elevation = null,
         ConfirmationGate? confirmation = null)
@@ -38,33 +52,62 @@ public static class ToolGuard
             return;
         }
 
+        // Who is acting. BearerAuth put the client id and the token fingerprint on the context; the
+        // journal answers "which client, which token" instead of "a client did it". Read before the body,
+        // because a refusal has to be journalled too.
+        var client = context.Items[BearerAuth.ClientItem] as string;
+        var tokenFingerprint = context.Items[BearerAuth.TokenItem] as string;
+        var actor = string.IsNullOrWhiteSpace(client) ? Actor : "client:" + client;
+        var who = "token " + (tokenFingerprint ?? "unknown");
+
+        // Kestrel refuses anything over Server.MaxRequestBodyBytes before this runs. The number is read again
+        // here for the one case Kestrel cannot catch - a client that sends no length - and the read below is
+        // bounded by it, so a body is never buffered past the limit either way.
+        var maxBody = options?.Server.MaxRequestBodyBytes ?? DefaultMaxBodyBytes;
+        if (maxBody <= 0) maxBody = DefaultMaxBodyBytes;
+
         var calls = new List<JsonRpcCall>();
+        if (context.Request.ContentLength is { } declared && declared > maxBody)
+        {
+            await RefuseBodyAsync(context, journal, actor, who, StatusCodes.Status413PayloadTooLarge,
+                "the request body is larger than " + maxBody + " bytes, so it was not read and nothing ran");
+            return;
+        }
+
         try
         {
             context.Request.EnableBuffering();
-            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            var body = await reader.ReadToEndAsync();
+            var bytes = await ReadBoundedAsync(context.Request.Body, maxBody);
             context.Request.Body.Position = 0;
-            if (!string.IsNullOrWhiteSpace(body) && body.Length <= 2 * 1024 * 1024)
-                calls = Parse(body);
+            if (bytes is null)
+            {
+                await RefuseBodyAsync(context, journal, actor, who, StatusCodes.Status413PayloadTooLarge,
+                    "the request body is larger than " + maxBody + " bytes, so it was not read and nothing ran");
+                return;
+            }
+
+            var body = Encoding.UTF8.GetString(bytes);
+            if (!string.IsNullOrWhiteSpace(body) && !TryParse(body, out calls, out var why))
+            {
+                await RefuseBodyAsync(context, journal, actor, who, StatusCodes.Status400BadRequest, why!);
+                return;
+            }
         }
-        catch
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
         {
-            // Unreadable bodies are the protocol layer's problem.
+            // A body that cannot be read is not a body that can be authorized. The old code let it through.
+            await RefuseBodyAsync(context, journal, actor, who, StatusCodes.Status400BadRequest,
+                "the request body could not be read (" + exception.GetType().Name + "), so nothing ran");
+            return;
         }
 
+        // Nothing to authorize: this is initialize, tools/list, a notification. It goes on to the transport,
+        // which answers it - but only because it was read and understood first.
         if (calls.Count == 0)
         {
             await next(context);
             return;
         }
-
-        // Who is acting. BearerAuth put the client id and the token fingerprint on the context; the
-        // journal answers "which client, which token" instead of "a client did it".
-        var client = context.Items[BearerAuth.ClientItem] as string;
-        var tokenFingerprint = context.Items[BearerAuth.TokenItem] as string;
-        var actor = string.IsNullOrWhiteSpace(client) ? Actor : "client:" + client;
-        var who = "token " + (tokenFingerprint ?? "unknown");
 
         foreach (var call in calls)
         {
@@ -225,31 +268,104 @@ public static class ToolGuard
     private sealed record JsonRpcCall(string Action, string Name, string? ToolName, string? Target,
         string? Id, string? ArgsHash, JsonElement IdElement, System.Text.Json.JsonElement? Arguments = null);
 
-    private static List<JsonRpcCall> Parse(string body)
+    /// <summary>
+    /// Reads the body into calls, and says so when it cannot.
+    ///
+    /// The difference this returns is the whole fix. "Understood, and it holds no tool call" is a request the
+    /// transport may answer - initialize, tools/list, a notification. "Not understood" is a request this gate
+    /// cannot authorize, and the caller refuses it. The old version answered both with an empty list, so
+    /// anything it could not read - a body over the threshold, a shape it did not expect, invalid JSON - went
+    /// to the transport and ran.
+    /// </summary>
+    private static bool TryParse(string body, out List<JsonRpcCall> calls, out string? why)
     {
-        var calls = new List<JsonRpcCall>();
+        calls = new List<JsonRpcCall>();
+        why = null;
+        JsonDocument document;
         try
         {
-            using var document = JsonDocument.Parse(body);
-            if (document.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var entry in document.RootElement.EnumerateArray())
-                {
-                    var call = ParseElement(entry);
-                    if (call is not null) calls.Add(call);
-                }
-            }
-            else
-            {
-                var call = ParseElement(document.RootElement);
-                if (call is not null) calls.Add(call);
-            }
+            document = JsonDocument.Parse(body);
         }
-        catch
+        catch (JsonException)
         {
-            calls.Clear();
+            why = "the request body is not valid JSON, so nothing ran";
+            return false;
         }
-        return calls;
+
+        using (document)
+        {
+            var entries = document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().ToList()
+                : new List<JsonElement> { document.RootElement };
+
+            foreach (var entry in entries)
+            {
+                // Every entry has to be a request this gate can recognise. An entry it cannot place is not a
+                // request it may pass on: that is the shape a body would take to slip past a check.
+                if (entry.ValueKind != JsonValueKind.Object
+                    || !entry.TryGetProperty("method", out var method)
+                    || method.ValueKind != JsonValueKind.String)
+                {
+                    why = "the request body is not a JSON-RPC request, so nothing ran";
+                    return false;
+                }
+
+                var name = method.GetString();
+                if (name is not ("tools/call" or "resources/read" or "prompts/get")) continue;
+
+                var call = ParseElement(entry);
+                if (call is null)
+                {
+                    why = name + " arrived without the name it is calling, so nothing ran";
+                    return false;
+                }
+                calls.Add(call);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Reads at most <paramref name="limit"/> bytes; null means the body was larger than that.</summary>
+    private static async Task<byte[]?> ReadBoundedAsync(Stream body, int limit)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await body.ReadAsync(chunk)) > 0)
+        {
+            if (buffer.Length + read > limit) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Refuses a request the gate could not read, journals it, and answers in the same isError envelope every
+    /// other refusal here uses - so a client reads one shape of refusal, and the owner can find the row later.
+    /// A refusal nobody can find afterwards is half a refusal.
+    /// </summary>
+    private static async Task RefuseBodyAsync(HttpContext context, AuditJournal journal, string actor, string who,
+        int statusCode, string reason)
+    {
+        journal.Record(actor, "authorization", "denied", null, target: null, detail: reason + " (" + who + ")");
+        var envelope = JsonSerializer.Serialize(new
+        {
+            ok = false,
+            error = new { code = "authorization.denied", message = "the request was refused", detail = reason }
+        });
+        context.Response.StatusCode = statusCode;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = (object?)null,
+            result = new
+            {
+                content = new[] { new { type = "text", text = envelope } },
+                isError = true
+            }
+        }));
     }
 
     private static JsonRpcCall? ParseElement(JsonElement element)

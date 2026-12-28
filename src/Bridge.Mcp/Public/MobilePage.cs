@@ -53,6 +53,8 @@ public sealed record MobileView(
     IReadOnlyList<Bridge.Core.Security.MobileCommand>? Commands = null,
     /// <summary>The newest files that arrived in the inbox, so the phone can see its own upload land.</summary>
     IReadOnlyList<MobileInboxFile>? Files = null,
+    /// <summary>What went wrong with the command queue's own file, in a sentence. Empty when nothing did.</summary>
+    string QueueProblem = "",
     /// <summary>When the public address was opened, and when it will close by itself. Empty when it is off.</summary>
     string TunnelSince = "",
     string TunnelCloses = "",
@@ -840,6 +842,16 @@ public static class MobilePage
         // and it runs nothing.
         app.MapPost(Path + "/upload", async (HttpContext context) =>
         {
+            // A file from the phone is the one thing this bridge is asked to take that is bigger than the
+            // server's own limit, so it raises it here, by name, for this request only. Everything else stays
+            // at Server.MaxRequestBodyBytes.
+            var sizeFeature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = MobileUploadMaxBytes + 1024 * 1024;
+            return await UploadFromPhoneAsync(context, options, audit);
+        });
+
+        static async Task<IResult> UploadFromPhoneAsync(HttpContext context, BridgeOptions options, AuditJournal audit)
+        {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
             var session = SessionFor(context, options, now);
@@ -891,7 +903,7 @@ public static class MobilePage
             audit.Record("mobile", "mobile.upload", "received", target: System.IO.Path.GetFileName(destination),
                 detail: "a file from " + session.Label + " landed in the inbox (" + upload.Length + " bytes)");
             return Results.Redirect(Path, permanent: false);
-        });
+        }
 
         // The composer's write: an instruction in the owner's words, queued for the agent on this machine.
         //
@@ -1003,7 +1015,26 @@ public static class MobilePage
             var record = runner.Store.Create(saved.Tool, saved.ArgumentsJson, null, options.Execution.DefaultTimeoutSeconds);
             audit.Record("mobile", "mobile.start", "started", toolName: saved.Tool, target: saved.Id,
                 detail: "from " + session.Label + ": " + saved.Name, correlationId: record.Id);
-            _ = Task.Run(() => runner.RunAsync(record, CancellationToken.None));
+            // Off the request, because a task can run for minutes - but not off the record. An exception in
+            // here used to go nowhere: the page kept showing a task that had started and never spoke again,
+            // and the only person who could have noticed was the one holding the phone.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await runner.RunAsync(record, CancellationToken.None);
+                }
+                catch (Exception error)
+                {
+                    try
+                    {
+                        runner.Store.Fail(record.Id, "the task stopped before it produced anything: " + error.Message);
+                    }
+                    catch (Exception) { /* the journal row below is the record that matters */ }
+                    audit.Record("mobile", "mobile.start", "failed", toolName: saved.Tool, target: record.Id,
+                        detail: "the task threw " + error.GetType().Name + ": " + error.Message);
+                }
+            });
             return Results.Redirect(Path, permanent: false);
         });
 
@@ -1186,7 +1217,8 @@ public static class MobilePage
             Devices: devices,
             Actions: actions,
             Progress: progress,
-            SetupLine: SetupLine(options, origin, throughTunnel, DateTimeOffset.UtcNow));
+            SetupLine: SetupLine(options, origin, throughTunnel, DateTimeOffset.UtcNow),
+            QueueProblem: Bridge.Core.Security.MobileCommandStore.Problem(options.DataDirectory) ?? "");
     }
 
     /// <summary>
@@ -1288,6 +1320,7 @@ public static class MobilePage
         Bridge.Core.Security.MobileCommandStore.Pending => "waiting for the agent",
         Bridge.Core.Security.MobileCommandStore.Claimed => "the agent is on it",
         Bridge.Core.Security.MobileCommandStore.Done => "done",
+        Bridge.Core.Security.MobileCommandStore.Abandoned => "never finished",
         _ => "failed"
     };
 
@@ -2330,6 +2363,11 @@ public static class MobilePage
             + "<span class=\"meta\" id=\"send-telegram-note\"></span></p>");
         html.Append("<p class=\"hint\">It waits for the agent on the machine to pick it up. Anything that writes, "
             + "deletes or changes a setting still waits for your approval here.</p>");
+        // A queue file that could not be read is said out loud, on the card the owner is already reading. The
+        // old behaviour was an empty list, which is the one answer that looks exactly like "nothing waiting".
+        if (view.QueueProblem.Length > 0)
+            html.Append("<p class=\"hint\" id=\"queue-problem\">The command queue had a problem: ")
+                .Append(H(view.QueueProblem)).Append("</p>");
         if (view.Commands is { Count: > 0 })
         {
             // How many are still unanswered, said once at the top: a list of commands with their own lines is

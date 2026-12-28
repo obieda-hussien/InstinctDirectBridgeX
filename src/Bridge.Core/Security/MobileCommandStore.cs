@@ -29,6 +29,12 @@ public static class MobileCommandStore
     public const string Claimed = "claimed";
     public const string Done = "done";
     public const string Failed = "failed";
+    /// <summary>A session took the instruction and never came back. It stays in the history with the reason,
+    /// because an instruction that vanishes is one the owner cannot tell from one that was never sent.</summary>
+    public const string Abandoned = "abandoned";
+
+    /// <summary>How long a claimed instruction is given before it is closed as abandoned.</summary>
+    public static readonly TimeSpan ClaimLifetime = TimeSpan.FromDays(1);
 
     /// <summary>Long enough for a paragraph, short enough that the queue stays a queue.</summary>
     public const int MaxText = 2000;
@@ -41,23 +47,108 @@ public static class MobileCommandStore
 
     public static string PathFor(string dataDirectory) => Path.Combine(dataDirectory, "mobile.commands.json");
 
+    /// <summary>Where a bad queue file is put, and where the note about it lives.</summary>
+    public static string QuarantinePath(string dataDirectory, DateTimeOffset now) =>
+        Path.Combine(dataDirectory, "mobile.commands.corrupt-" + now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'") + ".json");
+
+    private static string NotePath(string dataDirectory) =>
+        Path.Combine(dataDirectory, "mobile.commands.recovered.txt");
+
+    /// <summary>
+    /// What is wrong with the file itself, in a sentence, or null when nothing is.
+    ///
+    /// This is the difference between a queue that is empty and a queue that could not be read. The old read
+    /// path answered "empty" to both, so the next write put an empty list over the file and every waiting
+    /// instruction and every answer disappeared without a word.
+    /// </summary>
+    public static string? Problem(string dataDirectory)
+    {
+        lock (Gate)
+        {
+            var note = NotePath(dataDirectory);
+            if (File.Exists(note))
+            {
+                try
+                {
+                    var text = File.ReadAllText(note).Trim();
+                    if (text.Length > 0) return text;
+                }
+                catch (Exception) { /* a note that cannot be read is not a reason to fail a read */ }
+            }
+            if (!File.Exists(PathFor(dataDirectory))) return null;
+            return TryRead(dataDirectory, out _, out var error) ? null : error;
+        }
+    }
+
+    /// <summary>Reads the file. False means the file is there and is not usable; the bytes are left alone.</summary>
+    private static bool TryRead(string dataDirectory, out List<MobileCommand> commands, out string? error)
+    {
+        commands = new List<MobileCommand>();
+        error = null;
+        var path = PathFor(dataDirectory);
+        if (!File.Exists(path)) return true;
+        string text;
+        try
+        {
+            text = File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error = "the queue file could not be read (" + exception.GetType().Name + ")";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        try
+        {
+            commands = JsonSerializer.Deserialize<List<MobileCommand>>(text) ?? new List<MobileCommand>();
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            error = "the queue file is not readable as a command list";
+            return false;
+        }
+    }
+
     public static IReadOnlyList<MobileCommand> ReadAll(string dataDirectory)
     {
         lock (Gate)
         {
-            var path = PathFor(dataDirectory);
-            if (!File.Exists(path)) return Array.Empty<MobileCommand>();
-            try
-            {
-                return JsonSerializer.Deserialize<List<MobileCommand>>(File.ReadAllText(path)) ?? new List<MobileCommand>();
-            }
-            catch (Exception)
-            {
-                // An unreadable queue is an empty queue: losing one instruction is recoverable, and serving a
-                // half-written file to an agent is not.
-                return Array.Empty<MobileCommand>();
-            }
+            // A read never changes the file: what it does instead is refuse to pretend. The bad bytes stay
+            // where they are until a write sets them aside, and Problem() says so in the meantime.
+            return TryRead(dataDirectory, out var commands, out _) ? commands : Array.Empty<MobileCommand>();
         }
+    }
+
+    /// <summary>
+    /// The list a write starts from. A file that cannot be parsed is set aside, by name, and the queue starts
+    /// again; a file that cannot even be set aside stops the write, because overwriting it is the one outcome
+    /// that destroys the owner's instructions.
+    /// </summary>
+    private static List<MobileCommand>? LoadForWrite(string dataDirectory, DateTimeOffset now, out string? problem)
+    {
+        problem = null;
+        if (TryRead(dataDirectory, out var commands, out var error)) return commands;
+        var path = PathFor(dataDirectory);
+        var aside = QuarantinePath(dataDirectory, now);
+        try
+        {
+            Directory.CreateDirectory(dataDirectory);
+            File.Move(path, aside, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problem = error + "; it could not be set aside (" + exception.GetType().Name
+                + "), so nothing was written and the file is unchanged";
+            return null;
+        }
+        problem = error + "; it was set aside as " + Path.GetFileName(aside) + " and the queue started empty";
+        try
+        {
+            File.WriteAllText(NotePath(dataDirectory), problem + " (" + now.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss") + " UTC)");
+        }
+        catch (Exception) { /* the sentence is also returned and logged by the caller */ }
+        return new List<MobileCommand>();
     }
 
     public static MobileCommand? Add(string dataDirectory, string? text, string? by, DateTimeOffset now)
@@ -75,7 +166,8 @@ public static class MobileCommandStore
 
         lock (Gate)
         {
-            var all = ReadAll(dataDirectory).ToList();
+            var all = LoadForWrite(dataDirectory, now, out _);
+            if (all is null) return null;
             all.Add(command);
             Write(dataDirectory, Prune(all, now));
         }
@@ -92,7 +184,7 @@ public static class MobileCommandStore
     {
         var all = ReadAll(dataDirectory);
         var open = all.Where(c => c.State is Pending or Claimed).OrderBy(c => c.CreatedAt);
-        var finished = all.Where(c => c.State is Done or Failed)
+        var finished = all.Where(c => c.State is Done or Failed or Abandoned)
             .OrderByDescending(c => c.FinishedAt ?? c.CreatedAt)
             .Take(Math.Max(0, count));
         return open.Concat(finished).ToList();
@@ -106,7 +198,8 @@ public static class MobileCommandStore
     {
         lock (Gate)
         {
-            var all = ReadAll(dataDirectory).ToList();
+            var all = LoadForWrite(dataDirectory, now, out _);
+            if (all is null) return null;
             var wanted = (id ?? "").Trim();
             var index = wanted.Length == 0
                 ? all.FindIndex(c => c.State == Pending)
@@ -126,13 +219,37 @@ public static class MobileCommandStore
 
     /// <summary>Writes the answer back. A command that was never claimed can still be completed: an agent that
     /// answered in one step should not have to claim first.</summary>
-    public static MobileCommand? Complete(string dataDirectory, string? id, bool ok, string? result, DateTimeOffset now)
+    public static MobileCommand? Complete(string dataDirectory, string? id, bool ok, string? result, DateTimeOffset now,
+        string? by = null) => CompleteChecked(dataDirectory, id, ok, result, now, by).Command;
+
+    /// <summary>
+    /// The same write, with the reason when it does not happen.
+    ///
+    /// A claimed instruction belongs to the session that claimed it: another session answering it would be
+    /// answering work it never did, and the phone would read an answer to a question somebody else asked. So a
+    /// completion has to name the same worker the claim named, and a completion that names nobody cannot be
+    /// matched to a claim at all.
+    /// </summary>
+    public static (MobileCommand? Command, string? Refusal) CompleteChecked(string dataDirectory, string? id, bool ok,
+        string? result, DateTimeOffset now, string? by = null)
     {
         lock (Gate)
         {
-            var all = ReadAll(dataDirectory).ToList();
+            var all = LoadForWrite(dataDirectory, now, out _);
+            if (all is null) return (null, "the queue file could not be written, so nothing was recorded");
             var index = all.FindIndex(c => c.Id == (id ?? "").Trim() && c.State is Pending or Claimed);
-            if (index < 0) return null;
+            if (index < 0) return (null, "no open command had that id");
+
+            var command = all[index];
+            var who = (by ?? "").Trim();
+            if (command.State == Claimed && !string.IsNullOrWhiteSpace(command.By))
+            {
+                if (who.Length == 0)
+                    return (null, "this command was taken by " + command.By
+                        + "; say who is completing it with by=<the same name>");
+                if (!string.Equals(command.By, who, StringComparison.OrdinalIgnoreCase))
+                    return (null, "this command was taken by " + command.By + ", so only that session can answer it");
+            }
             var text = (result ?? "").Trim();
             if (text.Length > MaxResult) text = text[..MaxResult];
             all[index] = all[index] with
@@ -143,20 +260,41 @@ public static class MobileCommandStore
                 FinishedAt = now
             };
             Write(dataDirectory, Prune(all, now));
-            return all[index];
+            return (all[index], null);
         }
     }
 
     /// <summary>Open commands stay; finished ones are capped so the file cannot grow without limit.</summary>
     private static List<MobileCommand> Prune(List<MobileCommand> all, DateTimeOffset now)
     {
-        var open = all.Where(c => c.State is Pending or Claimed).ToList();
-        var finished = all.Where(c => c.State is Done or Failed)
+        // A claim that was never answered is closed, not deleted. The session that took it is gone, and the
+        // owner is owed the difference between "nobody has looked at this yet" and "something took it and
+        // dropped it" - the first is a queue, the second is a fault, and only one of them was ever visible.
+        var closed = new List<MobileCommand>();
+        var open = new List<MobileCommand>();
+        foreach (var command in all)
+        {
+            if (command.State == Claimed && command.ClaimedAt is not null
+                && now - command.ClaimedAt.Value >= ClaimLifetime)
+            {
+                closed.Add(command with
+                {
+                    State = Abandoned,
+                    Ok = false,
+                    Result = "Whoever took this never finished it, so it was closed after a day. Ask again if it still matters.",
+                    FinishedAt = command.ClaimedAt.Value + ClaimLifetime
+                });
+            }
+            else if (command.State is Pending or Claimed)
+            {
+                open.Add(command);
+            }
+        }
+
+        var finished = all.Where(c => c.State is Done or Failed).Concat(closed)
             .OrderByDescending(c => c.FinishedAt ?? c.CreatedAt)
             .Take(KeepFinished)
             .ToList();
-        // Anything claimed but never finished ages out after a day: the session that took it is gone.
-        open = open.Where(c => c.ClaimedAt is null || now - c.ClaimedAt.Value < TimeSpan.FromDays(1)).ToList();
         return open.OrderBy(c => c.CreatedAt).Concat(finished).ToList();
     }
 
