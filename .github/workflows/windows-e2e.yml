@@ -114,7 +114,14 @@ jobs:
             git add docs/dashboard
             if (git status --porcelain docs/dashboard) {
               git -c user.name="Instinct CI" -c user.email="ci@instinct.local" commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
-              git push
+              # The installer job pushes its own commit to main in the same run. The loser of that race
+              # rebases and tries again instead of turning a green product red.
+              for ($attempt = 0; $attempt -lt 3; $attempt++) {
+                git push
+                if ($LASTEXITCODE -eq 0) { break }
+                git pull --rebase --autostash
+              }
+              if ($LASTEXITCODE -ne 0) { throw "could not push the dashboard pictures" }
               Write-Host "committed the dashboard pictures for ${{ github.sha }}"
             } else {
               Write-Host "the dashboard renders exactly like the committed pictures"

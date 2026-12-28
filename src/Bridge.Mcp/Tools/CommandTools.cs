@@ -54,7 +54,7 @@ public sealed class CommandTools
     [McpServerTool(Name = "commands.claim"),
      Description("Takes one command from the phone so it is done once. Names an id, or takes the oldest pending one. Claiming does not execute anything: after claiming, do the work with the ordinary tools, then call commands.complete with the answer. Writes only the bridge's own command queue.")]
     public string Claim([Description("The command id, or empty for the oldest pending one.")] string? id = null,
-        [Description("What is doing the work, so the queue shows who took it.")] string? by = null)
+        [Description("What is doing the work. The queue shows it, and commands.complete has to use the same name.")] string? by = null)
         => ToolResult.Guard(() =>
         {
             var now = DateTimeOffset.UtcNow;

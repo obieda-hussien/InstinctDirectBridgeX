@@ -383,19 +383,19 @@ try {
     check(/how much space is left on C:/.test(listedText), 'the agent can see the waiting instruction', listedText.slice(0, 300));
 
     const claimed = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
-      body: JSON.stringify({ tool: 'commands.claim', arguments: {} }) });
+      body: JSON.stringify({ tool: 'commands.claim', arguments: { by: 'the browser run' } }) });
     const claimedText = await claimed.text();
     const idMatch = claimedText.match(/cmd-[0-9a-f]{6,}/);
     check(!!idMatch, 'the agent can claim it once', claimedText.slice(0, 300));
 
     const again = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
-      body: JSON.stringify({ tool: 'commands.claim', arguments: {} }) });
+      body: JSON.stringify({ tool: 'commands.claim', arguments: { by: 'the browser run' } }) });
     const againText = await again.text();
     check(/no command was waiting/.test(againText), 'a claimed instruction is not handed out twice', againText.slice(0, 300));
 
     if (idMatch) {
       const done = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
-        body: JSON.stringify({ tool: 'commands.complete', arguments: { id: idMatch[0], ok: true, result: 'C: has 84 GB free' } }) });
+        body: JSON.stringify({ tool: 'commands.complete', arguments: { id: idMatch[0], ok: true, result: 'C: has 84 GB free', by: 'the browser run' } }) });
       const doneText = await done.text();
       check(/completed/.test(doneText), 'the answer is written back to the phone', doneText.slice(0, 300));
       await page.reload({ waitUntil: 'domcontentloaded' });

@@ -12,7 +12,10 @@ public sealed record MobileCommand(
     DateTimeOffset? ClaimedAt = null,
     DateTimeOffset? FinishedAt = null,
     bool? Ok = null,
-    string? Result = null);
+    string? Result = null,
+    /// <summary>Who took it for work. Empty when the claim did not say, and then any session may answer: the
+    /// phone's own label lives in <see cref="By"/> and is not an identity for the answer.</summary>
+    string? ClaimedBy = null);
 
 /// <summary>
 /// The queue behind the phone's composer: an instruction in the owner's own words, waiting for the agent on
@@ -211,7 +214,13 @@ public static class MobileCommandStore
                 var oldest = all.Where(c => c.State == Pending).OrderBy(c => c.CreatedAt).First();
                 index = all.FindIndex(c => c.Id == oldest.Id);
             }
-            all[index] = all[index] with { State = Claimed, ClaimedAt = now, By = (by ?? all[index].By).Trim() };
+            var claimer = (by ?? "").Trim();
+            all[index] = all[index] with
+            {
+                State = Claimed,
+                ClaimedAt = now,
+                ClaimedBy = claimer.Length == 0 ? all[index].ClaimedBy : claimer
+            };
             Write(dataDirectory, Prune(all, now));
             return all[index];
         }
@@ -242,13 +251,13 @@ public static class MobileCommandStore
 
             var command = all[index];
             var who = (by ?? "").Trim();
-            if (command.State == Claimed && !string.IsNullOrWhiteSpace(command.By))
+            if (command.State == Claimed && !string.IsNullOrWhiteSpace(command.ClaimedBy))
             {
                 if (who.Length == 0)
-                    return (null, "this command was taken by " + command.By
+                    return (null, "this command was taken by " + command.ClaimedBy
                         + "; say who is completing it with by=<the same name>");
-                if (!string.Equals(command.By, who, StringComparison.OrdinalIgnoreCase))
-                    return (null, "this command was taken by " + command.By + ", so only that session can answer it");
+                if (!string.Equals(command.ClaimedBy, who, StringComparison.OrdinalIgnoreCase))
+                    return (null, "this command was taken by " + command.ClaimedBy + ", so only that session can answer it");
             }
             var text = (result ?? "").Trim();
             if (text.Length > MaxResult) text = text[..MaxResult];
