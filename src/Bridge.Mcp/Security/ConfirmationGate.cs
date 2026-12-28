@@ -65,30 +65,50 @@ public sealed class ConfirmationGate
     /// Verbs whose effect this file can read: they list, print, read, build, or move a file to a place the
     /// owner named. Anything else - a variable, a call operator, a command assembled out of a string, a verb
     /// nobody wrote down here - is a line whose effect is not known, and an unknown line asks.
+    ///
+    /// The list is long on purpose. A rule that asks too often is a rule the owner learns to click through,
+    /// which is worse than no prompt at all - so everything a person reasonably runs in a day is here, and the
+    /// prompt is kept for lines that genuinely cannot be read.
     /// </summary>
     private static readonly HashSet<string> KnownVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "dir", "ls", "cd", "pwd", "echo", "type", "cat", "more", "head", "tail", "find", "findstr", "grep",
-        "rg", "select-string", "where", "which", "whoami", "hostname", "ipconfig", "ping", "curl", "wget",
-        "git", "dotnet", "python", "python3", "node", "npm", "pnpm", "yarn", "java", "javac", "mvn", "gradle",
-        "winget", "choco", "scoop", "tasklist", "systeminfo", "ver", "set", "env", "get-date", "get-childitem",
-        "get-content", "get-process", "get-service", "get-command", "get-item", "get-location", "test-path",
-        "measure-object", "sort-object", "select-object", "where-object", "format-table", "format-list",
-        "out-string", "write-output", "write-host", "resolve-path", "split-path", "join-path", "copy-item",
-        "move-item", "new-item", "mkdir", "md", "touch", "cp", "mv", "ren", "rename", "robocopy", "xcopy",
-        "tar", "zip", "unzip", "7z", "code", "notepad", "explorer", "docker", "kubectl", "ssh", "scp", "rsync",
-        "make", "cmake", "gcc", "clang", "cargo", "go", "rustc", "pip", "py", "start-sleep", "wait-process",
-        "stop-process", "taskkill", "get-help", "help", "man", "date", "time", "cls", "clear", "exit"
+        // listing and reading
+        "dir", "ls", "cd", "pwd", "echo", "printf", "type", "cat", "more", "head", "tail", "less", "find",
+        "findstr", "grep", "rg", "sed", "awk", "sort", "uniq", "wc", "cut", "tr", "tee", "jq", "xargs",
+        "select-string", "where", "which", "whoami", "hostname", "ipconfig", "ping", "curl", "wget", "dig",
+        "nslookup", "netstat", "ss", "df", "du", "free", "uname", "uptime", "stat", "file", "diff", "cmp",
+        // building and running code
+        "git", "dotnet", "python", "python3", "py", "pip", "node", "npx", "npm", "pnpm", "yarn", "deno", "bun",
+        "java", "javac", "mvn", "gradle", "cargo", "rustc", "go", "gcc", "clang", "make", "cmake", "ninja",
+        // the rest of the toolchain
+        "winget", "choco", "scoop", "tasklist", "systeminfo", "ver", "set", "env", "export", "source", "date",
+        "time", "cls", "clear", "exit", "sleep", "start-sleep", "wait-process", "stop-process", "taskkill",
+        "docker", "kubectl", "ssh", "scp", "rsync", "tar", "zip", "unzip", "7z", "code", "notepad", "explorer",
+        "get-help", "help", "man",
+        // PowerShell verbs, spelled as a person types them
+        "get-date", "get-childitem", "get-content", "get-process", "get-service", "get-command", "get-item",
+        "get-location", "test-path", "measure-object", "sort-object", "select-object", "where-object",
+        "foreach-object", "format-table", "format-list", "out-string", "out-file", "write-output", "write-host",
+        "resolve-path", "split-path", "join-path", "copy-item", "move-item", "new-item", "mkdir", "md", "touch",
+        "cp", "mv", "ren", "rename", "robocopy", "xcopy"
     };
 
-    /// <summary>Ways of running something this file cannot read: a variable, a built string, a decoded blob.</summary>
-    private static readonly string[] OpaqueForms =
+    /// <summary>
+    /// Whole words that turn text into a command this file cannot see: a decoded blob, a script run from a
+    /// string. Matched as a word, never as a fragment of one.
+    /// </summary>
+    private static readonly HashSet<string> OpaqueWords = new(StringComparer.OrdinalIgnoreCase)
     {
         // Deliberately not "&" or "|": a pipeline and a chained command are readable, and asking about every
-        // one of them would train the owner to approve without reading. What is here is what turns text into a
-        // command the reader cannot see: a variable, a decoded blob, a script run from a string.
-        "iex", "invoke-expression", "-encodedcommand", "-enc", "frombase64string", "start-job", "invoke-command"
+        // one of them would train the owner to approve without reading.
+        "iex", "invoke-expression", "frombase64string", "start-job", "invoke-command"
     };
+
+    /// <summary>
+    /// Switches that carry a whole encoded command. A prefix, because PowerShell accepts abbreviations of
+    /// -EncodedCommand - but only a prefix of that word, so `Get-Content -Encoding UTF8` does not ask.
+    /// </summary>
+    private static readonly string[] OpaqueSwitches = { "-enc", "-encodedcommand" };
 
     /// <summary>Words that put the real command later in the line: `cmd /c del x`, `sudo rm -rf x`.</summary>
     private static readonly string[] CommandLaunchers =
@@ -133,12 +153,11 @@ public sealed class ConfirmationGate
             // `git clean -fd` removes untracked files; clean is only destructive under git.
             if (segment[0] == "git" && segment.Contains("clean")) return true;
             if (segment.Any(word => UnambiguousDestructiveTokens.Contains(word))) return true;
-            // Anything this file cannot read asks. The verb is the first word that is not a launcher; if it is
-            // a variable, an expression or a verb nobody wrote down, the effect is unknown.
-            if (OpaqueForms.Any(form => segment.Any(word => word.Contains(form, StringComparison.OrdinalIgnoreCase))))
-                return true;
-            var verb = segment.SkipWhile(word => CommandLaunchers.Contains(word)).FirstOrDefault();
-            if (verb is not null && !KnownVerbs.Contains(verb) && !DestructiveCommands.Contains(verb)) return true;
+            // Anything this file cannot read asks. A switch that carries an encoded command, or a verb that is
+            // a variable, an expression or one nobody wrote down, is a line whose effect is unknown.
+            if (segment.Any(IsOpaqueWord)) return true;
+            var verb = NormalizeVerb(segment.SkipWhile(word => CommandLaunchers.Contains(word)).FirstOrDefault());
+            if (verb.Length > 0 && !KnownVerbs.Contains(verb) && !DestructiveCommands.Contains(verb)) return true;
             // Anything after a launcher is still the command: `cmd /c del x`, `powershell -Command Remove-Item x`.
             // The switch that follows a launcher is itself a launcher, so it is the prefix that counts, not the
             // word immediately before the verb.
@@ -214,6 +233,49 @@ public sealed class ConfirmationGate
         return string.IsNullOrWhiteSpace(innerTool) ? null : (innerTool!, innerArguments);
     }
 
+    /// <summary>
+    /// The verb as a person means it: `C:\\Windows\\System32\\where.exe` and `where` are the same word, and
+    /// so are `curl.exe` and `curl`. Without this, every tool spelled with its extension - which on Windows is
+    /// most of them - was a verb nobody had written down.
+    /// </summary>
+    private static string NormalizeVerb(string? word)
+    {
+        if (string.IsNullOrWhiteSpace(word)) return "";
+        var verb = word.Trim().Trim('\'', '"', '`');
+        // A quoted or braced invocation is not a verb this file can read; leave it alone so it asks.
+        if (verb.StartsWith("$", StringComparison.Ordinal) || verb.StartsWith("&", StringComparison.Ordinal)
+            || verb.StartsWith(".", StringComparison.Ordinal) || verb.StartsWith("(", StringComparison.Ordinal))
+            return verb;
+        var slash = verb.LastIndexOfAny(new[] { '/', '\\' });
+        if (slash >= 0 && slash < verb.Length - 1) verb = verb[(slash + 1)..];
+        foreach (var extension in new[] { ".exe", ".cmd", ".bat", ".com", ".ps1", ".sh" })
+        {
+            if (verb.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                verb = verb[..^extension.Length];
+                break;
+            }
+        }
+        return verb.TrimEnd(':').ToLowerInvariant();
+    }
+
+    private static bool IsOpaqueWord(string word)
+    {
+        if (string.IsNullOrWhiteSpace(word)) return false;
+        var value = word.Trim().Trim('\'', '"', '`');
+        if (OpaqueWords.Contains(value)) return true;
+        // A dash switch, matched as a prefix of the word it abbreviates and nothing else: `-enc` and
+        // `-encodedcommand`, never `-Encoding`.
+        foreach (var prefix in OpaqueSwitches)
+        {
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var rest = value[prefix.Length..];
+            if (rest.Length == 0 || "-encodedcommand".StartsWith(prefix + rest, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>One command line split into the commands it runs, each as its own words.</summary>
     private static List<List<string>> Segments(string command)
     {
@@ -235,22 +297,28 @@ public sealed class ConfirmationGate
             words = new List<string>();
         }
 
+        // A quoted argument is part of the word it belongs to: `python3 -c "print(1)"` is one command whose
+        // verb is python3, not two commands whose second verb is "1". Parentheses and commas inside a word are
+        // part of it for the same reason; only a real separator ends a segment.
+        var inSingle = false;
+        var inDouble = false;
         foreach (var ch in command)
         {
+            if (ch == '\'' && !inDouble) { inSingle = !inSingle; continue; }
+            if (ch == '"' && !inSingle) { inDouble = !inDouble; continue; }
+            if (inSingle || inDouble)
+            {
+                if (ch != '\n') current.Append(char.ToLowerInvariant(ch));
+                continue;
+            }
+
             switch (ch)
             {
                 case ';':
                 case '|':
                 case '&':
                 case '\n':
-                case '(':
-                case ')':
-                case ',':
                     FlushSegment();
-                    break;
-                case '"':
-                case '\'':
-                    FlushWord();
                     break;
                 default:
                     if (char.IsWhiteSpace(ch)) FlushWord();

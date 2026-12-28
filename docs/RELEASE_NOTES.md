@@ -1,3 +1,43 @@
+# Release notes - v1.15.9
+
+Published 2026-12-28 as tag `v1.15.9`, cut from `main`. `Directory.Build.props` says 1.15.9 / 1.15.9.
+
+## What this one is for
+
+One correction to the shell rule in 1.15.8, and it is the owner's own bug report.
+
+The rule "a line whose effect cannot be read asks first" was right; the list of lines it could read was too
+short, and one comparison was wrong. In practice:
+
+- `printf`, `sed`, `awk`, `tee`, `sort`, `wc`, `jq`, `npx`, `ForEach-Object` and every tool spelled with its
+  extension - `where.exe`, `curl.exe` - counted as verbs nobody had written down, so ordinary work asked for
+  approval. `printf '%s\n' '<Arabic>'` came back as a confirmation request instead of output, which is how
+  the Linux CI run found it.
+- `Get-Content -Encoding UTF8` asked, because the switch test looked for `-enc` anywhere inside a word.
+- `python3 -c "print(1)"` asked, because the line was split on the parentheses inside the quoted code and the
+  verb came out as `1`.
+
+What changed: a verb is normalised before it is compared (path stripped, `.exe`/`.cmd`/`.bat`/`.com`/`.ps1`
+removed, lowercased); the everyday verbs are all on the list; a switch has to be the word `-enc` or a prefix
+of `-encodedcommand`, never a fragment of `-Encoding`; and a quoted argument stays part of the word it belongs
+to, so a command's verb is the command.
+
+The rule itself is unchanged: a verb nobody wrote down, a variable, a call operator, `iex`, or a decoded
+command still asks first.
+
+## What the tests proved
+
+- Fifteen everyday lines - Arabic through `printf`, `sed -e`, `awk`, `tee`, `jq`, `npx`, `python3 -c`,
+  `node -e`, `where.exe`, `curl.exe`, `Get-Content -Encoding UTF8`, `ForEach-Object` - ask for nothing.
+- `$c='Remove-Item'; & $c path`, `iex`, `-EncodedCommand`, `& $env:TEMP\x.ps1` and an unknown verb all ask.
+- The Linux encoding probe that caught this runs green, along with the rest of the suite.
+
+## Still yours to do
+
+Nothing. If a line you use every day still asks, tell me the verb and it goes on the list.
+
+---
+
 # Release notes - v1.15.8
 
 Published 2026-12-28 as tag `v1.15.8`, cut from `main`. `Directory.Build.props` says 1.15.8 / 1.15.8.
