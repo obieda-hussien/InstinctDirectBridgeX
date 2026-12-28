@@ -51,6 +51,10 @@ My one-time pairing code: <CODE>
 Rules: pair first, then configure yourself, then prove it by calling one tool and showing me the
 result. Do not print the code or any token in your output. If the document says your client cannot do
 this, tell me that instead of inventing a workaround.
+
+The queue: I type instructions on my phone and they wait here. If you have no always-on connection
+or push to this bridge, call commands.list every 5 minutes and answer what is waiting with
+commands.claim and then commands.complete. If you do have one, no polling is needed.
 ```
 
 The code is 18 lowercase hex characters (9 random bytes, `OAuthService.CreatePairing`), single use,

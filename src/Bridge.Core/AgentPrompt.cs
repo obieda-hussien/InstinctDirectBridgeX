@@ -20,6 +20,10 @@ public static class AgentPrompt
             "\n" +
             "Rules: pair first, then configure yourself, then prove it by calling one tool and showing me the\n" +
             "result. Do not print the code or any token in your output. If the document says your client cannot\n" +
-            "do this, tell me that instead of inventing a workaround.\n";
+            "do this, tell me that instead of inventing a workaround.\n" +
+            "\n" +
+            "The queue: I type instructions on my phone and they wait here. If you have no always-on connection\n" +
+            "or push to this bridge, call commands.list every 5 minutes and answer what is waiting with\n" +
+            "commands.claim and then commands.complete. If you do have one, no polling is needed.\n";
     }
 }

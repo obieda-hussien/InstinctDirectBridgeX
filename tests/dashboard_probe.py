@@ -575,6 +575,34 @@ def main():
     report.append(pairing)
     print(("PASS " if pairing["ok"] else "FAIL ") + "pairing code issued from the dashboard :: " + json.dumps(pairing)[:300])
 
+    # The copy button and the whole block. The prompt is what the owner pastes into his agent, and the cadence
+    # line is the part that tells an agent with no push to look at the queue. Reading the clipboard back is
+    # the only proof the button copies all of it rather than the part that fits in the label.
+    prompt = {"ok": False, "clipboard": "", "has_cadence": False, "has_origin": False}
+    try:
+        ok_copy, copy_found = call(token, "desktop.uia_find",
+                                   {"window_handle": handle, "name": "Copy agent prompt",
+                                    "control_type": "Button", "max": 5})
+        copy_buttons = (copy_found.get("data") or {}).get("elements", []) if ok_copy else []
+        prompt["button"] = [str(b.get("name", "")) for b in copy_buttons][:1]
+        if copy_buttons:
+            # Something that is not the prompt, so an empty clipboard or a stale one cannot pass as success.
+            call(token, "desktop.clipboard_set", {"text": "not the prompt"})
+            call(token, "desktop.uia_action", {"window_handle": handle, "index": 0, "action": "invoke"})
+            time.sleep(2)
+            ok_clip, clip = call(token, "desktop.clipboard_get", {})
+            prompt["clipboard"] = str((clip.get("data") or {}).get("text", "")) if ok_clip else ""
+            prompt["has_cadence"] = "commands.list every 5 minutes" in prompt["clipboard"]
+            prompt["has_origin"] = "install.md" in prompt["clipboard"]
+            prompt["has_rules"] = "pair first" in prompt["clipboard"].lower()
+            prompt["ok"] = prompt["has_cadence"] and prompt["has_origin"] and prompt["has_rules"]
+    except Exception as error:  # noqa: BLE001 - reported, not raised
+        prompt["error"] = repr(error)
+    report.append(prompt)
+    print(("PASS " if prompt["ok"] else "FAIL ")
+          + "the copy button puts the whole prompt, cadence line included, on the clipboard :: "
+          + json.dumps(prompt)[:400])
+
     # The QR on the mobile card: press New code, photograph the card, and decode the picture. The code the
     # card carries is the mobile one, which is a different code from the client pairing code above.
     qr = {"button": None, "code": "", "decoded": "", "ok": False, "screenshot": None}

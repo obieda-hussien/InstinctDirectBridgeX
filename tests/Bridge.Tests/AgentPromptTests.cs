@@ -36,6 +36,19 @@ public class AgentPromptTests
     }
 
     [Fact]
+    public void ThePromptSaysHowOftenToCheckTheQueueWhenThereIsNoPush()
+    {
+        // The owner's instruction, in the block he pastes: an agent without an always-on connection has to
+        // be told to look, and told how often. Five minutes, and only when there is no push.
+        var prompt = AgentPrompt.Compose("https://example.test", "abc123");
+        Assert.Contains("commands.list every 5 minutes", prompt);
+        Assert.Contains("no always-on connection", prompt);
+        Assert.Contains("no polling is needed", prompt);
+        Assert.DoesNotContain("2 minutes", prompt);
+        Assert.DoesNotContain("two minutes", prompt);
+    }
+
+    [Fact]
     public void ThePromptAsksForProofRatherThanConfigurationAlone()
     {
         var prompt = AgentPrompt.Compose("https://example.test", "abc123");

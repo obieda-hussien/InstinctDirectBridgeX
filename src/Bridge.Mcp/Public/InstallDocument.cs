@@ -129,6 +129,10 @@ public static class InstallDocument
            until a tool call returns a result.
         4. If something fails, read "When it fails" before changing anything. Every entry there has a
            distinct cause and a distinct fix.
+        5. The queue. The person who owns the machine types instructions on his phone, and they wait in
+           `commands.list`. If you have no always-on connection or push to this bridge, call it every 5
+           minutes: `commands.claim` takes the oldest waiting one, and `commands.complete` writes the answer
+           back to his phone. If you do have one, no polling is needed.
 
         ## Step 1: pair
 

@@ -207,6 +207,18 @@ public class InstallDocumentTests : IDisposable
     }
 
     [Fact]
+    public void The_document_tells_an_agent_how_often_to_look_at_the_queue()
+    {
+        // The same instruction the paste-ready prompt carries, where an agent that follows this document
+        // instead of the prompt will read it. Five minutes, and only when there is no push.
+        var document = Bridge.Mcp.Public.InstallDocument.Build("https://example.test", new Bridge.Mcp.Runtime.TunnelState());
+        Assert.Contains("commands.list", document);
+        Assert.Contains("every 5", document);
+        Assert.Contains("commands.claim", document);
+        Assert.Contains("commands.complete", document);
+    }
+
+    [Fact]
     public async Task A_request_on_the_local_network_is_told_the_local_address()
     {
         // The document is served on the phone's own door too, and the address it states there has to be the
