@@ -365,9 +365,14 @@ try {
     // the attempt happened. The outcome is printed either way: "shown" on a machine that takes
     // notifications, "not shown" with the reason - which is the difference between a silent queue and a
     // queue that says why it stayed silent.
-    await page.waitForTimeout(2000);
-    const journal = await (await fetch(baseUrl + '/admin/log?limit=60', { headers: admin })).json().catch(() => []);
-    const toastRow = (journal || []).find((row) => row.action === 'mobile.toast');
+    // It runs off the request and starts a shell, which on a cold machine takes a few seconds - so the row is
+    // waited for rather than assumed, and the wait is bounded.
+    let toastRow = null;
+    for (let attempt = 0; attempt < 12 && !toastRow; attempt++) {
+      await page.waitForTimeout(2000);
+      const journal = await (await fetch(baseUrl + '/admin/log?limit=80', { headers: admin })).json().catch(() => []);
+      toastRow = (journal || []).find((row) => row.action === 'mobile.toast');
+    }
     console.log('  toast: ' + JSON.stringify(toastRow || '(no row)'));
     check(!!toastRow, 'a new instruction tries to raise a Windows toast and the journal records the result',
       JSON.stringify(toastRow || null).slice(0, 200));

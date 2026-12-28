@@ -50,6 +50,10 @@ public static class AdminEndpoints
         if (code is not null)
             url = origin + Bridge.Mcp.Public.MobilePage.PairPath + "/" + code.Code;
 
+        // Instructions the phone queued and the agent has not answered. A queue nobody can see is a queue that
+        // gets forgotten, so the count belongs in this window's own state rather than somewhere to go looking.
+        var waiting = Bridge.Core.Security.MobileCommandStore.Waiting(options.DataDirectory);
+
         return new
         {
             enabled = options.Mobile.Enabled,
@@ -64,6 +68,8 @@ public static class AdminEndpoints
             expiresAt = sessions.Count == 0 ? null : sessions.Min(s => s.ExpiresAt).ToString("O"),
             pairingCode = code?.Code,
             pairingExpiresAt = code?.ExpiresAt.ToString("O"),
+            commandsWaiting = waiting.Count,
+            oldestCommandAt = waiting.Count == 0 ? null : waiting[0].CreatedAt.ToString("O"),
             sessions = sessions.Select(s => new
             {
                 id = s.Id,

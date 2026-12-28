@@ -1345,6 +1345,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         MobileState = string.IsNullOrWhiteSpace(mobile.ExpiresAt)
             ? "The phone page is on."
             : "The phone page is on. This phone session ends " + FriendlyTime(mobile.ExpiresAt) + ".";
+        // Said only when there is something to say, so a quiet queue leaves the card exactly as it was.
+        if (mobile.CommandsWaiting > 0)
+        {
+            var since = string.IsNullOrWhiteSpace(mobile.OldestCommandAt)
+                ? "."
+                : " (since " + FriendlyTime(mobile.OldestCommandAt) + ").";
+            MobileState += mobile.CommandsWaiting == 1
+                ? " 1 instruction from the phone is waiting for the agent" + since
+                : " " + mobile.CommandsWaiting + " instructions from the phone are waiting for the agent" + since;
+        }
         MobileLanOrigin = (mobile.LanOrigin ?? "").TrimEnd('/');
         // The address line shows the link a phone opens, and with the local network first that link now
         // begins with the address he types: http://192.168.x.y:8788/m/pair/CODE. With no code in hand the
