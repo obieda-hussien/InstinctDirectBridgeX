@@ -111,9 +111,11 @@ jobs:
             $moved = $LASTEXITCODE
             python tests/dashboard_shots.py --evidence $dash --out docs/dashboard --update
             if ($LASTEXITCODE -ne 0) { throw "saving the dashboard pictures failed ($LASTEXITCODE)" }
+            git config user.name "Instinct CI"
+            git config user.email "ci@instinct.local"
             git add docs/dashboard
             if (git status --porcelain docs/dashboard) {
-              git -c user.name="Instinct CI" -c user.email="ci@instinct.local" commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
+              git commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
               # The installer job pushes its own commit to main in the same run. The loser of that race
               # rebases and tries again instead of turning a green product red.
               for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -240,9 +242,14 @@ jobs:
             Write-Host "not main: generated and checked here, committed by the main run"
             return
           }
+          # The identity has to be in the repository config, not on the commit command: the retry below runs a
+          # rebase, and a rebase commits too - "Committer identity unknown" is how the first version of this
+          # lost the race it was written to survive.
+          git config user.name "Instinct CI"
+          git config user.email "ci@instinct.local"
           git add docs/SHA256SUMS.txt
           if (-not (git status --porcelain docs/SHA256SUMS.txt)) { Write-Host "docs/SHA256SUMS.txt already lists $version"; return }
-          git -c user.name="Instinct CI" -c user.email="ci@instinct.local" commit -m "checksums: $version, written by the run that built it [skip ci]"
+          git commit -m "checksums: $version, written by the run that built it [skip ci]"
           # Two jobs can finish at once and both push. The loser rebases and tries again instead of going red
           # on a race that says nothing about the product.
           $pushed = $false
