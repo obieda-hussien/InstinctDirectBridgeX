@@ -361,6 +361,17 @@ try {
     check((dashboard.body?.commandsWaiting ?? 0) >= 1,
       'the dashboard is told how many instructions are waiting', JSON.stringify(dashboard.body?.commandsWaiting));
 
+    // The toast is raised by the machine, not the page, so this is the one place the Windows run can prove
+    // the attempt happened. The outcome is printed either way: "shown" on a machine that takes
+    // notifications, "not shown" with the reason - which is the difference between a silent queue and a
+    // queue that says why it stayed silent.
+    await page.waitForTimeout(2000);
+    const journal = await (await fetch(baseUrl + '/admin/log?limit=60', { headers: admin })).json().catch(() => []);
+    const toastRow = (journal || []).find((row) => row.action === 'mobile.toast');
+    console.log('  toast: ' + JSON.stringify(toastRow || '(no row)'));
+    check(!!toastRow, 'a new instruction tries to raise a Windows toast and the journal records the result',
+      JSON.stringify(toastRow || null).slice(0, 200));
+
     const listed = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
       body: JSON.stringify({ tool: 'commands.list', arguments: {} }) });
     const listedText = await listed.text();
