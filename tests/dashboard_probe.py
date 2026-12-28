@@ -382,6 +382,20 @@ def main():
         entry = capture(token, handle, "dashboard-%02d-tab" % index, report)
         seen.append(entry.get("sha256"))
 
+        # Which tab this is, by the window's own selected TabItem. The walk is a cycle, so the index says
+        # nothing about the name, and a screenshot saved as "tab 3" is a screenshot nobody can compare with
+        # anything the next time it changes.
+        try:
+            ok_tabs, tab_elements = call(token, "desktop.uia_find",
+                                         {"window_handle": handle, "control_type": "TabItem", "max": 20})
+            if ok_tabs:
+                for element in (tab_elements.get("data") or {}).get("elements") or []:
+                    if element.get("selected") or element.get("is_selected"):
+                        entry["tab_name"] = str(element.get("name") or "").strip()
+                        break
+        except Exception:  # noqa: BLE001 - a name is a convenience, the capture is the evidence
+            pass
+
         # The Tasks tab is the one with a body that stays empty for the whole run, which is what makes
         # it proof that nothing is showing through. Identify it by its own column headers - ATTEMPTS
         # and STATE are on no other tab - not by position in the cycle.

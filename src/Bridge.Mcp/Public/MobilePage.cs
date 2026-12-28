@@ -1816,6 +1816,16 @@ public static class MobilePage
             }).catch(function () { if (button) { button.disabled = false; } });
           };
 
+          // What the handoff button will do, said on the button. A phone with a share sheet gets one tap;
+          // everything else gets the clipboard.
+          (function labelHandoff() {
+            var button = document.getElementById('copy-handoff');
+            var hint = document.getElementById('handoff-hint');
+            if (!button || !navigator.share) { return; }
+            button.textContent = 'Send the line';
+            if (hint) { hint.textContent = 'Send it to the agent you talk to - the share sheet has it.'; }
+          })();
+
           document.addEventListener('click', function (event) {
             if (event.target && event.target.id === 'notify-on') { window.bridgeTurnOnNotifications(); }
             // The handoff line. Clipboard access needs a secure origin, which this page is on both doors
@@ -1824,14 +1834,25 @@ public static class MobilePage
             if (event.target && event.target.id === 'copy-handoff') {
               var button = event.target;
               var line = button.getAttribute('data-line') || '';
-              if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(line).then(function () {
-                  button.textContent = 'Copied';
-                }).catch(function () {
-                  button.textContent = 'Select the line above and copy it';
-                });
-              } else {
+              var hint = document.getElementById('handoff-hint');
+              function copied() {
+                button.textContent = 'Copied';
+                if (hint) { hint.textContent = 'Paste it into the agent you want to connect.'; }
+              }
+              function manual() {
                 button.textContent = 'Select the line above and copy it';
+              }
+              function copyIt() {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(line).then(copied).catch(manual);
+                } else { manual(); }
+              }
+              if (navigator.share) {
+                navigator.share({ title: 'Instinct Bridge', text: line }).then(function () {
+                  button.textContent = 'Sent';
+                }).catch(function () { copyIt(); });
+              } else {
+                copyIt();
               }
             }
           });
@@ -2201,7 +2222,12 @@ public static class MobilePage
                     + "and pairs with the code, once.</p>")
                 .Append("<pre class=\"handoff\" id=\"handoff-line\">").Append(H(view.SetupLine)).Append("</pre>")
                 .Append("<button id=\"copy-handoff\" data-line=\"").Append(H(view.SetupLine))
-                .Append("\" type=\"button\">Copy the line</button></section>");
+                .Append("\" type=\"button\">Copy the line</button>")
+                // The one-step version: on a phone the browser can hand the line to the share sheet, and the
+                // share sheet has the chat with the agent in it. That is one tap and no clipboard. The label
+                // is set by the page's own script, which is the only place that knows whether share exists.
+                .Append("<p class=\"hint\" id=\"handoff-hint\">Copy it, then paste it into the agent you want "
+                    + "to connect.</p></section>");
         }
 
         // The composer. This is what makes the phone a place work starts from rather than a window: the

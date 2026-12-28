@@ -15,6 +15,10 @@ jobs:
   dashboard:
     name: dashboard renders, drives the bridge, and its cost is measured
     runs-on: windows-latest
+    # The pictures this job captures are committed on main, so the repository keeps what the window looked
+    # like at a commit instead of a CI artifact that expires in ninety days.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -95,6 +99,32 @@ jobs:
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
             if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }
             Stop-Process -Id $bridgeProcess.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: the tabs as pictures, compared with the ones in the repository
+        shell: pwsh
+        run: |
+          $dash = Join-Path $env:RUNNER_TEMP "dashboard"
+          if ("${{ github.ref }}" -eq "refs/heads/main" -and "${{ github.event_name }}" -ne "pull_request") {
+            # Compare first, against the pictures the last commit left behind, with the wide threshold: a tab
+            # that came up blank or lost its layout is what this is for, not a font that shifted a pixel.
+            python tests/dashboard_shots.py --evidence $dash --out docs/dashboard --threshold 15
+            $moved = $LASTEXITCODE
+            python tests/dashboard_shots.py --evidence $dash --out docs/dashboard --update
+            if ($LASTEXITCODE -ne 0) { throw "saving the dashboard pictures failed ($LASTEXITCODE)" }
+            git add docs/dashboard
+            if (git status --porcelain docs/dashboard) {
+              git -c user.name="Instinct CI" -c user.email="ci@instinct.local" commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
+              git push
+              Write-Host "committed the dashboard pictures for ${{ github.sha }}"
+            } else {
+              Write-Host "the dashboard renders exactly like the committed pictures"
+            }
+            # The pictures are committed either way, so the next run compares against what this one saw; the
+            # run goes red so that a person looks at a tab that moved that much.
+            if ($moved -ne 0) { throw "a dashboard tab moved more than 15% of its pixels - the pictures are committed, look at docs/dashboard" }
+          } else {
+            python tests/dashboard_shots.py --evidence $dash --out docs/dashboard
+            if ($LASTEXITCODE -ne 0) { throw "a dashboard tab moved more than the threshold ($LASTEXITCODE)" }
           }
       - name: the order that failed on his laptop - dashboard first, host second
         shell: pwsh

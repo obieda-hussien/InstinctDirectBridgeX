@@ -1466,8 +1466,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var origin = !string.IsNullOrWhiteSpace(TunnelOrigin) ? TunnelOrigin : MobileLanOrigin;
         if (string.IsNullOrWhiteSpace(origin))
         {
-            PairingExpiry = "No prompt was copied: this machine has no address for an agent to fetch - the tunnel "
-                + "has never run and there is no local network address. Connect once, or set Tunnel:PublicHostname.";
+            PairingExpiry = "No prompt was copied: this machine has no address for an agent to fetch. Press Connect "
+                + "under Internet Access to publish one, or join a network so the local address appears here.";
             return;
         }
 
