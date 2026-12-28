@@ -153,6 +153,11 @@ jobs:
   installer:
     name: installer installs, upgrades and uninstalls
     runs-on: windows-latest
+    # It writes docs/SHA256SUMS.txt and commits it, so it needs the same write permission the dashboard job
+    # has. Without it the push is refused by the bot identity and the step still looked green - a checksum
+    # file that is never updated is the failure this step exists to prevent.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -240,12 +245,15 @@ jobs:
           git -c user.name="Instinct CI" -c user.email="ci@instinct.local" commit -m "checksums: $version, written by the run that built it [skip ci]"
           # Two jobs can finish at once and both push. The loser rebases and tries again instead of going red
           # on a race that says nothing about the product.
+          $pushed = $false
           for ($attempt = 0; $attempt -lt 3; $attempt++) {
             git push
-            if ($LASTEXITCODE -eq 0) { break }
+            if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
             git pull --rebase --autostash
           }
-          if ($LASTEXITCODE -ne 0) { throw "could not push docs/SHA256SUMS.txt" }
+          # A refused push (the wrong token permission) and a lost race look the same on the first line and
+          # not on the last: the retry loop must not turn a permission error into a green step.
+          if (-not $pushed) { throw "could not push docs/SHA256SUMS.txt" }
       - name: install, verify, start, uninstall, verify, reinstall
         shell: pwsh
         run: |
