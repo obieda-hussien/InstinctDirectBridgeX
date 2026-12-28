@@ -578,10 +578,18 @@ public sealed class MobilePageTests : IDisposable
         Assert.Equal(1, script.Split("innerHTML").Length - 1);
         Assert.Contains("host.innerHTML = html;", script);
         Assert.Contains("open(envelope, keys.state).then(draw)", script);
-        // It talks to this origin only: no absolute URL, no protocol-relative one.
+        // It talks to this origin only: no absolute URL, no protocol-relative one. There is one outside
+        // address in the file, and it is not somewhere the page sends anything - the Telegram share link,
+        // which the phone opens in another app and which carries the text the owner typed and nothing else.
+        // It is asserted as exactly one occurrence so a second channel cannot appear quietly.
         Assert.DoesNotContain("http://", script);
-        Assert.DoesNotContain("https://", script);
         Assert.DoesNotContain("//cdn", script);
+        Assert.Equal(1, script.Split("https://").Length - 1);
+        Assert.Equal(1, script.Split("t.me").Length - 1);
+        Assert.Contains("'https://t.me/' + TELEGRAM_BOT + '?text=' + encodeURIComponent(fitted.text)", script);
+        // A link is navigated to, never posted to: none of the ways a script sends data names that address.
+        Assert.DoesNotContain("fetch('https://t.me", script);
+        Assert.DoesNotContain("fetch(\"https://t.me", script);
     }
 
     [Fact]
@@ -793,6 +801,53 @@ public sealed class MobilePageTests : IDisposable
         Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code.ToLowerInvariant(), now));
         Assert.Null(MobilePairingCodeStore.Read(_directory));
         Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now));
+    }
+
+    [Fact]
+    public void The_composer_offers_the_agent_chat_and_counts_what_is_still_waiting()
+    {
+        // Two things the owner asked for by name: the same text as a Telegram message, and a count of what the
+        // agent has not answered. The link is built in the browser from the box, so the markup it ships with
+        // carries the button and nothing else - no token, no session, no address with anything in it.
+        var now = DateTimeOffset.UtcNow;
+        var view = new MobileView(
+            DeviceName: "phone", Version: "0.7.2", UptimeSeconds: 60, ListeningOn: "https://127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "", OmniLine: "ok",
+            LastAudit: "never", Waiting: 0, ThroughTunnel: false,
+            Notes: Array.Empty<MobileNote>(), Approvals: Array.Empty<MobileApprovalRow>(),
+            Sessions: Array.Empty<MobileSession>(), Devices: Array.Empty<MobileDevice>(),
+            Actions: Array.Empty<MobileAction>(),
+            Commands: new[]
+            {
+                new Bridge.Core.Security.MobileCommand("cmd-1", "how much space is left", "phone", now,
+                    Bridge.Core.Security.MobileCommandStore.Pending),
+                new Bridge.Core.Security.MobileCommand("cmd-2", "and the memory", "phone", now,
+                    Bridge.Core.Security.MobileCommandStore.Done, FinishedAt: now, Ok: true, Result: "16 GB")
+            });
+
+        var html = MobilePage.Render(view);
+
+        Assert.Contains("id=\"send-telegram\"", html);
+        // The button ships hidden and with a dead href: what it points at is decided by what is in the box.
+        var anchor = html[html.IndexOf("id=\"send-telegram\"", StringComparison.Ordinal)..];
+        anchor = anchor[..anchor.IndexOf('>')];
+        Assert.Contains("hidden", anchor);
+        Assert.Contains("href=\"#\"", anchor);
+        Assert.DoesNotContain("?text=", anchor);
+
+        // The script builds it from the text alone, at the public bot address.
+        var script = MobilePage.Script;
+        Assert.Contains("https://t.me/", script);
+        Assert.Contains("instinct_telegram_bot", script);
+        Assert.Contains("encodeURIComponent", script);
+        // A long message is cut where its encoded form would overflow, not at a character count that means
+        // something different in Arabic, and the cut is a code point so an emoji is never split in half.
+        Assert.Contains("Array.from(text)", script);
+        Assert.Contains("TELEGRAM_URL_LIMIT", script);
+
+        // One of the two commands is answered, so exactly one is still waiting.
+        Assert.Contains("id=\"waiting-count\"", html);
+        Assert.Contains("1 instruction is still waiting for the agent", html);
     }
 
     [Fact]

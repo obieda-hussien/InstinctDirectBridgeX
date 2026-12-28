@@ -922,6 +922,19 @@ public static class MobilePage
             MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
             audit.Record("mobile", "mobile.command", "queued", target: command.Id,
                 detail: "an instruction from " + session.Label + " is waiting for the agent");
+
+            // The person at the machine may have the page closed, so the queue announces itself there too. It
+            // runs off the request: a toast takes a moment to raise, and the phone should not wait for it.
+            var dataDirectory = options.DataDirectory;
+            var waiting = Bridge.Core.Security.MobileCommandStore.Waiting(dataDirectory).Count;
+            var preview = command.Text;
+            _ = Task.Run(() =>
+            {
+                var raised = Bridge.Mcp.Runtime.DesktopToast.Show(dataDirectory,
+                    waiting > 1 ? waiting + " instructions are waiting" : "An instruction from the phone",
+                    preview.Length <= 180 ? preview : preview[..180] + "...", out var note);
+                audit.Record("mobile", "mobile.toast", raised ? "shown" : "not shown", target: command.Id, detail: note);
+            });
             return Results.Redirect(Path, permanent: false);
         });
 
@@ -1695,6 +1708,10 @@ public static class MobilePage
             // once at startup ran before the card was on the page and left the line saying "checking this
             // browser" for ever - which the browser test caught.
             paintNotifyState();
+            // Anything that has to look at the markup that was just drawn - a label on a button, the link a
+            // composer builds - runs here. Handlers that only delegate to the document do not need this;
+            // anything that binds to an element does, because every draw replaces those elements.
+            if (window.bridgeAfterDraw) { try { window.bridgeAfterDraw(); } catch (error) { } }
             // A notification that opened at /m#waiting or /m#commands should land on that card, and the card
             // only exists now.
             var anchor = (window.location.hash || '').replace('#', '');
@@ -1817,14 +1834,74 @@ public static class MobilePage
           };
 
           // What the handoff button will do, said on the button. A phone with a share sheet gets one tap;
-          // everything else gets the clipboard.
-          (function labelHandoff() {
+          // everything else gets the clipboard. It runs after every draw, because the card it labels arrives
+          // with the sealed payload - the version that ran once at load found nothing and labelled nothing.
+          function labelHandoff() {
             var button = document.getElementById('copy-handoff');
             var hint = document.getElementById('handoff-hint');
             if (!button || !navigator.share) { return; }
             button.textContent = 'Send the line';
             if (hint) { hint.textContent = 'Send it to the agent you talk to - the share sheet has it.'; }
-          })();
+          }
+
+          // The composer's second way out: the same text as a Telegram share link, built from what is in the
+          // box. The bot's username is public - it is an address, not a secret - and the text is the owner's
+          // own words. Nothing else travels in it.
+          var TELEGRAM_BOT = 'instinct_telegram_bot';
+          // A URL has a practical ceiling, and an Arabic character is six bytes once encoded: the limit is on
+          // the encoded form, so the cut happens where the encoded text would overflow rather than at a
+          // character count that means something else in another language.
+          var TELEGRAM_URL_LIMIT = 3500;
+
+          function telegramText(text) {
+            // Code points, not code units: cutting an emoji in half leaves two replacement characters and a
+            // message that reads as corruption.
+            var points = Array.from(text);
+            var kept = '';
+            var encoded = '';
+            for (var index = 0; index < points.length; index++) {
+              var piece = encodeURIComponent(points[index]);
+              if (encoded.length + piece.length > TELEGRAM_URL_LIMIT) {
+                return { text: kept + '…', truncated: true };
+              }
+              encoded += piece;
+              kept += points[index];
+            }
+            return { text: kept, truncated: false };
+          }
+
+          function updateTelegramLink() {
+            var box = document.querySelector('#commands textarea[name="text"]');
+            var link = document.getElementById('send-telegram');
+            var note = document.getElementById('send-telegram-note');
+            if (!box || !link) { return; }
+            var text = box.value || '';
+            if (!text.trim()) {
+              link.hidden = true;
+              link.setAttribute('href', '#');
+              if (note) { note.textContent = ''; }
+              return;
+            }
+            var fitted = telegramText(text);
+            link.setAttribute('href', 'https://t.me/' + TELEGRAM_BOT + '?text=' + encodeURIComponent(fitted.text));
+            link.hidden = false;
+            if (note) {
+              note.textContent = fitted.truncated
+                ? 'Telegram takes the first ' + Array.from(fitted.text).length + ' characters; the queue keeps all of it.'
+                : '';
+            }
+          }
+
+          // Typing is the only thing that changes it, and the box is drawn and re-drawn, so this listens on
+          // the document rather than on an element that may not exist yet.
+          document.addEventListener('input', function (event) {
+            if (event.target && event.target.name === 'text') { updateTelegramLink(); }
+          });
+
+          window.bridgeAfterDraw = function () {
+            labelHandoff();
+            updateTelegramLink();
+          };
 
           document.addEventListener('click', function (event) {
             if (event.target && event.target.id === 'notify-on') { window.bridgeTurnOnNotifications(); }
@@ -2027,6 +2104,13 @@ public static class MobilePage
         /* One line per instruction the owner sent from the phone: where it is, and how long it has been there. */
         .cmdline{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:12.5px;color:var(--dim)}
         /* The handoff line is copied, not read: monospace, wraps anywhere, and keeps its own line break. */
+        /* The Telegram line under the composer: a link styled as a second button, and quiet until there is
+           text to send. */
+        .sendline{display:flex;align-items:center;gap:10px;margin:10px 0 0;flex-wrap:wrap}
+        .ghost{display:inline-block;padding:10px 14px;border:1px solid var(--line);border-radius:11px;
+        color:var(--text);text-decoration:none;background:var(--card2);font-weight:600;font-size:14px}
+        .ghost[hidden]{display:none}
+        .waiting-count{color:var(--warn);font-size:13.5px;font-weight:600;margin:2px 0 10px}
         .handoff{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card2);
         border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;white-space:pre-wrap;
         word-break:break-all;direction:ltr;text-align:left}
@@ -2238,10 +2322,26 @@ public static class MobilePage
             .Append("<textarea name=\"text\" rows=\"3\" maxlength=\"").Append(Bridge.Core.Security.MobileCommandStore.MaxText.ToString())
             .Append("\" placeholder=\"what should the computer do?\" required></textarea>")
             .Append("<button type=\"submit\">Send</button></form>");
+        // The second way out: the same text, straight to the agent's own chat, in the app that reaches it in
+        // a second instead of waiting for someone to poll a queue. It is a link, not a form: the phone opens
+        // it in the Telegram app and the text lands in the message box, ready to send.
+        html.Append("<p class=\"sendline\"><a id=\"send-telegram\" class=\"ghost\" href=\"#\" hidden "
+            + "rel=\"noopener\" target=\"_blank\">Send it on Telegram</a>"
+            + "<span class=\"meta\" id=\"send-telegram-note\"></span></p>");
         html.Append("<p class=\"hint\">It waits for the agent on the machine to pick it up. Anything that writes, "
             + "deletes or changes a setting still waits for your approval here.</p>");
         if (view.Commands is { Count: > 0 })
         {
+            // How many are still unanswered, said once at the top: a list of commands with their own lines is
+            // readable, but "is anything of mine still waiting" is a question a count answers at a glance.
+            var pending = view.Commands.Count(c => c.State is Bridge.Core.Security.MobileCommandStore.Pending
+                or Bridge.Core.Security.MobileCommandStore.Claimed);
+            if (pending > 0)
+            {
+                html.Append("<p class=\"waiting-count\" id=\"waiting-count\">").Append(pending)
+                    .Append(pending == 1 ? " instruction is still waiting for the agent" : " instructions are still waiting for the agent")
+                    .Append("</p>");
+            }
             foreach (var command in view.Commands)
             {
                 html.Append("<div class=\"req\"><p class=\"ask\" dir=\"auto\">").Append(H(command.Text)).Append("</p>");

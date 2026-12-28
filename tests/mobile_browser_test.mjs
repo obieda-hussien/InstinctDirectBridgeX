@@ -280,6 +280,70 @@ try {
     await page.waitForFunction(() => (document.getElementById('app')?.textContent || '').length > 40, { timeout: 15000 }).catch(() => {});
     const composer = page.locator('textarea[name="text"]');
     check(await composer.count() === 1, 'the phone offers a box to ask the computer for something');
+
+    // The Telegram link beside Send. Built in one evaluate so a redraw cannot land between typing and reading
+    // it - the point of the check is what the link says, not how many milliseconds it survives.
+    const emptyLink = await page.evaluate(() => {
+      const link = document.getElementById('send-telegram');
+      return link ? link.hidden : 'no link at all';
+    });
+    check(emptyLink === true, 'the Telegram button is not there while the box is empty', String(emptyLink));
+
+    const typed = 'راجع البريد\nوابعتلي ملخص ✅';
+    const built = await page.evaluate((text) => {
+      const box = document.querySelector('#commands textarea[name="text"]');
+      const link = document.getElementById('send-telegram');
+      if (!box || !link) { return { missing: true }; }
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      const href = link.getAttribute('href') || '';
+      let url = null;
+      try { url = new URL(href); } catch { /* reported below */ }
+      return {
+        hidden: link.hidden,
+        href,
+        host: url ? url.host : null,
+        path: url ? url.pathname : null,
+        text: url ? url.searchParams.get('text') : null,
+        params: url ? Array.from(url.searchParams.keys()) : []
+      };
+    }, typed);
+    check(built.hidden === false, 'typing makes the Telegram button appear', JSON.stringify(built).slice(0, 200));
+    check(built.host === 't.me' && built.path === '/instinct_telegram_bot',
+      'the button is a link to the agent bot and nothing else', (built.href || '').slice(0, 120));
+    check(built.text === typed,
+      'the link carries exactly what was typed - Arabic, an emoji and the line break',
+      JSON.stringify(built.text));
+    check(built.params.length === 1 && built.params[0] === 'text',
+      'the link carries the message alone: no token, no session, no key', JSON.stringify(built.params));
+
+    // Arabic costs six characters in a URL for every one it types, so a long message has to be cut. The cut
+    // has to be honest: a stated number of characters kept, and the queue keeps all of it.
+    const long = await page.evaluate((text) => {
+      const box = document.querySelector('#commands textarea[name="text"]');
+      const link = document.getElementById('send-telegram');
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      const url = new URL(link.getAttribute('href') || 'https://t.me/x');
+      return {
+        encoded: (url.searchParams.get('text') || '').length,
+        text: url.searchParams.get('text') || '',
+        note: (document.getElementById('send-telegram-note')?.textContent || '')
+      };
+    }, 'ب'.repeat(900));
+    check(long.text.endsWith('…') && long.encoded < 3600,
+      'a message too long for a URL is cut, not mangled', long.encoded + ' chars: ' + long.text.slice(-12));
+    check(/first \d+ characters/.test(long.note), 'the page says how much of a long message Telegram takes', long.note);
+
+    const cleared = await page.evaluate(() => {
+      const box = document.querySelector('#commands textarea[name="text"]');
+      const link = document.getElementById('send-telegram');
+      box.value = '';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      return link.hidden;
+    });
+    check(cleared === true, 'clearing the box takes the button away again');
+
     await composer.fill('how much space is left on C:');
     await page.locator('form[action="/m/command"] button[type="submit"]').click();
     await page.waitForLoadState('domcontentloaded');
@@ -287,6 +351,15 @@ try {
     const asked = await page.textContent('body');
     check(/how much space is left on C:/.test(asked || '') && /waiting for the agent/.test(asked || ''),
       'the instruction is on the page, waiting for the agent', (asked || '').slice(0, 300));
+
+    // What is still waiting, said as a number at the top of the list and in the dashboard's own state - the
+    // owner should not have to read the list to find out whether anything of his is unanswered.
+    const counted = await page.textContent('#waiting-count').catch(() => '');
+    check(/1 instruction is still waiting for the agent/.test(counted || ''),
+      'the page counts what is still waiting', counted || '(no counter)');
+    const dashboard = await adminGet('/admin/mobile');
+    check((dashboard.body?.commandsWaiting ?? 0) >= 1,
+      'the dashboard is told how many instructions are waiting', JSON.stringify(dashboard.body?.commandsWaiting));
 
     const listed = await fetch(baseUrl + '/tools/call', { method: 'POST', headers: bearer,
       body: JSON.stringify({ tool: 'commands.list', arguments: {} }) });
