@@ -223,6 +223,23 @@ jobs:
             $data = Join-Path $env:LOCALAPPDATA "InstinctBridgeX"
             python tests/windows_smoke.py https://127.0.0.1:8787/mcp $data (Join-Path $env:RUNNER_TEMP "windows-evidence.json")
             if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+
+            # The command line door, against the same running host: the registry without a server, then one real
+            # call through the same HTTP door an agent uses. A CLI that only compiles is a CLI nobody has run.
+            $exe = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe"
+            $listed = & $exe --tools
+            if ($LASTEXITCODE -ne 0) { throw "the CLI could not list the registry ($LASTEXITCODE)" }
+            if (-not ($listed -match "browser\.open")) { throw "the CLI's registry has no browser.open" }
+            Write-Host ("registry lines: " + ($listed | Measure-Object -Line).Lines)
+
+            $skill = & $exe --skill
+            if (-not ($skill -match "POST /v1/tools/call")) { throw "the generated SKILL.md does not name the OpenAI door" }
+
+            $called = & $exe --tool bridge.status --https 2>&1
+            $calledExit = $LASTEXITCODE
+            Write-Host $called
+            if ($calledExit -ne 0) { throw "the CLI could not call bridge.status (exit $calledExit)" }
+            if (-not (($called | Out-String) -match "\"ok\": true")) { throw "the CLI call did not come back ok" }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 40
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
