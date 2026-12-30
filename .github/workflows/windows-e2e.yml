@@ -694,6 +694,7 @@ jobs:
             # The token is printed for the account that owns the data directory, so it is read with the same
             # --data the host was started with. It goes into an environment variable and is never echoed.
             $env:BRIDGE_ADMIN_TOKEN = & (Join-Path $bin "InstinctBridgeX.exe") "--print-admin-token" "--data=$data"
+            $env:BRIDGE_EXTENSION_ID = (Get-Content "browser-extension/ID.txt").Trim()
             if (-not $env:BRIDGE_ADMIN_TOKEN) { throw "the admin token could not be read" }
             node tests/browser_extension_e2e.mjs "http://127.0.0.1:8799" (Resolve-Path (Join-Path $bin "browser-extension"))
             if ($LASTEXITCODE -ne 0) { throw "the browser e2e failed ($LASTEXITCODE)" }

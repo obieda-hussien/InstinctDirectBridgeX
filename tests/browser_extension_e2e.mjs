@@ -126,13 +126,46 @@ const context = await chromium.launchPersistentContext('', {
   ]
 });
 
+/**
+ * What Chrome thinks, when the hello does not arrive. Without this a failure says only "no hello", which could be
+ * a missing manifest, a key that names another extension, a permission that was never granted, or a host that
+ * refuses to start - four different fixes.
+ */
+async function diagnose() {
+  const workers = context.serviceWorkers();
+  console.log('service workers: ' + (workers.length ? workers.map((w) => w.url()).join(', ') : 'none'));
+  for (const worker of workers) {
+    try {
+      const info = await worker.evaluate(() => {
+        const out = { id: chrome.runtime.id, connectNative: typeof chrome.runtime.connectNative,
+          key: (chrome.runtime.getManifest().key ? 'key present' : 'no key') };
+        try {
+          const port = chrome.runtime.connectNative('com.instinct.bridge');
+          out.probe = 'connected';
+          port.disconnect();
+        } catch (error) {
+          out.probeError = String((error && error.message) || error);
+        }
+        return out;
+      });
+      console.log('worker: ' + JSON.stringify(info));
+    } catch (error) {
+      console.log('worker could not be read: ' + String(error));
+    }
+  }
+  const diagnostics = await admin('/browser/status');
+  console.log('browser status: ' + JSON.stringify(diagnostics.body));
+  const manifest = JSON.parse((await import('node:fs')).readFileSync(`${extensionPath}/manifest.json`, 'utf8'));
+  console.log('pinned key: ' + (manifest.key ? 'present' : 'MISSING') + ', allowed origin must be chrome-extension://'
+    + process.env.BRIDGE_EXTENSION_ID + '/');
+}
+
 try {
   const status = await waitForBrowser(90);
   check('the extension reached the bridge through the native host', status !== null,
     'no hello arrived within 90s: the manifest, the registry key or the worker is wrong');
   if (status === null) {
-    const diagnostics = await admin('/browser/status');
-    console.log('browser status: ' + JSON.stringify(diagnostics.body));
+    await diagnose();
     process.exit(1);
   }
   console.log('extensions: ' + status.extensions.join(', '));
