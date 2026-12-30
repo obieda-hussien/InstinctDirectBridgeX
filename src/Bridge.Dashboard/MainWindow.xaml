@@ -575,6 +575,54 @@
                 </ScrollViewer>
             </TabItem>
 
+            <TabItem Header="Chat">
+                <Grid Margin="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="CONVERSATION" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Grid.Row="0" Text="{Binding ChatHint}" Style="{StaticResource MutedText}"
+                               TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Right" />
+
+                    <!-- The bridge is the record, so this list is replaced on every refresh rather than appended
+                         to: a message an agent wrote over MCP or from the command line appears here too. -->
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Width="Auto" Height="Auto" Margin="0,8,0,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Chat}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Author}" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource TextPrimary}" />
+                                                <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}"
+                                                           Margin="8,0,0,0" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextPrimary}"
+                                                       TextWrapping="Wrap" MaxWidth="820" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding ChatText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 VerticalContentAlignment="Center" MinHeight="34" />
+                        <Button Grid.Column="1" Content="Send" Command="{Binding SendChatCommand}"
+                                Margin="8,0,0,0" MinWidth="90" />
+                    </Grid>
+                </Grid>
+            </TabItem>
+
             <TabItem Header="Pairing &amp; Access">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,10,4,10">

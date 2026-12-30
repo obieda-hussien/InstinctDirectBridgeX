@@ -75,6 +75,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
+        SendChatCommand = new RelayCommand(() => _ = SendChatAsync());
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
         SaveTunnelTokenCommand = new RelayCommand(() => _ = SaveTunnelTokenAsync());
         RotateAdminTokenCommand = new RelayCommand(() => _ = RotateAdminTokenAsync());
@@ -103,6 +104,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _omniState = "not checked";
     public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
+
+    public ObservableCollection<ChatRow> Chat { get; } = new();
+
+    private string _chatText = "";
+    private string _chatHint = "Say something to the agent. It reads this the next time it looks.";
+
+    /// <summary>What the owner is typing.</summary>
+    public string ChatText { get => _chatText; set => Set(ref _chatText, value); }
+
+    public string ChatHint { get => _chatHint; private set => Set(ref _chatHint, value); }
+
+    public RelayCommand SendChatCommand { get; private set; } = null!;
 
     private string _browserState = "not read yet";
     private string _browserHint = "";
@@ -786,6 +799,66 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     public string EndpointHint { get; }
 
+    /// <summary>
+    /// The conversation, refreshed with the other lists. It is replaced rather than appended to, because the
+    /// bridge is the record: a message posted from the command line or by an agent has to appear here too, and a
+    /// list the window keeps in its own head would be a second record that disagrees.
+    /// </summary>
+    private async Task RefreshChatAsync()
+    {
+        try
+        {
+            var chat = await _api.GetChatAsync();
+            if (chat is null)
+            {
+                ChatHint = "This bridge build has no chat route.";
+                return;
+            }
+            var rows = chat.Messages.Select(m => new ChatRow(m)).ToList();
+            var same = rows.Count == Chat.Count && rows.Select(r => r.Id).SequenceEqual(Chat.Select(r => r.Id));
+            if (!same)
+            {
+                Chat.Clear();
+                foreach (var row in rows) Chat.Add(row);
+            }
+            ChatHint = rows.Count == 0
+                ? "Nothing here yet. Say something and the agent reads it the next time it looks."
+                : "The agent reads this the next time it looks. " + rows.Count + " message(s).";
+        }
+        catch (Exception error)
+        {
+            ChatHint = "The conversation could not be read: " + error.Message;
+        }
+    }
+
+    /// <summary>Sends what is in the box, and says so when it does not go.</summary>
+    private async Task SendChatAsync()
+    {
+        var text = (ChatText ?? "").Trim();
+        if (text.Length == 0)
+        {
+            ChatHint = "There is nothing to send.";
+            return;
+        }
+        try
+        {
+            var posted = await _api.PostChatAsync(text);
+            if (posted is null)
+            {
+                ChatHint = "The bridge did not accept the message.";
+                return;
+            }
+            ChatText = "";
+            await RefreshChatAsync();
+        }
+        catch (Exception error)
+        {
+            // The text stays in the box: losing what he typed because the bridge blinked is the kind of thing
+            // that makes a person stop using the window.
+            ChatHint = "The message did not go: " + error.Message;
+        }
+    }
+
     public async Task RefreshAsync()
     {
         if (_refreshing) return;
@@ -857,6 +930,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Replace(Connections, await _api.GetConnectionsAsync());
                 Replace(Permissions, await _api.GetPermissionsAsync());
                 Replace(Tasks, await _api.GetTasksAsync());
+                await RefreshChatAsync();
                 Replace(Log, await _api.GetLogAsync());
             }
             // Optional feature, so it is read last and it can never take the primary status down with it.

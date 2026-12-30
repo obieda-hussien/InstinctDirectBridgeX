@@ -186,6 +186,14 @@ public sealed class AdminApiClient : IDisposable
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);
 
+    /// <summary>The conversation on this machine. Null on a host that predates the route.</summary>
+    public Task<ChatDto?> GetChatAsync(string? thread = null, int limit = 50, CancellationToken ct = default)
+        => GetAsync<ChatDto>("/chat?thread=" + Uri.EscapeDataString(thread ?? "") + "&limit=" + limit, ct);
+
+    /// <summary>The owner writing into the conversation.</summary>
+    public Task<ChatPostResultDto?> PostChatAsync(string text, string? thread = null, CancellationToken ct = default)
+        => SendAsync<ChatPostResultDto>(HttpMethod.Post, "/chat", JsonContent.Create(new { text, thread, author = "owner" }), ct);
+
     /// <summary>The browser half. Null on a host that has no /browser/status route.</summary>
     public Task<BrowserStatusDto?> GetBrowserAsync(CancellationToken ct = default)
         => GetAsync<BrowserStatusDto>("/browser/status", ct);
@@ -505,3 +513,12 @@ public sealed record BrowserStatusDto(
     string? ExtensionPath,
     bool ExtensionInstalled,
     string? ManifestPath);
+
+/// <summary>One message in the conversation, as the dashboard shows it.</summary>
+public sealed record ChatMessageDto(string Id, string Author, string At, string Text);
+
+public sealed record ChatThreadDto(string Thread, int Messages, string At);
+
+public sealed record ChatDto(string Thread, ChatThreadDto[] Threads, ChatMessageDto[] Messages);
+
+public sealed record ChatPostResultDto(string Id, string Thread, string At);
