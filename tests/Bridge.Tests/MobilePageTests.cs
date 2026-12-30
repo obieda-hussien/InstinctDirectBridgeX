@@ -74,6 +74,12 @@ public sealed class MobilePageTests : IDisposable
         var options = BridgeOptions.CreateDefault();
         Assert.False(TunnelOriginAllowList.Allows(options, Bridge.Mcp.Public.OpenAiToolsEndpoint.ToolsPath));
         Assert.False(TunnelOriginAllowList.Allows(options, Bridge.Mcp.Public.OpenAiToolsEndpoint.CallPath));
+
+        // And the day he says yes, it is one setting: the routes appear and nothing else moves.
+        var published = BridgeOptions.CreateDefault();
+        published.Security.PublishOpenAiDoor = true;
+        var added = TunnelOriginAllowList.Routes(published).Except(TunnelOriginAllowList.Routes(options)).ToArray();
+        Assert.Equal(new[] { "/v1/tools", "/v1/tools/call" }, added);
     }
 
     [Fact]

@@ -38,9 +38,11 @@ confirmation over MCP asks for it here.
 ## Where it is reachable
 
 Loopback only. The tunnel origin's allow-list (`TunnelOriginAllowList`) names `/mcp` and `/tools/call`, not these
-two routes, so an agent on this machine can use this door and the internet cannot. Publishing it is a decision
-that widens what the internet can reach, and a test fails if the routes are ever added to that list - so whoever
-adds them has to say so.
+two routes, so an agent on this machine can use this door and the internet cannot.
+
+Publishing it is the owner's decision, not a side effect, so it is one setting rather than a code path:
+`Security.PublishOpenAiDoor` (off). Turning it on adds exactly these two routes to the origin's list - a test
+asserts both the default and the difference, so the day he says yes it is a line in the config, not a refactor.
 
 ## What this is not
 

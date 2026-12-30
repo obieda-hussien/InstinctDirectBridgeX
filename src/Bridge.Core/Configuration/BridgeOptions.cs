@@ -73,6 +73,15 @@ public sealed class SecurityOptions
     public int AccessTokenLifetimeSeconds { get; set; } = 3600;
     public int RefreshTokenLifetimeSeconds { get; set; } = 2592000;
     public bool AuditEveryToolCall { get; set; } = true;
+
+    /// <summary>
+    /// Whether the OpenAI function-calling door may be reached through the tunnel.
+    ///
+    /// Off, and it stays off until the owner says otherwise: publishing it widens what the internet can reach,
+    /// and a default that is safe is the only default worth having. It is a setting rather than a code path so
+    /// that the day he says yes, it is one line in the config and the test that already exists flips with it.
+    /// </summary>
+    public bool PublishOpenAiDoor { get; set; } = false;
     /// <summary>Tools that may never run under Standard profile even if authorized.</summary>
     public string[] ElevatedOnlyTools { get; set; } =
     {

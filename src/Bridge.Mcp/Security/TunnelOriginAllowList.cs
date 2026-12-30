@@ -30,6 +30,14 @@ public static class TunnelOriginAllowList
         var routes = new List<string>(Base(options));
         // The mobile page is the one route here that is off by default: it exists only when the owner
         // turned it on, and when it is off the path is not mounted and answers 404 like any other.
+        // The OpenAI pair, only when the owner has published it. Off by default: the door exists for agents on
+        // this machine, and reaching it from the internet is his decision.
+        if (options.Security.PublishOpenAiDoor)
+        {
+            routes.Add(Public.OpenAiToolsEndpoint.ToolsPath);
+            routes.Add(Public.OpenAiToolsEndpoint.CallPath);
+        }
+
         if (options.Mobile.Enabled)
         {
             // The bare host, so the address a person is given (the tunnel's own host, not ".../m") answers
