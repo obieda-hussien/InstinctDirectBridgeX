@@ -47,6 +47,15 @@ public sealed class SurfaceBoundTests
     }
 
     [Fact]
+    public void The_openai_door_is_limited_like_the_doors_it_mirrors()
+    {
+        // Same tools, same bucket. A door added without one is a door with no limit, and the limit is the only
+        // thing that makes a flood cost the caller something.
+        Assert.Equal("mcp", RateLimitMiddleware.BucketFor(Bridge.Mcp.Public.OpenAiToolsEndpoint.ToolsPath));
+        Assert.Equal("mcp", RateLimitMiddleware.BucketFor(Bridge.Mcp.Public.OpenAiToolsEndpoint.CallPath));
+    }
+
+    [Fact]
     public void Every_route_that_reads_a_body_has_a_cap_and_the_caps_are_sane()
     {
         // Three doors that read what a caller sends: the phone's POSTs, the plain tool call, and the

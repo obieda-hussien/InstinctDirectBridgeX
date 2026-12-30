@@ -75,6 +75,11 @@ public sealed class RateLimitMiddleware
         // code quietly let it through unlimited, which is the kind of gap that only shows up when someone
         // reads the two side by side.
         if (path.StartsWith("/tools/call", StringComparison.OrdinalIgnoreCase)) return "mcp";
+        // The OpenAI pair is the same tools through another spelling, so it is the same bucket. A door added
+        // without a bucket is a door with no limit, and the limit is the only thing that makes a flood cost the
+        // caller something.
+        if (path.StartsWith(Public.OpenAiToolsEndpoint.ToolsPath, StringComparison.OrdinalIgnoreCase)) return "mcp";
+        if (path.StartsWith(Public.OpenAiToolsEndpoint.CallPath, StringComparison.OrdinalIgnoreCase)) return "mcp";
         // The phone page had no bucket at all: it fell through to "no limit", and its approve route does an
         // ECDSA verification per call. The page polls while it is open, so the number is generous and the
         // point is only that a flood is bounded at all.

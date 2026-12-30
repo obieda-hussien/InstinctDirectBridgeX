@@ -109,6 +109,8 @@ public sealed class RateLimiterTests
     [InlineData("/mcp", "mcp")]
     [InlineData("/tools/call", "mcp")]
     [InlineData("/tools/call/anything", "mcp")]
+    [InlineData("/v1/tools", "mcp")]
+    [InlineData("/v1/tools/call", "mcp")]
     [InlineData("/pair", "pair")]
     [InlineData("/admin/tunnel", "admin")]
     [InlineData("/health", null)]
