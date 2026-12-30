@@ -64,7 +64,9 @@ The order the owner set on 30 December, strongest first. Each pillar is a releas
      tool call. None of it is build work, and all of it needs his laptop on.
 3. **Wider permissions on demand** - a profile that grows by asking, not by editing a file.
 4. **Security** - the review pass over everything above.
-5. **Design, name, icon** - the surface that makes it feel like one product.
+5. **Design, name, icon** - the surface that makes it feel like one product. Started in 1.18.0 with the
+   launcher: the dashboard, opened while the bridge is not running, starts the host that shipped beside it
+   instead of only saying it cannot reach it (`LAUNCHER.md`).
 
 ## Standing constraints from the user
 
