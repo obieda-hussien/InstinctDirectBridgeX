@@ -593,6 +593,26 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void A_live_grant_is_shown_and_an_expired_one_is_not()
+    {
+        // The phone is where the owner checks what will not ask him again. An expired grant asks again, so
+        // showing it would be a promise the bridge does not keep.
+        var now = DateTimeOffset.UtcNow;
+        var live = Bridge.Core.Security.GrantStore.Add(_directory, "filesystem.write_text", "C:\\notes.txt", 60, now, out var error);
+        Assert.NotNull(live);
+        Assert.Equal("", error);
+
+        var shown = Bridge.Mcp.Public.MobilePage.LiveGrants(_directory, now);
+        Assert.Single(shown);
+        Assert.Equal("filesystem.write_text", shown[0].Tool);
+        Assert.StartsWith("until ", shown[0].Expires);
+
+        // An hour later the grant has run out, and a phone that still showed it would be promising something
+        // the bridge will not do.
+        Assert.Empty(Bridge.Mcp.Public.MobilePage.LiveGrants(_directory, now.AddHours(2)));
+    }
+
+    [Fact]
     public void The_phone_states_what_is_guarded_and_says_where_to_change_it()
     {
         // The owner checks these from his phone and changes them at the machine. A tap that turns off the

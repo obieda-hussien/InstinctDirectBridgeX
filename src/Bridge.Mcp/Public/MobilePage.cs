@@ -73,7 +73,13 @@ public sealed record MobileView(
     string ConfirmationsLine = "",
     string ElevationLine = "",
     /// <summary>Tool groups that are currently off, by name. Empty means every group is on.</summary>
-    IReadOnlyList<string>? GroupsOff = null);
+    IReadOnlyList<string>? GroupsOff = null,
+    /// <summary>What the owner has already said yes to for an hour: the tool, what it was pointed at, and when
+    /// that runs out. Read-only here - a grant is created where the question was asked.</summary>
+    IReadOnlyList<MobileGrant>? Grants = null);
+
+/// <summary>One standing grant, as a phone needs it: what, on what, and how long is left.</summary>
+public sealed record MobileGrant(string Tool, string Target, string Expires);
 
 /// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
 public sealed record MobileInboxFile(string Name, long Bytes, string When);
@@ -1235,8 +1241,19 @@ public static class MobilePage
                 ? "on - a write waits for you"
                 : "off - writes run without asking",
             ElevationLine: ElevationLineFor(db, runtime.ActiveProfile ?? ""),
-            GroupsOff: GroupsOff(db, runtime.ActiveProfile ?? ""));
+            GroupsOff: GroupsOff(db, runtime.ActiveProfile ?? ""),
+            Grants: LiveGrants(options.DataDirectory, DateTimeOffset.UtcNow));
     }
+
+    /// <summary>The grants that are still live, newest first. A grant that has run out is not shown: the phone
+    /// is where the owner checks what will not ask him again, and an expired grant asks again.</summary>
+    public static IReadOnlyList<MobileGrant> LiveGrants(string dataDirectory, DateTimeOffset now) =>
+        Bridge.Core.Security.GrantStore.ReadAll(dataDirectory)
+            .Where(grant => grant.IsLive(now))
+            .OrderByDescending(grant => grant.CreatedAt)
+            .Select(grant => new MobileGrant(grant.Tool, string.IsNullOrWhiteSpace(grant.Target) ? "anything" : grant.Target!,
+                "until " + grant.ExpiresAt.ToLocalTime().ToString("HH:mm")))
+            .ToList();
 
     /// <summary>Whether tools that need administrator rights may ask for them, as the phone states it.</summary>
     public static string ElevationLineFor(BridgeDatabase db, string profile)
@@ -2479,6 +2496,17 @@ public static class MobilePage
         Row(html, "tool groups off", groupsOff.Count == 0 ? "none" : string.Join(", ", groupsOff),
             groupsOff.Count == 0 ? "ok" : "warn");
         html.Append("</dl><p class=\"empty\">Change these on the machine: the dashboard's Permissions tab.</p></section>");
+
+        if (view.Grants is { Count: > 0 })
+        {
+            html.Append("<section class=\"card\"><h2>Already answered</h2>");
+            html.Append("<p class=\"empty\">These will not ask you again until they run out.</p>");
+            foreach (var grant in view.Grants)
+                html.Append("<div class=\"task\"><div class=\"head\"><b class=\"name\">").Append(H(grant.Tool))
+                    .Append("</b><span class=\"meta\">").Append(H(grant.Expires)).Append("</span></div><div class=\"meta\">")
+                    .Append(H(grant.Target)).Append("</div></div>");
+            html.Append("</section>");
+        }
 
         if (view.Notes.Count > 0)
         {
