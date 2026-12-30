@@ -1,3 +1,45 @@
+# Release notes - v1.18.0
+
+Published 2026-12-31 as tag `v1.18.0`, cut from `main`.
+
+## What this one is for
+
+The window behaves like a product instead of a set of executables.
+
+- **The launcher.** Opened while the bridge is not running, the dashboard no longer just says it cannot reach it.
+  A card at the top of the Status tab starts the host that shipped beside it, with the same data directory the
+  window is already reading, and says what happened in the same place: started and reconnecting, refused by
+  Windows, or no host beside this window. Then it retries the admin API a dozen times rather than giving up after
+  one call.
+- **The first run.** An install whose journal is empty leads with START HERE and three steps in the order that
+  works: pair an agent, open the phone page once from a phone on the same WiFi, turn on internet access only if it
+  is needed. One recorded tool call ends the first run for good - a restart does not bring it back.
+- **The phone page** carries a sticky bar of section chips, built from the cards that actually rendered, with the
+  waiting count on its own chip. The bar sits under the header when the page scrolls, measured rather than guessed.
+- **A banner that could hide.** The public-address card used to be nested inside the "something is waiting" branch,
+  so a bridge reachable from the internet with an empty queue said nothing about being exposed. It renders whenever
+  the tunnel is up.
+
+## What the tests proved
+
+- 714 unit tests, including the launcher's sentences, the first-run rule, and a new check that every `{Binding}`
+  in the dashboard window names a property that exists - WPF resolves bindings at run time and says nothing when
+  the name is wrong, so a card could ship with a binding typo and still build green.
+- The phone page is photographed by CI for the first time, at 360 pixels wide, and the browser test asserts what
+  only a browser can: every chip resolves to an element, the waiting chip carries its count, a press moves the
+  page, and the bar clears the header when scrolled.
+- The launcher card and the first-run card are photographed too: the job stops the host and drives the window with
+  UI Automation to capture the launcher, and captures the first-run card in the first seconds of the run, before
+  the probe's first tool call ends it for good.
+- The Windows job now pins the version it builds before building, so a checksum commit landing on `main` mid-run
+  can no longer make a correct installer look stale. That failure happened once and cost a run.
+
+## Still open, by the owner's decision
+
+The product name and icon. Nothing has been renamed: the installer, the window title, the executable and the
+installer's Start-menu entry all still read Instinct Direct Bridge X, and no icon is set. The shortlist with
+meanings, collisions and domain state is with him.
+
 # Release notes - v1.17.0
 
 Published 2026-12-30 as tag `v1.17.0`, cut from `main`.
