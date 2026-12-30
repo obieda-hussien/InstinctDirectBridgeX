@@ -104,6 +104,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _omniState = "not checked";
     public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
 
+    private string _browserState = "not read yet";
+    private string _browserHint = "";
+    private string _browserFolder = "-";
+
+    /// <summary>Connected, or the sentence that says what is missing.</summary>
+    public string BrowserState { get => _browserState; private set => Set(ref _browserState, value); }
+
+    /// <summary>The one step, in the owner's words, when nothing is attached.</summary>
+    public string BrowserHint { get => _browserHint; private set => Set(ref _browserHint, value); }
+
+    /// <summary>The folder to pick in "Load unpacked".</summary>
+    public string BrowserFolder { get => _browserFolder; private set => Set(ref _browserFolder, value); }
+
     // --- The administrator switch, as a control rather than a promise ---
 
     private bool _elevationEnabled;
@@ -849,6 +862,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniFingerprint = "-";
                 OmniAddress = "-";
                 OmniHint = "OmniLink status could not be read: " + omniError.Message;
+            }
+
+            // The browser half. Same rule as OmniLink: a dashboard that shows nothing because one optional route
+            // misbehaved is worse than one that shows the bridge and says the browser is not attached.
+            try
+            {
+                var browser = await _api.GetBrowserAsync();
+                if (browser is null)
+                {
+                    BrowserState = "not available";
+                    BrowserHint = "This bridge build has no browser route.";
+                    BrowserFolder = "-";
+                }
+                else if (browser.Connected)
+                {
+                    BrowserState = "connected";
+                    BrowserFolder = browser.ExtensionPath ?? "-";
+                    BrowserHint = "Extension " + string.Join(", ", browser.Extensions)
+                        + ". The agent can open tabs, read pages, click and type, and every call lands in the log.";
+                }
+                else if (browser.ExtensionInstalled is false)
+                {
+                    BrowserState = "not installed";
+                    BrowserFolder = "-";
+                    BrowserHint = "This install has no browser-extension folder. Reinstall the bridge.";
+                }
+                else
+                {
+                    BrowserState = "not connected";
+                    BrowserFolder = browser.ExtensionPath ?? "-";
+                    BrowserHint = "In Chrome or Edge: open chrome://extensions, turn on Developer mode, press "
+                        + "\"Load unpacked\" and pick the folder above. Once per browser; it stays after that.";
+                }
+            }
+            catch (Exception browserError)
+            {
+                BrowserState = "not available";
+                BrowserHint = "Browser status could not be read: " + browserError.Message;
+                BrowserFolder = "-";
             }
 
             // Peer keys are read separately: the status can be fine while this route is missing, and a

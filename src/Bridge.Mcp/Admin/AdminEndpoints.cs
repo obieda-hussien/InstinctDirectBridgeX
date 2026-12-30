@@ -97,6 +97,25 @@ public static class AdminEndpoints
             return await next(context);
         });
 
+        // The browser half, as a state: whether a browser with the extension is attached right now, and where
+        // the extension and its manifest live, so the card can name the folder to pick instead of describing it.
+        // The connection is real - the extension says hello through the native host when Chrome starts it - and
+        // "connected" is that hello seen recently, not a setting someone turned on.
+        group.MapGet("/browser/status", (Bridge.Mcp.Browser.BrowserController browser) =>
+        {
+            var install = AppContext.BaseDirectory;
+            var extension = Path.Combine(install, "browser-extension");
+            return Results.Json(new
+            {
+                connected = browser.IsConnected,
+                extensions = browser.Connected,
+                requests = browser.Requests,
+                extensionPath = extension,
+                extensionInstalled = Directory.Exists(extension),
+                manifestPath = Bridge.Mcp.Browser.BrowserHostRegistration.ManifestPath(install)
+            });
+        });
+
         // The OmniLink peer, as a state rather than a feature switch: unavailable carries the reason, so
         // the dashboard can say why instead of showing an empty panel.
         group.MapGet("/omni/status", (OmniSidecarHost omni) => Results.Json(omni.State));

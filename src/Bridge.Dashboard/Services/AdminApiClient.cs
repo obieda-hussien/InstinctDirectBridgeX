@@ -186,6 +186,10 @@ public sealed class AdminApiClient : IDisposable
     public Task<OmniStatusDto?> GetOmniAsync(CancellationToken ct = default)
         => GetAsync<OmniStatusDto>("/omni/status", ct);
 
+    /// <summary>The browser half. Null on a host that has no /browser/status route.</summary>
+    public Task<BrowserStatusDto?> GetBrowserAsync(CancellationToken ct = default)
+        => GetAsync<BrowserStatusDto>("/browser/status", ct);
+
     /// <summary>
     /// Peer keys: the ones this machine trusts, the ones waiting for the owner's answer, and the refused.
     /// Null on a host that predates the route.
@@ -492,3 +496,12 @@ public sealed record GrantListDto(IReadOnlyList<GrantDto>? Grants, int MaxMinute
 public sealed record GrantCreatedDto(GrantDto? Grant, string? Error);
 
 public sealed record GrantRevokedDto(string? Revoked, string? Error);
+
+/// <summary>Whether a browser with the extension is attached, and where the two halves live.</summary>
+public sealed record BrowserStatusDto(
+    bool Connected,
+    string[] Extensions,
+    long Requests,
+    string? ExtensionPath,
+    bool ExtensionInstalled,
+    string? ManifestPath);
