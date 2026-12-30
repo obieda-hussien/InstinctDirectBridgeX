@@ -159,7 +159,7 @@ public static class AdminEndpoints
             return Results.Json(new { rejected = clean });
         });
 
-        group.MapGet("/status", () =>
+        group.MapGet("/status", (Bridge.Mcp.Browser.BrowserController browser) =>
         {
             var (running, pending) = CountTasks(db);
             var d = runtime.Device;
@@ -182,7 +182,9 @@ public static class AdminEndpoints
                 LastAuditAt: audit.LastTimestamp(),
                 Device: device,
                 Network: LastNetwork(db),
-                IdentityStore: OmniIdentityVault.StoreKind);
+                IdentityStore: OmniIdentityVault.StoreKind,
+                BrowserConnected: browser.IsConnected,
+                BrowserExtensions: browser.Connected.ToArray());
             return Results.Json(status);
         });
 

@@ -19,7 +19,14 @@ public sealed record BridgeStatusDto(
     NetworkSummaryDto? Network,
     /// <summary>Where the OmniLink identity is kept: "dpapi", "sdk-encrypted", or "ephemeral" for a key that
     /// is made per run and not kept. Never two stores at once.</summary>
-    string? IdentityStore = null);
+    string? IdentityStore = null,
+    /// <summary>Whether a browser with the extension is attached right now. Carried here rather than behind its
+    /// own route so the dashboard learns it from the call it already makes: one more request per tick was
+    /// enough to push the admin API's rate limit over, and the confirmation card then showed a stale row
+    /// (HTTP 429 in run 52798400542).</summary>
+    bool BrowserConnected = false,
+    /// <summary>The extension versions that have said hello recently.</summary>
+    string[]? BrowserExtensions = null);
 
 public sealed record DeviceDto(
     string Id,

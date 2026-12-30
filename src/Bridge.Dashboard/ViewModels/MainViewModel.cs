@@ -117,6 +117,39 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The folder to pick in "Load unpacked".</summary>
     public string BrowserFolder { get => _browserFolder; private set => Set(ref _browserFolder, value); }
 
+    private sealed record BrowserPaths(string? ExtensionPath, bool Installed);
+
+    private BrowserPaths? _browserPaths;
+
+    /// <summary>Turns the two facts into the sentence the card shows.</summary>
+    private void ApplyBrowser(bool connected, string[] extensions)
+    {
+        var path = _browserPaths?.ExtensionPath;
+        if (connected)
+        {
+            BrowserState = "connected";
+            BrowserFolder = path ?? "-";
+            BrowserHint = "Extension " + string.Join(", ", extensions)
+                + ". The agent can open tabs, read pages, click and type, and every call lands in the log.";
+        }
+        else if (_browserPaths is { Installed: false })
+        {
+            // Not "not connected": there is nothing to connect yet. Said as the folder it looked in, so a
+            // build run from a development directory reads as that rather than as a broken install.
+            BrowserState = "no extension folder";
+            BrowserFolder = path ?? "-";
+            BrowserHint = "There is no browser-extension folder next to the bridge, so there is nothing for a "
+                + "browser to load. A normal install puts it there; a development build copies it there.";
+        }
+        else
+        {
+            BrowserState = "not connected";
+            BrowserFolder = path ?? "-";
+            BrowserHint = "In Chrome or Edge: open chrome://extensions, turn on Developer mode, press "
+                + "\"Load unpacked\" and pick the folder above. Once per browser; it stays after that.";
+        }
+    }
+
     // --- The administrator switch, as a control rather than a promise ---
 
     private bool _elevationEnabled;
@@ -864,41 +897,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OmniHint = "OmniLink status could not be read: " + omniError.Message;
             }
 
-            // The browser half. Same rule as OmniLink: a dashboard that shows nothing because one optional route
-            // misbehaved is worse than one that shows the bridge and says the browser is not attached.
+            // The browser half. The state comes from the status call this tick already made - one extra admin
+            // request per tick was enough to hit the API's rate limit, and the confirmation card then showed a
+            // stale row with the API answering 429 (run 52798400542). The two paths do not move during a run,
+            // so they are read once.
             try
             {
-                var browser = await _api.GetBrowserAsync();
-                if (browser is null)
+                if (_browserPaths is null)
                 {
-                    BrowserState = "not available";
-                    BrowserHint = "This bridge build has no browser route.";
-                    BrowserFolder = "-";
+                    var once = await _api.GetBrowserAsync();
+                    _browserPaths = new BrowserPaths(once?.ExtensionPath, once?.ExtensionInstalled ?? false);
                 }
-                else if (browser.Connected)
-                {
-                    BrowserState = "connected";
-                    BrowserFolder = browser.ExtensionPath ?? "-";
-                    BrowserHint = "Extension " + string.Join(", ", browser.Extensions)
-                        + ". The agent can open tabs, read pages, click and type, and every call lands in the log.";
-                }
-                else if (browser.ExtensionInstalled is false)
-                {
-                    // Not "not connected": there is nothing to connect yet. Said as the folder it looked in,
-                    // so a build run from a development directory reads as that rather than as a broken
-                    // install - and so the fix is the same sentence in both cases.
-                    BrowserState = "no extension folder";
-                    BrowserFolder = browser.ExtensionPath ?? "-";
-                    BrowserHint = "There is no browser-extension folder next to the bridge, so there is nothing "
-                        + "for a browser to load. A normal install puts it there; a development build copies it there.";
-                }
-                else
-                {
-                    BrowserState = "not connected";
-                    BrowserFolder = browser.ExtensionPath ?? "-";
-                    BrowserHint = "In Chrome or Edge: open chrome://extensions, turn on Developer mode, press "
-                        + "\"Load unpacked\" and pick the folder above. Once per browser; it stays after that.";
-                }
+                ApplyBrowser(status?.BrowserConnected ?? false, status?.BrowserExtensions ?? Array.Empty<string>());
             }
             catch (Exception browserError)
             {
