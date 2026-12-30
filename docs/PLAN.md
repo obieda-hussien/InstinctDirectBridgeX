@@ -42,10 +42,14 @@ Live MCP test: `python3 tests/mcp_integration.py http://127.0.0.1:8799/mcp /tmp/
 
 The order the owner set on 30 December, strongest first. Each pillar is a release, not a branch.
 
-1. **The bridge and its browser control** - one tool registry, three doors onto it (MCP, HTTP with OpenAI
-   function-calling, CLI with a generated SKILL.md), and a browser the agent can actually drive. Shipping in
-   1.16.0: the extension, the native host, the `browser.*` tools behind the same gate and journal, and the
-   installer that puts both in place.
+1. **The bridge and its browser control** - one tool registry, four doors onto it (MCP, HTTP with OpenAI
+   function-calling, CLI with a generated SKILL.md, and the phone page), and a browser the agent can actually
+   drive. 1.16.0 shipped the extension, the native host, the `browser.*` tools behind the same gate and journal,
+   and the installer that puts both in place. 1.17.0 shipped the other doors over the same `CallToolAsync`, the
+   journal recording which door a call came through, the phone page's browser, guarded, grants and conversation
+   cards, and chat with its store, tools, admin route and dashboard tab. The OpenAI door stays closed on the
+   tunnel origin (`Security.PublishOpenAiDoor` false, with the allow-list and three config tests) until the
+   owner says otherwise.
 2. **The phone web view of the dashboard** (عبّودي's words, 30 December: "نسخة الويب اللي بشوف فيها الداشبورد
    من الموبايل"). Not a side page and not a companion app: the same product, opened from his phone, where he
    sees what the agent is doing, approves what is waiting, and sends a command. The base already exists and is
