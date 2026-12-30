@@ -220,15 +220,21 @@ async function activeTabId() {
 chrome.runtime.onConnectNative.addListener((link) => {
   link.onMessage.addListener((message) => {
     const action = message && message.action;
+    // The id goes back on every answer. The bridge sends several commands and matches replies by id, because a
+    // browser that answers out of order must not have its answers attributed to the wrong question - and an
+    // answer with no id is an answer nobody is waiting for, which reads on the other side as "the browser did
+    // not answer in time".
+    const id = message && typeof message.id === 'string' ? message.id : null;
+    const reply = (body) => link.postMessage(id === null ? body : Object.assign({ id }, body));
     const handler = actions[action];
     if (!handler) {
-      link.postMessage({ ok: false, error: 'the extension does not know the action ' + String(action) });
+      reply({ ok: false, error: 'the extension does not know the action ' + String(action) });
       return;
     }
     queue = queue
       .then(() => handler(message.arguments || {}))
-      .then((data) => link.postMessage({ ok: true, data }))
-      .catch((error) => link.postMessage({ ok: false, error: String((error && error.message) || error) }));
+      .then((data) => reply({ ok: true, data }))
+      .catch((error) => reply({ ok: false, error: String((error && error.message) || error) }));
   });
 });
 

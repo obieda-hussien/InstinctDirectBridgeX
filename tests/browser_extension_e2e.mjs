@@ -177,29 +177,32 @@ try {
   }
   console.log('extensions: ' + status.extensions.join(', '));
 
-  const opened = await callTool('browser.open', { url: pageUrl });
-  check('browser.open opened the page', opened.parsed?.ok === true && !!opened.parsed?.data?.tabId,
+  const opened = await callTool('browser.open', { url: pageUrl, active: true });
+  const tabId = opened.parsed?.data?.tabId;
+  check('browser.open opened the page', opened.parsed?.ok === true && !!tabId,
     JSON.stringify(opened.body).slice(0, 400));
 
-  const read = await callTool('browser.read', {});
+  // Every later call names the tab the bridge opened. "The tab in front of the person" is the right default for
+  // an agent working alongside someone; in a test it is whichever tab Chrome happened to leave focused.
+  const read = await callTool('browser.read', { tabId });
   const text = read.parsed?.data?.text ?? '';
   check('browser.read read the page', text.includes('BRIDGE-E2E-OK'), text.slice(0, 200));
   const buttons = (read.parsed?.data?.buttons ?? []).map((b) => b.selector);
   check('browser.read found the button and its selector', buttons.length > 0, JSON.stringify(buttons));
 
-  const clicked = await callWithApproval('browser.click', { selector: '#go' });
+  const clicked = await callWithApproval('browser.click', { selector: '#go', tabId });
   const clickResult = await clicked;
   check('browser.click landed', clickResult.parsed?.ok === true, JSON.stringify(clickResult.body).slice(0, 400));
 
-  const after = await callTool('browser.read', {});
+  const after = await callTool('browser.read', { tabId });
   check('the page really changed', (after.parsed?.data?.text ?? '').includes('BRIDGE-E2E-CLICKED'),
     (after.parsed?.data?.text ?? '').slice(0, 200));
 
-  const typed = await callWithApproval('browser.type', { selector: '#field', text: 'hello-e2e' });
+  const typed = await callWithApproval('browser.type', { selector: '#field', text: 'hello-e2e', tabId });
   const typeResult = await typed;
   check('browser.type landed', typeResult.parsed?.ok === true, JSON.stringify(typeResult.body).slice(0, 400));
 
-  const echoed = await callTool('browser.read', {});
+  const echoed = await callTool('browser.read', { tabId });
   check('the field took the text', (echoed.parsed?.data?.text ?? '').includes('echo:hello-e2e'),
     (echoed.parsed?.data?.text ?? '').slice(0, 300));
 
