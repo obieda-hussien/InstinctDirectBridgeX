@@ -147,6 +147,18 @@ Check ($null -ne $looked) "the card says where it looked for the host" $looked
 
 # The picture: the window's own rectangle, not the whole screen, so it is comparable with the other captures.
 if ($window) {
+  # A window that Windows centred on a screen narrower than the window sits at a negative x, and a capture of a
+  # negative rectangle loses its left edge - which is where the card's heading is. Put it at 0,0 first, without
+  # resizing it, so the picture is the whole window.
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class OfflineWin {
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}
+"@ -ErrorAction SilentlyContinue
+  [OfflineWin]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0004) | Out-Null
+  Start-Sleep -Milliseconds 700
   $rect = $window.Current.BoundingRectangle
   $width = [int]$rect.Width
   $height = [int]$rect.Height
