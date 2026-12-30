@@ -1,4 +1,4 @@
-c28ff46840ce964dbb82b655d975ce9240c75cba92777c2d267e4f8e4c20744e  InstinctDirectBridgeX-1.16.0-setup.exe
+9495e74f44ca0851357f15018d7c004eef430df0f33fd7e9527243bcc23b35cc  InstinctDirectBridgeX-1.16.0-setup.exe
 f1029a1578243645a53bbb58f60e9045fcad46c2ebbeb873ce4a38f6554c2172  InstinctDirectBridgeX-1.15.9-setup.exe
 0f2b625ff64dedd313db7c03864d65c3196d409a3f1ab956a0cf854c5a45ceb5  InstinctDirectBridgeX-1.15.8-setup.exe
 cf44382eff64b87e2d15c3efe961123300a45f8f3c382305f571a89247468c95  InstinctDirectBridgeX-1.15.7-setup.exe
