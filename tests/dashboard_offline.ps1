@@ -89,8 +89,14 @@ Check ($null -ne $heading) "the launcher card appears when the bridge is not ans
 $button = Find-ByName $window "Start the bridge" 10
 Check ($null -ne $button) "the card offers the button that starts the bridge"
 if ($button) {
+  # The button is disabled when this build does not carry a host beside the window, which is what a developer
+  # layout looks like - the dashboard runs out of its own bin directory and the host out of the server's. The
+  # installed layout puts both in one folder, which the installer job's own listing shows. So the check is that
+  # the button tells the truth about this layout, not that it is enabled.
   $enabled = $button.Current.IsEnabled
-  Check $enabled "the button is enabled, which means this build carries a host beside the window"
+  $dashboardDir = Split-Path -Parent $process.Path
+  $hostBeside = Test-Path (Join-Path $dashboardDir "InstinctBridgeX.exe")
+  Check ($enabled -eq $hostBeside) "the button's state matches whether a host sits beside the window" ("enabled=" + $enabled + " hostBeside=" + $hostBeside)
 }
 
 $looked = $null
