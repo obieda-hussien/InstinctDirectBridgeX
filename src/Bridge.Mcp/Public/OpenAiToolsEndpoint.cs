@@ -79,6 +79,9 @@ public static class OpenAiToolsEndpoint
                 return Results.Json(new { ok = false, error = "invalid_request", reason = error.Message }, statusCode: 400);
             }
 
+            // This door names itself: the proxy forwards the label so the journal can say "openai" rather than
+            // "another HTTP call".
+            context.Request.Headers["X-Bridge-Door"] = "openai";
             return await ToolCallEndpoint.CallToolAsync(context, options, request?.Name, request?.Arguments);
         });
     }

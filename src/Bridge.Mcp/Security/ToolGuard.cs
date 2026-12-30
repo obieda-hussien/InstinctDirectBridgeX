@@ -230,9 +230,32 @@ public static class ToolGuard
             foreach (var call in calls)
             {
                 journal.Record(actor, call.Action, outcome, call.ToolName, target: call.Target,
-                    detail: stopwatch.ElapsedMilliseconds + "ms, " + who, correlationId: call.Id, argsHash: call.ArgsHash);
+                    detail: stopwatch.ElapsedMilliseconds + "ms, " + who + Door(context),
+                    correlationId: call.Id, argsHash: call.ArgsHash);
             }
         }
+    }
+
+    /// <summary>
+    /// Which door the call came in through, when the caller said. Four doors reach one registry, and a journal
+    /// that cannot tell them apart cannot answer the one question an incident asks first: was this an agent
+    /// speaking MCP, a script on the command line, or something reaching over plain HTTP?
+    ///
+    /// It is a label, not a boundary: the value is taken from the caller's own header, and a caller that lies
+    /// about it changes what the journal says and nothing about what the bridge allows. Only the four known names
+    /// are recorded, so a caller cannot use the field to write arbitrary text into the journal.
+    /// </summary>
+    private static string Door(HttpContext context)
+    {
+        var claimed = context.Request.Headers["X-Bridge-Door"].ToString().Trim().ToLowerInvariant();
+        return claimed switch
+        {
+            "openai" => ", door openai",
+            "cli" => ", door cli",
+            "http" => ", door http",
+            "mcp" => ", door mcp",
+            _ => ""
+        };
     }
 
     /// <summary>

@@ -130,6 +130,12 @@ public class OpenAiToolsRouteTests : IDisposable
         Assert.True(ran.IsSuccessStatusCode, ranBody);
         Assert.Contains("\"ok\":true", ranBody);
 
+        // The journal says which door the call came through: four doors onto one registry, and an incident asks
+        // first which one was used.
+        var log = await admin.GetAsync(baseUrl + "/admin/log?limit=50");
+        var logBody = await log.Content.ReadAsStringAsync();
+        Assert.Contains("door openai", logBody);
+
         // The same refusal the other door gives, in the same words: one gate, two spellings.
         var target = Path.Combine(_directory, "openai-door.txt");
         var refused = await client.PostAsJsonAsync(baseUrl + "/v1/tools/call",

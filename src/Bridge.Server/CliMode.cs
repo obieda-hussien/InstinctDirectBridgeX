@@ -96,8 +96,10 @@ internal static class CliMode
         {
             var token = await PairAsync(data, baseUrl);
             using var client = Client();
-            using var response = await client.SendAsync(Request(baseUrl + "/tools/call", token,
-                JsonSerializer.Serialize(new { tool = name, arguments = arguments.RootElement })));
+            var call = Request(baseUrl + "/tools/call", token,
+                JsonSerializer.Serialize(new { tool = name, arguments = arguments.RootElement }));
+            call.Headers.TryAddWithoutValidation("X-Bridge-Door", "cli");
+            using var response = await client.SendAsync(call);
             var body = await response.Content.ReadAsStringAsync();
             Console.WriteLine(Pretty(body));
             // A refusal is not a crash: the bridge answered, and the answer is "no" with a reason. It still has

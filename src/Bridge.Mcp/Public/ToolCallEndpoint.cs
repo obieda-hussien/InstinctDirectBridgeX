@@ -35,6 +35,13 @@ public static class ToolCallEndpoint
 
     private sealed record CallRequest(string? Tool, JsonObject? Arguments);
 
+    /// <summary>What the caller says the door is, defaulting to this one. Only the known labels are passed on.</summary>
+    private static string Door(HttpContext context)
+    {
+        var claimed = context.Request.Headers["X-Bridge-Door"].ToString().Trim().ToLowerInvariant();
+        return claimed is "openai" or "cli" or "http" ? claimed : "http";
+    }
+
     /// <summary>One MCP session per paired client, so the handshake happens once rather than per call.</summary>
     private static readonly ConcurrentDictionary<string, string> Sessions = new(StringComparer.Ordinal);
 
@@ -106,7 +113,7 @@ public static class ToolCallEndpoint
                 id = Guid.NewGuid().ToString("N"),
                 method = "tools/call",
                 @params = new { name = tool, arguments = arguments ?? new JsonObject() }
-            });
+            }, Door(context));
 
             if (call.Error is not null)
             {
@@ -189,9 +196,9 @@ public static class ToolCallEndpoint
     }
 
     private static async Task<JsonRpcReply> PostJsonRpcAsync(string baseUrl, string mcpPath, string authorization,
-        string? sessionId, object body)
+        string? sessionId, object body, string? door = null)
     {
-        using var request = BuildRequest(baseUrl, mcpPath, authorization, sessionId, body);
+        using var request = BuildRequest(baseUrl, mcpPath, authorization, sessionId, body, door);
         using var response = await Client.SendAsync(request);
         var text = await ReadBodyAsync(response);
         if (!response.IsSuccessStatusCode)
@@ -206,10 +213,13 @@ public static class ToolCallEndpoint
     }
 
     private static HttpRequestMessage BuildRequest(string baseUrl, string mcpPath, string authorization,
-        string? sessionId, object body)
+        string? sessionId, object body, string? door = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + mcpPath);
         request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        // The door label rides with the call so the journal can say which one it came through. Without it every
+        // call arrives at /mcp and the four doors are indistinguishable after the fact.
+        if (!string.IsNullOrEmpty(door)) request.Headers.TryAddWithoutValidation("X-Bridge-Door", door);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         if (!string.IsNullOrEmpty(sessionId)) request.Headers.TryAddWithoutValidation("Mcp-Session-Id", sessionId);
