@@ -40,7 +40,12 @@ public sealed class ConfirmationGate
         "filesystem.write_text", "filesystem.move", "filesystem.copy", "filesystem.create_directory",
         "system.env_set", "system.env_set_machine",
         "network.port_map_add", "network.port_map_remove", "network.firewall",
-        "ngrok.authtoken", "tunnel.start", "tunnel.stop"
+        "ngrok.authtoken", "tunnel.start", "tunnel.stop",
+        // The browser half. A click can buy something, a typed field can send a message, and a download puts a
+        // file on the machine: none of the three can be judged harmless from the tool name and its arguments,
+        // because the meaning is on the page. The e2e found this - the click ran without asking
+        // (run 52809570329, job 163467533823).
+        "browser.click", "browser.type", "browser.download"
     };
 
     /// <summary>

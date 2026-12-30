@@ -49,6 +49,24 @@ public sealed class ConfirmationGateTests : IDisposable
     }
 
     [Fact]
+    public void TheBrowserToolsThatChangeSomethingAskAndTheReadsDoNot()
+    {
+        // A click can buy something and a typed field can send a message; neither can be judged harmless from
+        // the tool name and its arguments, because the meaning lives on the page. Reading a page is the reason
+        // the browser is here, and asking about it would train the owner to click yes without reading.
+        Assert.True(ConfirmationGate.NeedsConfirmation("browser.click"));
+        Assert.True(ConfirmationGate.NeedsConfirmation("browser.type"));
+        Assert.True(ConfirmationGate.NeedsConfirmation("browser.download"));
+
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.status"));
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.tabs"));
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.open"));
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.read"));
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.scroll"));
+        Assert.False(ConfirmationGate.NeedsConfirmation("browser.hover"));
+    }
+
+    [Fact]
     public void ReadingAndDrivingTheDesktopDoNot()
     {
         // The bridge exists to drive this machine. Confirming every click would make it unusable and teach
