@@ -1,0 +1,176 @@
+// A real browser, driven by the bridge, on a page this script serves.
+//
+// The unit tests prove the tools' shape and the pipe's framing. Only a real Chromium proves the parts that live
+// in a browser: that the native host is found from the registry, that the extension's worker connects to it, and
+// that a click the bridge asks for lands on a page and changes it.
+//
+// Usage: node tests/browser_extension_e2e.mjs <baseUrl> <extensionPath>
+//   baseUrl       http://127.0.0.1:8799  (the bridge, admin API on)
+//   extensionPath the browser-extension folder Chrome is told to load
+
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+
+const [baseUrl, extensionPath] = process.argv.slice(2);
+if (!baseUrl || !extensionPath) {
+  console.error('usage: node browser_extension_e2e.mjs <baseUrl> <extensionPath>');
+  process.exit(2);
+}
+
+let failures = 0;
+function check(name, condition, detail) {
+  if (condition) {
+    console.log(`ok   ${name}`);
+  } else {
+    failures++;
+    console.log(`FAIL ${name}${detail ? ' - ' + detail : ''}`);
+  }
+}
+
+// The page the agent will drive. Small on purpose: one marker, one button that changes the page, one field.
+const page = `<!doctype html><html><head><title>Bridge e2e page</title></head><body>
+<h1 id="marker">BRIDGE-E2E-OK</h1>
+<button id="go" onclick="document.getElementById('marker').textContent='BRIDGE-E2E-CLICKED'">Change the page</button>
+<input id="field" />
+<div id="echo"></div>
+<script>document.getElementById('field').addEventListener('input', (e) => {
+  document.getElementById('echo').textContent = 'echo:' + e.target.value;
+});</script>
+</body></html>`;
+
+const site = createServer((request, response) => {
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  response.end(page);
+});
+await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+const pageUrl = `http://127.0.0.1:${site.address().port}/`;
+
+// ---- the bridge, as a paired client sees it ------------------------------------------------------------
+const admin = (path, options = {}) =>
+  fetch(`${baseUrl}/admin${path}`, {
+    ...options,
+    headers: { 'x-bridge-admin-token': process.env.BRIDGE_ADMIN_TOKEN ?? '', ...(options.headers ?? {}) }
+  }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+
+const pairing = await admin('/pairing', { method: 'POST' });
+if (pairing.status !== 200) {
+  console.error('could not mint a pairing code:', JSON.stringify(pairing.body));
+  process.exit(1);
+}
+const paired = await fetch(`${baseUrl}/pair`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ code: pairing.body.code, client_name: 'browser e2e' })
+}).then((r) => r.json());
+if (!paired.access_token) {
+  console.error('pairing failed:', JSON.stringify(paired));
+  process.exit(1);
+}
+
+/** One tool call through the plain HTTP door - the same door an agent without MCP uses. */
+async function callTool(tool, args) {
+  const response = await fetch(`${baseUrl}/tools/call`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${paired.access_token}` },
+    body: JSON.stringify({ tool, arguments: args })
+  });
+  const body = await response.json();
+  const text = body?.result?.result?.content?.[0]?.text ?? body?.result?.content?.[0]?.text;
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { /* the sentence is the answer */ }
+  return { status: response.status, body, parsed };
+}
+
+/** Waits for the extension's hello to reach the bridge. Chrome starts the worker with the browser. */
+async function waitForBrowser(seconds) {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    const status = await admin('/browser/status');
+    if (status.body?.connected) return status.body;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
+}
+
+/**
+ * A mutating tool asks the owner before it runs, so the call is started and the answer is given while it waits -
+ * exactly what the phone does. This is the gate, exercised rather than bypassed.
+ */
+async function callWithApproval(tool, args) {
+  const pending = callTool(tool, args);
+  for (let i = 0; i < 30; i++) {
+    const waiting = await admin('/confirmations');
+    const entry = (waiting.body?.waiting ?? []).find((w) => w.tool === tool);
+    if (entry) {
+      const answer = await admin(`/confirmations/${entry.id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ decision: 'approve' })
+      });
+      check(`${tool} waited for the owner and the owner approved`, answer.status === 200, JSON.stringify(answer.body));
+      return pending;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`${tool} never asked for a confirmation`);
+}
+
+// ---- the browser --------------------------------------------------------------------------------------
+const context = await chromium.launchPersistentContext('', {
+  headless: false,
+  args: [
+    `--disable-extensions-except=${extensionPath}`,
+    `--load-extension=${extensionPath}`,
+    '--no-first-run',
+    '--no-default-browser-check'
+  ]
+});
+
+try {
+  const status = await waitForBrowser(90);
+  check('the extension reached the bridge through the native host', status !== null,
+    'no hello arrived within 90s: the manifest, the registry key or the worker is wrong');
+  if (status === null) {
+    const diagnostics = await admin('/browser/status');
+    console.log('browser status: ' + JSON.stringify(diagnostics.body));
+    process.exit(1);
+  }
+  console.log('extensions: ' + status.extensions.join(', '));
+
+  const opened = await callTool('browser.open', { url: pageUrl });
+  check('browser.open opened the page', opened.parsed?.ok === true && !!opened.parsed?.data?.tabId,
+    JSON.stringify(opened.body).slice(0, 400));
+
+  const read = await callTool('browser.read', {});
+  const text = read.parsed?.data?.text ?? '';
+  check('browser.read read the page', text.includes('BRIDGE-E2E-OK'), text.slice(0, 200));
+  const buttons = (read.parsed?.data?.buttons ?? []).map((b) => b.selector);
+  check('browser.read found the button and its selector', buttons.length > 0, JSON.stringify(buttons));
+
+  const clicked = await callWithApproval('browser.click', { selector: '#go' });
+  const clickResult = await clicked;
+  check('browser.click landed', clickResult.parsed?.ok === true, JSON.stringify(clickResult.body).slice(0, 400));
+
+  const after = await callTool('browser.read', {});
+  check('the page really changed', (after.parsed?.data?.text ?? '').includes('BRIDGE-E2E-CLICKED'),
+    (after.parsed?.data?.text ?? '').slice(0, 200));
+
+  const typed = await callWithApproval('browser.type', { selector: '#field', text: 'hello-e2e' });
+  const typeResult = await typed;
+  check('browser.type landed', typeResult.parsed?.ok === true, JSON.stringify(typeResult.body).slice(0, 400));
+
+  const echoed = await callTool('browser.read', {});
+  check('the field took the text', (echoed.parsed?.data?.text ?? '').includes('echo:hello-e2e'),
+    (echoed.parsed?.data?.text ?? '').slice(0, 300));
+
+  const audit = await admin('/log?limit=200');
+  const rows = JSON.stringify(audit.body ?? {});
+  check('the calls are in the journal', rows.includes('browser.click') && rows.includes('browser.read'),
+    'the audit tail has no browser rows');
+} finally {
+  await context.close();
+  site.close();
+}
+
+console.log(failures === 0 ? 'browser e2e: all checks passed' : `browser e2e: ${failures} check(s) failed`);
+process.exit(failures === 0 ? 0 : 1);

@@ -622,6 +622,84 @@ jobs:
             installer/*.exe
           if-no-files-found: warn
 
+  extension:
+    name: the extension drives a real page through the bridge
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: build
+        run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: Chromium, for the extension
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install chromium
+      - name: load the extension and drive a page
+        shell: pwsh
+        run: |
+          # What only a real browser can prove: that Chrome finds the native host from the registry value the
+          # installer writes, that the extension's worker connects to it, and that a click the bridge asks for
+          # lands on a page. Everything here goes through the same tools an agent uses.
+          $ErrorActionPreference = "Stop"
+          $bin = "src/Bridge.Server/bin/Release/net10.0-windows"
+          $data = Join-Path $env:RUNNER_TEMP "extension-data"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+
+          # The installer's own layout, produced the way the installer produces it: the extension beside the
+          # executable, and the registration written by the executable itself.
+          Copy-Item -Recurse -Force "browser-extension" (Join-Path $bin "browser-extension")
+          & (Join-Path $bin "InstinctBridgeX.exe") --register-browser-host
+          if ($LASTEXITCODE -ne 0) { throw "the browser host could not be registered ($LASTEXITCODE)" }
+          $manifest = Join-Path $bin "com.instinct.bridge.json"
+          if (-not (Test-Path $manifest)) { throw "no manifest at $manifest" }
+          Get-Content $manifest | Write-Host
+          foreach ($key in @("HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.instinct.bridge",
+                             "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.instinct.bridge",
+                             "HKCU:\Software\Chromium\NativeMessagingHosts\com.instinct.bridge")) {
+            $value = (Get-ItemProperty -Path $key -Name "(default)" -ErrorAction SilentlyContinue)."(default)"
+            if ($value -ne $manifest) { throw "the key $key does not point at the manifest (got '$value')" }
+          }
+
+          $env:BRIDGE_DataDirectory = $data
+          $env:BRIDGE_Server__Port = "8799"
+          $env:BRIDGE_Server__RequireHttps = "false"
+          $env:BRIDGE_Server__EnableDashboardApi = "true"
+          $env:BRIDGE_Mobile__Enabled = "false"
+          $env:BRIDGE_Confirmation__Enabled = "true"
+          $out = Join-Path $env:RUNNER_TEMP "extension-bridge.out"
+          $err = Join-Path $env:RUNNER_TEMP "extension-bridge.err"
+          $process = Start-Process -FilePath (Join-Path $bin "InstinctBridgeX.exe") -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:8799/health" -TimeoutSec 2
+                if ($health.status -eq "ok") { $ready = $true; break }
+              } catch { }
+            }
+            if (-not $ready) {
+              Get-Content $err -ErrorAction SilentlyContinue | Write-Host
+              throw "the bridge never answered /health on 8799"
+            }
+            # The token is printed for the account that owns the data directory, so it is read with the same
+            # --data the host was started with. It goes into an environment variable and is never echoed.
+            $env:BRIDGE_ADMIN_TOKEN = & (Join-Path $bin "InstinctBridgeX.exe") "--print-admin-token" "--data=$data"
+            if (-not $env:BRIDGE_ADMIN_TOKEN) { throw "the admin token could not be read" }
+            node tests/browser_extension_e2e.mjs "http://127.0.0.1:8799" (Resolve-Path (Join-Path $bin "browser-extension"))
+            if ($LASTEXITCODE -ne 0) { throw "the browser e2e failed ($LASTEXITCODE)" }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            Get-Content $out -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+          }
+
   mobile:
     name: the mobile page pairs, signs and approves in a real browser
     runs-on: windows-latest
