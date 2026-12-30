@@ -35,6 +35,13 @@ permission profile, the elevation switch, the confirmation gate and the journal 
 door is the same denial, for the same reason, from the same place - and the same tool that asks for the owner's
 confirmation over MCP asks for it here.
 
+## Where it is reachable
+
+Loopback only. The tunnel origin's allow-list (`TunnelOriginAllowList`) names `/mcp` and `/tools/call`, not these
+two routes, so an agent on this machine can use this door and the internet cannot. Publishing it is a decision
+that widens what the internet can reach, and a test fails if the routes are ever added to that list - so whoever
+adds them has to say so.
+
 ## What this is not
 
 It is not a chat-completions proxy. The bridge does not talk to a model: it publishes what it can do and runs what

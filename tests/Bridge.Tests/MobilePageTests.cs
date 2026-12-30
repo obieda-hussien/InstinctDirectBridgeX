@@ -65,6 +65,18 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_openai_door_is_loopback_only_until_someone_decides_otherwise()
+    {
+        // The OpenAI pair is a door for agents on this machine. Publishing it through the tunnel widens what the
+        // internet can reach, and that is the owner's decision, not a side effect of adding a route. This test is
+        // the thing that makes it deliberate: if the pair is ever added to the list, this fails and the person
+        // adding it has to say so.
+        var options = BridgeOptions.CreateDefault();
+        Assert.False(TunnelOriginAllowList.Allows(options, Bridge.Mcp.Public.OpenAiToolsEndpoint.ToolsPath));
+        Assert.False(TunnelOriginAllowList.Allows(options, Bridge.Mcp.Public.OpenAiToolsEndpoint.CallPath));
+    }
+
+    [Fact]
     public void Each_phone_gets_its_own_session_and_one_can_be_cut_off_alone()
     {
         var now = DateTimeOffset.UtcNow;
