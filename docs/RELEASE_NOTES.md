@@ -1,3 +1,54 @@
+# Release notes - v1.17.0
+
+Published 2026-12-30 as tag `v1.17.0`, cut from `main`.
+
+## What this one is for
+
+One registry, four doors, and a phone that can see it.
+
+1.16.0 gave the bridge a browser. This one makes the same tools reachable the ways people actually reach them,
+and puts the state of the machine on the owner's phone.
+
+- **The OpenAI door.** `POST /v1/tools` and `POST /v1/tools/call` speak the function-calling shape an OpenAI
+  client already understands, over the same registry the MCP door uses. Both go through `ListToolsAsync` and
+  `CallToolAsync`, so a tool cannot exist on one door and not the other: a tool added to the catalog appears
+  everywhere, and a tool that needs the owner's confirmation asks for it on every door.
+- **The CLI door.** `--tools` lists, `--tools --json` lists machine-readably, `--skill` prints a generated
+  SKILL.md built from the live catalog, and `--tool <name> --args <json>` runs one call. Calls from the CLI are
+  journalled under the client name `cli`, so the log says which door a call came through.
+- **The journal says which door.** Every tool call records `door openai`, `door cli` or `door http`. When the
+  owner asks what the agent did, the answer now includes how it got in.
+- **The phone page** carries the browser line, a "what is guarded" card, an "already answered" grants card and a
+  conversation card. The guarded card is read-only on purpose: a phone that can switch off the gate is a worse
+  gate. The waiting list still shows each request and lets him approve the ones that are a phone decision, with
+  a signature from the paired device and an audit row for every answer.
+- **Chat.** Messages from the phone or the dashboard go through `chat.post`, `chat.read` and `chat.threads`,
+  land in the `chat_message` table (migration 9) and show up in the dashboard's new Chat tab. Posting is a
+  write, so it is in the catalog as mutating and in the journal like everything else.
+
+## What is closed and stays closed
+
+- **The OpenAI door is off on the tunnel origin by default.** `Security.PublishOpenAiDoor` is `false`, the
+  tunnel allow-list does not carry the route, and three config tests fail if either changes without the other.
+  Turning it on later is one setting and a test, not a refactor.
+- **`scripts/secrets_tree.py`** runs in CI over the whole tree. It reads every file it can open, refuses a
+  credential-shaped string, and fails the build instead of reporting a count.
+- **The rate limiter** covers the OpenAI pair and the phone page's script, manifest, service worker and icons,
+  so a caller cannot dodge the bucket by moving to a static path.
+
+## The one step that is not automatic
+
+Nothing. This release has no step that needs the owner's machine: the installer, the extension and the phone
+page all come from the same install, and the two switches that were left alone stay where they were.
+
+## What the tests proved
+
+- The full unit suite, green, plus the Windows job that builds the installer, installs it, upgrades it and
+  uninstalls it.
+- The dashboard pictures: the probe now selects the Chat tab by name and photographs it, so a tab the walk
+  misses cannot quietly go unchecked, and the comparison is layout-only (a coarse grid over the top band), so
+  live values and variable-length lists stop reading as changes.
+
 # Release notes - v1.16.0
 
 Published 2026-12-30 as tag `v1.16.0`, cut from `main`. `Directory.Build.props` says 1.16.0 / 1.16.0.
