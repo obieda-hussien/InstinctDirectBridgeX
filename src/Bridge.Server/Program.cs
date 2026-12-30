@@ -33,7 +33,10 @@ if (args.Contains("--register-browser-host", StringComparer.OrdinalIgnoreCase)
 // The browser's own face. Chrome starts this process when the extension connects, and speaks to it over
 // stdin/stdout; nothing else may be written to stdout. It is checked before anything else is built, because a
 // native host that starts a web server would be a web server Chrome holds open.
-if (args.Contains("--native-host", StringComparer.OrdinalIgnoreCase))
+// Two ways in: a person or a script says so, or a browser started this process itself. The second is the one
+// that matters - a native messaging manifest cannot pass switches, so the origin Chrome hands us is the only
+// signal that this run is the browser's host and not a server.
+if (args.Contains("--native-host", StringComparer.OrdinalIgnoreCase) || Bridge.Mcp.Browser.NativeHostLaunch.IsBrowserLaunch(args))
 {
     Environment.ExitCode = await Bridge.Server.NativeHostMode.RunAsync(args);
     return;
