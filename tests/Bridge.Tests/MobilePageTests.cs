@@ -593,6 +593,21 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public async Task The_phone_says_whether_a_browser_is_attached()
+    {
+        // The phone is where the owner looks when he is away from the machine. "The agent cannot see a browser"
+        // is the kind of thing he would otherwise discover by asking for something and getting nothing.
+        var browser = new Bridge.Mcp.Browser.BrowserController();
+        Assert.StartsWith("not connected", Bridge.Mcp.Public.MobilePage.BrowserLineFor(browser));
+
+        await browser.HandleAsync(new Bridge.Mcp.Browser.BrowserRequest("hello",
+            System.Text.Json.JsonDocument.Parse("{\"version\":\"0.1.0\"}").RootElement.Clone()));
+        var connected = Bridge.Mcp.Public.MobilePage.BrowserLineFor(browser);
+        Assert.StartsWith("connected", connected);
+        Assert.Contains("0.1.0", connected);
+    }
+
+    [Fact]
     public void The_read_tool_returns_the_owners_notes_and_marks_them_read()
     {
         var options = BridgeOptions.CreateDefault();

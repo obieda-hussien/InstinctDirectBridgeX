@@ -62,7 +62,11 @@ public sealed record MobileView(
     /// The whole handoff, ready to paste: where the setup document is, and a client code that works once.
     /// Empty when there is no live code, and empty through the tunnel, where a provider terminates TLS.
     /// </summary>
-    string SetupLine = "");
+    string SetupLine = "",
+    /// <summary>Whether a browser with the extension is attached, in the same words the dashboard card uses.
+    /// The phone is where the owner looks when he is away from the machine, and "the agent cannot see a browser"
+    /// is exactly the kind of thing he would otherwise discover by asking for something and getting nothing.</summary>
+    string BrowserLine = "");
 
 /// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
 public sealed record MobileInboxFile(string Name, long Bytes, string When);
@@ -502,7 +506,7 @@ public static class MobilePage
 
     public static void MapMobilePage(this WebApplication app, BridgeOptions options, BridgeDatabase db,
         BridgeRuntime runtime, AuditJournal audit, OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations,
-        Bridge.Mcp.Runtime.TaskRunner runner)
+        Bridge.Mcp.Runtime.TaskRunner runner, Bridge.Mcp.Browser.BrowserController? browser = null)
     {
         // The switch is read on every request, not once at startup. An off page answers 404 for everything
         // under its path - the same answer a path that was never mapped gives - so nothing about it is
@@ -770,7 +774,7 @@ public static class MobilePage
             context.Response.Headers.CacheControl = "no-store";
             var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
             var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel,
-                context.Request.Scheme + "://" + context.Request.Host.Value);
+                context.Request.Scheme + "://" + context.Request.Host.Value, browser);
             var html = Render(view);
             return Results.Content(MobileStateEnvelope.Seal(html, phoneKey), "application/json; charset=utf-8");
         });
@@ -1108,7 +1112,7 @@ public static class MobilePage
 
     public static MobileView Build(BridgeOptions options, BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit,
         OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations, bool throughTunnel = false,
-        string origin = "")
+        string origin = "", Bridge.Mcp.Browser.BrowserController? browser = null)
     {
         var devices = new List<MobileDevice>();
         try
@@ -1218,8 +1222,15 @@ public static class MobilePage
             Actions: actions,
             Progress: progress,
             SetupLine: SetupLine(options, origin, throughTunnel, DateTimeOffset.UtcNow),
-            QueueProblem: Bridge.Core.Security.MobileCommandStore.Problem(options.DataDirectory) ?? "");
+            QueueProblem: Bridge.Core.Security.MobileCommandStore.Problem(options.DataDirectory) ?? "",
+            BrowserLine: browser is null ? "" : BrowserLineFor(browser));
     }
+
+    /// <summary>How the phone says whether a browser is attached. One sentence, the same one the dashboard uses.</summary>
+    public static string BrowserLineFor(Bridge.Mcp.Browser.BrowserController browser) =>
+        browser.IsConnected
+            ? "connected (" + string.Join(", ", browser.Connected) + ")"
+            : "not connected - load the extension in Chrome or Edge once";
 
     /// <summary>
     /// The line the owner hands to an agent, ready to paste: the document to read and a code that works once.
@@ -2419,6 +2430,8 @@ public static class MobilePage
         if (view.TunnelUp && view.TunnelUrl.Length > 0)
             html.Append("<dt>public url</dt><dd><code>").Append(H(view.TunnelUrl)).Append("</code></dd>");
         Row(html, "omnilink", view.OmniLine, view.OmniLine.StartsWith("running", StringComparison.Ordinal) ? "ok" : "warn");
+        if (view.BrowserLine.Length > 0)
+            Row(html, "browser", view.BrowserLine, view.BrowserLine.StartsWith("connected", StringComparison.Ordinal) ? "ok" : "warn");
         Row(html, "last action", view.LastAudit);
         Row(html, "waiting for you", view.Waiting == 0 ? "nothing" : view.Waiting + " request(s)", view.Waiting == 0 ? "" : "warn");
         html.Append("</dl></section>");
