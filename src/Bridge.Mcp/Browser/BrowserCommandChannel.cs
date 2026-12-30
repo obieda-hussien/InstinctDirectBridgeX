@@ -134,8 +134,16 @@ public sealed class BrowserCommandChannel : IAsyncDisposable
         _connection = null;
     }
 
+    private int _disposed;
+
+    /// <summary>
+    /// Idempotent on purpose: the bridge stops it when the host stops, and the container disposes the singleton
+    /// right after. A second stop is not an error, and a channel that throws on it turns a clean shutdown into a
+    /// failed one - which is how this showed up in the boot tests.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _stopping.Cancel();
         Detach();
         if (_loop is not null)

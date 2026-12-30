@@ -206,6 +206,9 @@ public static class BridgeHost
         builder.Services.AddSingleton<ToolAuthorizer>();
         // The browser's side: state the dashboard reads, and the pipe the native host answers on.
         builder.Services.AddSingleton<Bridge.Mcp.Browser.BrowserController>();
+        builder.Services.AddSingleton<Bridge.Mcp.Browser.BrowserCommandChannel>();
+        builder.Services.AddSingleton<Bridge.Mcp.Tools.IBrowserChannel>(sp =>
+            new Bridge.Mcp.Browser.BrowserChannelAdapter(sp.GetRequiredService<Bridge.Mcp.Browser.BrowserCommandChannel>()));
         // One explicit switch for administrator operations, read on every call so a change takes effect
         // without a restart.
         builder.Services.AddSingleton<ElevationGate>();
@@ -336,7 +339,15 @@ public static class BridgeHost
         var browser = app.Services.GetRequiredService<Bridge.Mcp.Browser.BrowserController>();
         var browserPipe = new Bridge.Mcp.Browser.BrowserHostServer(browser);
         browserPipe.Start();
-        app.Lifetime.ApplicationStopping.Register(() => browserPipe.DisposeAsync().AsTask().GetAwaiter().GetResult());
+        // The other direction: the bridge speaks first here, so a tool can open a tab without waiting for the
+        // extension to poll. It is the same lifetime as the bridge, for the same reason.
+        var browserCommands = app.Services.GetRequiredService<Bridge.Mcp.Browser.BrowserCommandChannel>();
+        browserCommands.Start();
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            browserCommands.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            browserPipe.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        });
 
         // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
         // and a tool count are free reconnaissance for anyone who finds the address.

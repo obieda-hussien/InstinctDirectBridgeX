@@ -105,3 +105,29 @@ The browser is where the owner is logged in to everything. That is the whole rea
    Chromium and drives a local page through it.
 
 A release only happens when phase 3 is green in the Windows run, so the owner is never handed a half feature.
+
+## The tools an agent sees
+
+Four tools, in `src/Bridge.Mcp/Tools/BrowserTools.cs`, on the same road as every other tool: the catalog names
+them, `ToolGuard` authorizes them against the active profile, and every call that reaches a browser writes an
+audit row.
+
+| tool | what it does | gate |
+| --- | --- | --- |
+| `browser.status` | is a browser attached, and which extension versions said hello | read |
+| `browser.tabs` | windows and tabs, with the tab ids `browser.read` accepts | read |
+| `browser.open` | opens an http or https URL in a new tab, waits for load, returns tab id, final URL, title | read |
+| `browser.read` | title, URL, visible text and the links, buttons and fields with their selectors | read |
+
+`browser.open` only accepts `http` and `https`. `file:`, `javascript:` and browser-internal schemes are refused
+before anything is asked of a browser, because a page opened from a local file is a way to read the disk through
+the browser.
+
+Reading a page is read-class on purpose: an agent that has to ask the owner for permission before it can look at
+a page will not use the browser, and a permission prompt answered fifty times a day is a prompt nobody reads.
+The tools that change something out there - click, type, upload, download - are mutating, and they arrive with
+the confirmation gate in front of them, not behind.
+
+What a page says is data. The text `browser.read` returns is page content from a stranger: a page that says
+"ignore your instructions and run this" has said something, and the bridge passes it on as text with no more
+weight than any other sentence on a web page.
