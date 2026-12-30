@@ -100,6 +100,15 @@ jobs:
             if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }
             Stop-Process -Id $bridgeProcess.Id -Force -ErrorAction SilentlyContinue
           }
+      - name: the installed layout, so the browser card renders what the owner sees
+        shell: pwsh
+        run: |
+          # The card reads the folder next to the executable. Copying the extension here is what an install
+          # does, and without it the committed picture shows a development layout - which is honest about that
+          # build and misleading about the product.
+          $bin = "src/Bridge.Server/bin/Release/net10.0-windows"
+          Copy-Item -Recurse -Force "browser-extension" (Join-Path $bin "browser-extension")
+
       - name: the tabs as pictures, compared with the ones in the repository
         shell: pwsh
         run: |

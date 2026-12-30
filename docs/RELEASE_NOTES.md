@@ -1,3 +1,47 @@
+# Release notes - v1.16.0
+
+Published 2026-12-30 as tag `v1.16.0`, cut from `main`. `Directory.Build.props` says 1.16.0 / 1.16.0.
+
+## What this one is for
+
+The bridge gets a browser.
+
+Until now the agent could see the machine but not the thing the owner actually works in. 1.16.0 adds a Chrome
+and Edge extension, a native host that Chrome starts itself, and seven `browser.*` tools behind the same
+catalog, the same permission profile, the same confirmation gate and the same audit journal as every other tool.
+
+- **The extension** is MV3 with a pinned key, so its id is fixed and the host can name it exactly. It asks for
+  `tabs`, `scripting`, `downloads` and `nativeMessaging`, and nothing else: no cookies, no history, no
+  bookmarks, no passwords. It answers `hello`, `status`, `open`, `read`, `scroll`, `hover`, `click`, `type` and
+  `download`.
+- **The native host** is the same signed executable in `--native-host` mode. Chrome's framing on stdin/stdout,
+  a named pipe only this account can open, and a second pipe the bridge speaks first on, so a tab can be opened
+  without waiting for a poll.
+- **The tools**: `browser.status`, `browser.tabs`, `browser.open`, `browser.read`, `browser.scroll`,
+  `browser.hover` are reads; `browser.click`, `browser.type` and `browser.download` are mutating and ask the
+  owner first. A selector that matches nothing is `browser.not_found`, never a quiet success, and the text
+  `browser.type` writes is never in the journal.
+- **The installer** copies the extension into `%LOCALAPPDATA%\InstinctDirectBridgeX\browser-extension` and runs
+  `InstinctBridgeX.exe --register-browser-host`, which writes the native-host manifest and points the Chrome,
+  Edge and Chromium keys at it. Uninstall walks the same list backwards.
+- **The dashboard** shows a BROWSER card and, under it, the folder to pick and the one step to take. The state
+  comes from the status call the dashboard already makes, so the card costs no extra requests.
+
+## The one step that is not automatic
+
+Chrome decides what it loads. Open `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
+pick `%LOCALAPPDATA%\InstinctDirectBridgeX\browser-extension`. Once per browser; it stays after that, and the
+card turns green by itself because the extension says hello when the browser starts.
+
+## What the tests proved
+
+- 677 unit tests, including the gate's approve-then-run path over the same routes the dashboard's confirmation
+  card uses, and the manifest the browser actually reads.
+- A Windows job builds the installer, installs it, upgrades it and uninstalls it, and checks that all three
+  registry keys point at the manifest.
+- A Windows job loads the extension into a real Chromium and drives a page through the bridge: open, read,
+  click (waiting for the owner's confirmation and approving it mid-call), type, and the journal rows.
+
 # Release notes - v1.15.9
 
 Published 2026-12-28 as tag `v1.15.9`, cut from `main`. `Directory.Build.props` says 1.15.9 / 1.15.9.
