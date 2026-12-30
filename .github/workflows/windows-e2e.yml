@@ -805,9 +805,21 @@ jobs:
             if (-not $pairing.pairingCode) { throw "no pairing code was issued" }
             Write-Host ("pairing code issued: " + $pairing.pairingCode)
 
+            # The picture goes next to the run, not into the working tree: it is evidence for a person to
+            # look at, not a file the repository should carry.
+            $env:MOBILE_SHOT = Join-Path $env:RUNNER_TEMP "mobile-page.png"
             node tests/mobile_browser_test.mjs "https://127.0.0.1:8799" $pairing.pairingCode $admin
             if ($LASTEXITCODE -ne 0) { throw "the mobile browser test exited $LASTEXITCODE" }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
+      - name: the phone page as a phone drew it
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-page
+          path: |
+            ${{ runner.temp }}/mobile-page.png
+            ${{ runner.temp }}/mobile-page-full.png
+          if-no-files-found: warn

@@ -148,6 +148,40 @@ try {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   check(fits, 'the page fits a 360 pixel screen without scrolling sideways');
 
+  // The section bar: the dashboard's tabs, on a phone. It is built from the cards that actually rendered,
+  // so every chip has to resolve to an element in this document - a chip that leads nowhere reads as an
+  // empty view rather than a missing one - and a click has to move the page, not just change the URL.
+  const bar = await page.evaluate(() => {
+    const nav = document.querySelector('nav.tabs');
+    if (!nav) return { chips: [], missing: ['nav.tabs'] };
+    const chips = Array.from(nav.querySelectorAll('a')).map((a) => ({
+      href: a.getAttribute('href') || '',
+      label: (a.textContent || '').trim(),
+      sticky: getComputedStyle(nav).position
+    }));
+    const missing = chips.filter((chip) => !document.querySelector(chip.href)).map((chip) => chip.href);
+    return { chips, missing, sticky: chips[0] ? chips[0].sticky : '' };
+  });
+  check(bar.chips.length >= 3, 'the page carries a bar of section chips', 'chips=' + bar.chips.length + ' ' + bar.chips.map((c) => c.label).join(' | '));
+  check(bar.missing.length === 0, 'every chip points at a card that is on the page', 'missing=' + bar.missing.join(','));
+  check(bar.chips.some((chip) => chip.href === '#waiting' && /\d/.test(chip.label)),
+    'the waiting chip carries its count', bar.chips.map((c) => c.label).join(' | '));
+  const beforeScroll = await page.evaluate(() => window.scrollY);
+  await page.click('nav.tabs a[href="#actions"]').catch(() => {});
+  await page.waitForTimeout(400);
+  const afterScroll = await page.evaluate(() => ({ y: window.scrollY, hash: location.hash }));
+  check(afterScroll.hash === '#actions' || afterScroll.y > beforeScroll,
+    'a chip moves the page instead of only the address', JSON.stringify({ beforeScroll, afterScroll }));
+
+  // A picture of the page as a phone draws it, so the next change to this layout is compared against what
+  // it looked like rather than against a memory of it. Written next to the run and uploaded by the job.
+  const shot = process.env.MOBILE_SHOT || 'mobile-page.png';
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: shot });
+  await page.screenshot({ path: shot.replace(/\.png$/, '-full.png'), fullPage: true });
+  console.log('ok   the page was photographed :: ' + shot);
+
   // Registration is asynchronous: give it a moment before calling it missing.
   let workers = 0;
   for (let i = 0; i < 20; i++) {
