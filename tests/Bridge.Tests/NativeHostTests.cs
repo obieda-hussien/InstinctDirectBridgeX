@@ -141,13 +141,16 @@ public sealed class NativeHostTests
     [Fact]
     public async Task ThePipeCarriesOneRequestAndOneAnswer()
     {
-        // The bridge's side of the pipe, standing in for the host the web server will run.
-        var server = new NamedPipeServerStream(BrowserPipe.Name, PipeDirection.InOut, 1,
+        // The bridge's side of the pipe, standing in for the host the web server will run. A name of its own:
+        // the shared name allows one server, so a second test binding it fails with access denied on Windows and
+        // hangs on Linux - which is what this did on both runners.
+        var name = "instinct-bridge-test-" + Guid.NewGuid().ToString("N")[..12];
+        var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try
         {
             var accept = server.WaitForConnectionAsync();
-            var call = BrowserPipe.CallAsync("status", null);
+            var call = BrowserPipe.CallAsync("status", null, pipeName: name);
 
             await accept.WaitAsync(TimeSpan.FromSeconds(10));
             using var reader = new StreamReader(server, Encoding.UTF8, false, 1024, leaveOpen: true);
