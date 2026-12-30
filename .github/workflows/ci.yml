@@ -42,6 +42,11 @@ jobs:
             echo "the gate passed a file of NUL bytes"; exit 1
           fi
           echo "the gate fails every broken file, as it must"
+      - name: no credential-shaped strings in what this commit ships
+        # The cheap half of the secrets sweep: the working tree, the files a person would paste a token
+        # into by accident. It prints the path and the kind and never the value, and it fails the build
+        # rather than warning, because a warning in a log is a warning nobody reads.
+        run: python3 scripts/secrets_tree.py .
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: unit tests
