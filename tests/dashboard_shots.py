@@ -82,6 +82,15 @@ def tab_shots(evidence):
 # that lost its padding, a tab that came up empty or a table that shifted under the fold still moves whole blocks.
 GRID = 8
 
+# And only the top band is compared.
+#
+# Below it, several tabs render lists whose length is the point - the execution log, the task queue, the waiting
+# requests - so two runs of an unchanged layout differ in the number of rows, which is content and not layout.
+# Comparing the whole image made those tabs "move" every run (30 December, run 52839623538: the Permissions tab at
+# 16.2% while nothing about it had changed). The band holds the header, the tab strip and the first cards: a tab
+# that came up blank, a card that lost its padding or a table that jumped above the fold all show up there.
+BAND = 240
+
 
 def difference(before_path, after_path):
     """The share of coarse blocks that differ, as a percentage, on the overlapping area."""
@@ -90,6 +99,9 @@ def difference(before_path, after_path):
     if before.size != after.size:
         return 100.0, "size changed %s -> %s" % (before.size, after.size)
 
+    band = min(BAND, before.size[1])
+    before = before.crop((0, 0, before.size[0], band))
+    after = after.crop((0, 0, after.size[0], band))
     size = (max(1, before.size[0] // GRID), max(1, before.size[1] // GRID))
     small_before = before.resize(size, Image.BOX)
     small_after = after.resize(size, Image.BOX)
