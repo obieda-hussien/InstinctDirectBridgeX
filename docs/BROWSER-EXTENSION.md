@@ -136,6 +136,11 @@ audit row.
 before anything is asked of a browser, because a page opened from a local file is a way to read the disk through
 the browser.
 
+`browser.click`, `browser.type` and `browser.download` are in the confirmation gate's own list of tools that always
+ask, not only marked mutating in the catalog: the catalog's flag governs the task journal's checkpoints, and the
+gate's list is what decides whether the owner hears about a call. The e2e is what found the difference - the click
+ran without asking while the catalog already said it was mutating.
+
 A selector that matches nothing is an error (`browser.not_found`), never a quiet success: an agent that reads
 "clicked" from a click that hit nothing will report work it did not do. The text `browser.type` writes is never
 in the journal, because a field can hold a password or a card number; the row says a field was typed into, and
