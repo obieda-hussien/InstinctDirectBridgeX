@@ -647,7 +647,9 @@ jobs:
           # installer writes, that the extension's worker connects to it, and that a click the bridge asks for
           # lands on a page. Everything here goes through the same tools an agent uses.
           $ErrorActionPreference = "Stop"
-          $bin = "src/Bridge.Server/bin/Release/net10.0-windows"
+          # Absolute: the registry value the bridge writes is absolute, and a relative $bin compares unequal to it
+          # even when both name the same file - which is how the first run of this job failed its own check.
+          $bin = (Resolve-Path "src/Bridge.Server/bin/Release/net10.0-windows").Path
           $data = Join-Path $env:RUNNER_TEMP "extension-data"
           New-Item -ItemType Directory -Force -Path $data | Out-Null
 
