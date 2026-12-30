@@ -76,7 +76,14 @@ public sealed record MobileView(
     IReadOnlyList<string>? GroupsOff = null,
     /// <summary>What the owner has already said yes to for an hour: the tool, what it was pointed at, and when
     /// that runs out. Read-only here - a grant is created where the question was asked.</summary>
-    IReadOnlyList<MobileGrant>? Grants = null);
+    IReadOnlyList<MobileGrant>? Grants = null,
+    /// <summary>The newest messages of the conversation, oldest first. The phone is where he reads what the agent
+    /// said while he was away; it does not post here yet, because the composer already sends him a line into the
+    /// command queue and two ways to say the same thing is one too many.</summary>
+    IReadOnlyList<MobileChatLine>? Conversation = null);
+
+/// <summary>One line of the conversation, as a phone needs it.</summary>
+public sealed record MobileChatLine(string Author, string When, string Text);
 
 /// <summary>One standing grant, as a phone needs it: what, on what, and how long is left.</summary>
 public sealed record MobileGrant(string Tool, string Target, string Expires);
@@ -1242,7 +1249,25 @@ public static class MobilePage
                 : "off - writes run without asking",
             ElevationLine: ElevationLineFor(db, runtime.ActiveProfile ?? ""),
             GroupsOff: GroupsOff(db, runtime.ActiveProfile ?? ""),
-            Grants: LiveGrants(options.DataDirectory, DateTimeOffset.UtcNow));
+            Grants: LiveGrants(options.DataDirectory, DateTimeOffset.UtcNow),
+            Conversation: RecentConversation(db, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>The last few lines of the conversation, oldest first. Read from the bridge's own table, so the
+    /// phone reads what an agent wrote over MCP or from the command line as well as what the dashboard said.</summary>
+    public static IReadOnlyList<MobileChatLine> RecentConversation(BridgeDatabase db, DateTimeOffset now)
+    {
+        try
+        {
+            return Bridge.Core.Data.ChatStore.Read(db, null, 20)
+                .Select(m => new MobileChatLine(m.Author, Ago(m.At.ToString("O"), now), m.Body))
+                .ToList();
+        }
+        catch (Exception)
+        {
+            // A database from before this table answers nothing rather than taking the page down with it.
+            return Array.Empty<MobileChatLine>();
+        }
     }
 
     /// <summary>The grants that are still live, newest first. A grant that has run out is not shown: the phone
@@ -2505,6 +2530,16 @@ public static class MobilePage
                 html.Append("<div class=\"task\"><div class=\"head\"><b class=\"name\">").Append(H(grant.Tool))
                     .Append("</b><span class=\"meta\">").Append(H(grant.Expires)).Append("</span></div><div class=\"meta\">")
                     .Append(H(grant.Target)).Append("</div></div>");
+            html.Append("</section>");
+        }
+
+        if (view.Conversation is { Count: > 0 })
+        {
+            html.Append("<section class=\"card\"><h2>Conversation</h2>");
+            foreach (var line in view.Conversation)
+                html.Append("<div class=\"req\"><p class=\"ask\" dir=\"auto\">").Append(H(line.Text))
+                    .Append("</p><div class=\"meta\">").Append(H(line.Author)).Append(" &middot; ")
+                    .Append(H(line.When)).Append("</div></div>");
             html.Append("</section>");
         }
 

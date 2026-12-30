@@ -97,6 +97,35 @@ public static class AdminEndpoints
             return await next(context);
         });
 
+        // The conversation. The dashboard writes into it and reads it; every door sees the same threads, because
+        // the messages live here and not in a client.
+        group.MapGet("/chat", (string? thread, int? limit) =>
+        {
+            var messages = Bridge.Core.Data.ChatStore.Read(db, thread, limit ?? 50);
+            return Results.Json(new
+            {
+                thread = string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread,
+                threads = Bridge.Core.Data.ChatStore.Threads(db).Select(t => new
+                {
+                    thread = t.Thread, messages = t.Count, at = t.At.ToString("O")
+                }),
+                messages = messages.Select(m => new
+                {
+                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body
+                })
+            });
+        });
+
+        group.MapPost("/chat", (ChatPost request) =>
+        {
+            var text = (request?.Text ?? "").Trim();
+            if (text.Length == 0) return Results.Json(new { error = "a message needs something in it" }, statusCode: 400);
+            var message = Bridge.Core.Data.ChatStore.Add(db, request!.Thread,
+                string.IsNullOrWhiteSpace(request.Author) ? "owner" : request.Author!, text, DateTimeOffset.UtcNow);
+            audit.Record("dashboard", "chat.post", "posted", target: message.Thread, detail: message.Id);
+            return Results.Json(new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") });
+        });
+
         // The browser half, as a state: whether a browser with the extension is attached right now, and where
         // the extension and its manifest live, so the card can name the folder to pick instead of describing it.
         // The connection is real - the extension says hello through the native host when Chrome starts it - and
@@ -825,3 +854,6 @@ public sealed record DisconnectRequest(string? Peer);
 
 /// <summary>One group switch. Absent means off: a request that does not say what it wants gets the safe answer.</summary>
 public sealed record GroupSwitchRequest(bool? Allowed);
+
+/// <summary>One message the owner is sending into the conversation.</summary>
+public sealed record ChatPost(string? Text, string? Thread, string? Author);

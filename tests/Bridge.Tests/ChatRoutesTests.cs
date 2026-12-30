@@ -1,0 +1,135 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bridge.Core.Configuration;
+using Bridge.Mcp;
+using Xunit;
+
+namespace Bridge.Tests;
+
+/// <summary>
+/// The conversation over the admin route the dashboard uses, and on the page the phone opens. Both read the same
+/// table, so what one door writes the others must see - that is the whole reason the store is in the bridge.
+/// </summary>
+public class ChatRoutesTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "chatroute-" + Guid.NewGuid().ToString("N"));
+
+    public ChatRoutesTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_directory, recursive: true); } catch { /* nothing else uses it */ }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    [Fact]
+    public async Task A_message_written_on_the_dashboard_route_is_on_the_phone_page()
+    {
+        BridgeHostResult built;
+        var port = FreePort();
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = _directory;
+            options.Server.Port = port;
+            options.Tunnel.OriginPort = FreePort();
+            options.Mobile.LanPort = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = true;
+            options.Mobile.Enabled = false;
+            built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                break;
+            }
+            catch (IOException) when (attempt < 6)
+            {
+                await built.App.DisposeAsync();
+                port = FreePort();
+            }
+        }
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", built.AdminToken);
+            var baseUrl = "http://127.0.0.1:" + port;
+
+            var posted = await http.PostAsJsonAsync(baseUrl + "/admin/chat",
+                new { text = "the agent should see this", author = "owner" });
+            Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+
+            var read = await http.GetAsync(baseUrl + "/admin/chat");
+            var body = await read.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(body);
+            var messages = document.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            Assert.Contains(messages, m => m.GetProperty("text").GetString() == "the agent should see this");
+            Assert.Contains(messages, m => m.GetProperty("author").GetString() == "owner");
+
+            // And the same line reaches the phone's page, which is the point of storing it here.
+            var view = Bridge.Mcp.Public.MobilePage.Build(
+                built.Options, built.Database, built.Runtime, built.Audit,
+                new Bridge.Mcp.Omni.OmniSidecarHost(built.Options,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Bridge.Mcp.Omni.OmniSidecarHost>.Instance),
+                new Bridge.Mcp.Runtime.TunnelState(), new Bridge.Mcp.Security.ConfirmationGate(built.Database));
+            var html = Bridge.Mcp.Public.MobilePage.Render(view);
+            Assert.Contains("the agent should see this", html);
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task An_empty_message_is_refused_by_the_route()
+    {
+        BridgeHostResult built;
+        var port = FreePort();
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = _directory;
+            options.Server.Port = port;
+            options.Tunnel.OriginPort = FreePort();
+            options.Mobile.LanPort = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = true;
+            options.Mobile.Enabled = false;
+            built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                break;
+            }
+            catch (IOException) when (attempt < 6)
+            {
+                await built.App.DisposeAsync();
+                port = FreePort();
+            }
+        }
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", built.AdminToken);
+            var refused = await http.PostAsJsonAsync("http://127.0.0.1:" + port + "/admin/chat", new { text = "   " });
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
+}

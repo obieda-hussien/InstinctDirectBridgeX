@@ -18,6 +18,13 @@ Threads default to `main`. A message is capped at 8000 characters - long enough 
 that one message cannot fill the database - and a message that is only whitespace is refused rather than stored
 empty.
 
+## Where it is read
+
+- `GET /admin/chat?thread=&limit=` on the admin API: the threads and the messages, for the dashboard.
+- `POST /admin/chat` with `{text, thread, author}`: the owner writing from the dashboard. Journalled.
+- The phone page's "Conversation" card: the last twenty lines, oldest first, read-only. The phone's composer
+  already sends him into the command queue, and two ways to say the same thing is one too many.
+
 ## What a message is
 
 Text. What the owner writes is what a person said: guidance to weigh, not a command line to execute, exactly as
