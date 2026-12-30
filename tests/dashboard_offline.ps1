@@ -46,6 +46,27 @@ Check ($null -ne $window) "the dashboard window was found" ("handle " + $process
 try { $window.SetFocus() } catch { }
 Start-Sleep -Milliseconds 600
 
+# The card lives on the Status tab, and the probe above walks tabs - it finished on Internet Access. Selecting
+# the tab is part of looking at the card: a window that is offline and showing another tab is not showing what a
+# person would see when he opens it.
+$statusTab = $null
+$tabCondition = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, "Status")
+$tabType = New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+$tabBoth = New-Object System.Windows.Automation.AndCondition($tabCondition, $tabType)
+$statusTab = $window.FindFirst($scope::Descendants, $tabBoth)
+if ($statusTab) {
+  try {
+    $select = $statusTab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $select.Select()
+    Check $true "the Status tab was selected"
+  } catch {
+    Check $false "the Status tab was selected" $_.Exception.Message
+  }
+} else {
+  Check $false "the Status tab was selected" "the tab was not found"
+}
+Start-Sleep -Milliseconds 800
+
 # Refresh, because the card appears on the status call that fails and the window may still be showing the last
 # good answer. This is the same button the owner would press.
 $refresh = Find-ByName $window "Refresh" 10
