@@ -18,6 +18,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 
 $failures = 0
 function Check($ok, $key, $data) {
@@ -147,24 +148,19 @@ Check ($null -ne $looked) "the card says where it looked for the host" $looked
 
 # The picture: the window's own rectangle, not the whole screen, so it is comparable with the other captures.
 if ($window) {
-  # A window that Windows centred on a screen narrower than the window sits at a negative x, and a capture of a
-  # negative rectangle loses its left edge - which is where the card's heading is. Put it at 0,0 first, without
-  # resizing it, so the picture is the whole window.
-  Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class OfflineWin {
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-}
-"@ -ErrorAction SilentlyContinue
-  [OfflineWin]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0004) | Out-Null
-  Start-Sleep -Milliseconds 700
+  # A window wider than the screen cannot be photographed whole: its rectangle starts at a negative x and the
+  # capture loses the left edge. Moving or resizing it here would hand the probe a window geometry it did not set
+  # up, which is how the confirmation click ended up missing in run 5286...; so the picture is clamped instead and
+  # the card's heading is checked through UI Automation, which does not care where the window is.
   $rect = $window.Current.BoundingRectangle
-  $width = [int]$rect.Width
-  $height = [int]$rect.Height
+  $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $left = [Math]::Max([int]$rect.X, 0)
+  $top = [Math]::Max([int]$rect.Y, 0)
+  $width = [Math]::Min([int]$rect.Width - ($left - [int]$rect.X), $bounds.Width - $left)
+  $height = [Math]::Min([int]$rect.Height - ($top - [int]$rect.Y), $bounds.Height - $top)
   $bitmap = New-Object System.Drawing.Bitmap($width, $height)
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-  $graphics.CopyFromScreen([int]$rect.X, [int]$rect.Y, 0, 0, $bitmap.Size)
+  $graphics.CopyFromScreen($left, $top, 0, 0, $bitmap.Size)
   $graphics.Dispose()
   $path = Join-Path $OutDir ("dashboard-" + $Expect + ".png")
   $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
