@@ -8,7 +8,10 @@
 # Usage: pwsh tests/dashboard_offline.ps1 -OutDir <dir>
 param(
   [Parameter(Mandatory = $true)][string]$OutDir,
-  [string]$Title = "Instinct Direct Bridge X"
+  [string]$Title = "Instinct Direct Bridge X",
+  # first-run: the journal is empty, so the START HERE card is on the Status tab.
+  # offline:   the host has been stopped, so the launcher card is on the Status tab.
+  [ValidateSet("first-run", "offline")][string]$Expect = "offline"
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +27,21 @@ function Check($ok, $key, $data) {
 
 $automation = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
+
+function Find-ByPrefix($root, $prefix, $timeoutSeconds = 20) {
+  # A TextBlock's UIA name is its whole text, and the first-run steps are sentences. Matching the start of the
+  # sentence is what a person reading the card would recognise.
+  $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+  do {
+    $all = $root.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+      $name = $element.Current.Name
+      if ($name -and $name.StartsWith($prefix)) { return $element }
+    }
+    Start-Sleep -Milliseconds 400
+  } while ((Get-Date) -lt $deadline)
+  return $null
+}
 
 function Find-ByName($root, $name, $timeoutSeconds = 20) {
   $condition = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, $name)
@@ -68,7 +86,9 @@ if ($statusTab) {
 Start-Sleep -Milliseconds 800
 
 # Refresh, because the card appears on the status call that fails and the window may still be showing the last
-# good answer. This is the same button the owner would press.
+# good answer. This is the same button the owner would press. Not for the first-run capture: pressing Refresh
+# there would prove the card survives a redraw, but the state it is testing is the one the window opened in.
+if ($Expect -eq "offline") {
 $refresh = Find-ByName $window "Refresh" 10
 if ($refresh) {
   try {
@@ -81,7 +101,22 @@ if ($refresh) {
 } else {
   Check $false "Refresh was pressed with the host stopped" "the button was not found"
 }
+}
 
+if ($Expect -eq "first-run") {
+  # A fresh install says where to start and nothing else. The journal is empty in this state, which is the whole
+  # signal: the first tool call ends it.
+  $start = Find-ByName $window "START HERE" 25
+  Check ($null -ne $start) "the first-run card appears on an install that has recorded nothing"
+  $pair = Find-ByPrefix $window "1. Give an agent access" 10
+  Check ($null -ne $pair) "the first step is pairing an agent"
+  $phone = Find-ByPrefix $window "2. Open the phone page once" 10
+  Check ($null -ne $phone) "the second step is the phone page"
+  $tunnel = Find-ByPrefix $window "3. Internet access only if you need it" 10
+  Check ($null -ne $tunnel) "the third step is internet access, and says it is optional"
+  $notYet = Find-ByName $window "THE BRIDGE IS NOT RUNNING" 3
+  Check ($null -eq $notYet) "the launcher card is not showing, because the bridge is running"
+} else {
 # The card itself. Its heading is the text a person reads, so that is what is looked for - not a control name.
 $heading = Find-ByName $window "THE BRIDGE IS NOT RUNNING" 25
 Check ($null -ne $heading) "the launcher card appears when the bridge is not answering"
@@ -108,6 +143,7 @@ if ($window) {
   }
 }
 Check ($null -ne $looked) "the card says where it looked for the host" $looked
+}
 
 # The picture: the window's own rectangle, not the whole screen, so it is comparable with the other captures.
 if ($window) {
@@ -118,7 +154,7 @@ if ($window) {
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   $graphics.CopyFromScreen([int]$rect.X, [int]$rect.Y, 0, 0, $bitmap.Size)
   $graphics.Dispose()
-  $path = Join-Path $OutDir "dashboard-offline.png"
+  $path = Join-Path $OutDir ("dashboard-" + $Expect + ".png")
   $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bitmap.Dispose()
   Check (Test-Path $path) "the window was photographed" $path

@@ -88,6 +88,26 @@
                                            TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
                             </StackPanel>
                         </Border>
+                        <!-- The first run, in the order that works. Shown only while the journal is empty: an
+                             install that has recorded nothing has nothing else to say, and an install that has
+                             been used must not be told to start. -->
+                        <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource AccentCyan}"
+                                BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,0,14"
+                                Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="START HERE" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                           Text="Nothing has been asked of this bridge yet. Three steps, in this order." />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0"
+                                           Text="1. Give an agent access: Pairing &amp; Access tab, New code, then paste the prompt it copies into the agent you want to connect." />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0"
+                                           Text="2. Open the phone page once, from a phone on the same WiFi: Pairing &amp; Access tab, phone card. It says whether the page is on." />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,0"
+                                           Text="3. Internet access only if you need it from outside this network: Internet Access tab. The tunnel never opens by itself and closes on its own after the hours you set." />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0"
+                                           Text="Writes and deletes still wait for you on the Permissions tab, and every call is in the Execution Log." />
+                            </StackPanel>
+                        </Border>
                         <CheckBox Content="Start the bridge when I sign in to Windows"
                                   IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
                                   Foreground="{StaticResource TextPrimary}" Margin="0,0,0,0" />

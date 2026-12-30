@@ -83,6 +83,11 @@ jobs:
             $dashboardProcess = Start-Process -FilePath "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" -PassThru
             Start-Sleep -Seconds 6
 
+            # The first-run card, before anything is asked of the bridge: the probe below makes tool calls, and the
+            # first one ends the first run for good. This is the only moment in the run when the card exists.
+            pwsh tests/dashboard_offline.ps1 -OutDir $dash -Expect first-run
+            if ($LASTEXITCODE -ne 0) { throw "the first-run capture exited $LASTEXITCODE" }
+
             # Cost of running both processes, sampled for ten seconds while the dashboard is open.
             $targets = @($bridgeProcess.Id)
             if ($dashboardProcess) { $targets += $dashboardProcess.Id }

@@ -331,6 +331,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _lastAudit = "-";
     public string LastAudit { get => _lastAudit; private set => Set(ref _lastAudit, value); }
 
+    private bool _hasRecordedAnything;
+    /// <summary>True once the bridge has recorded any tool call at all, which is what ends the first run.</summary>
+    public bool HasRecordedAnything
+    {
+        get => _hasRecordedAnything;
+        private set { if (Set(ref _hasRecordedAnything, value)) Raise(nameof(IsFirstRun)); }
+    }
+
+    /// <summary>
+    /// True on an install that has never done anything: nothing in the journal, so nothing has been asked of it
+    /// yet. The first-run card is the only thing that shows in that state, and it disappears for good after the
+    /// first tool call rather than after the first refresh.
+    /// </summary>
+    public bool IsFirstRun => Bridge.Core.Runtime.FirstRun.IsFresh(_hasRecordedAnything);
+
     private string _classification = "-";
     public string Classification { get => _classification; private set => Set(ref _classification, value); }
 
@@ -939,6 +954,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             TasksPending = status.TasksPending.ToString();
             ConnectionsActive = status.ConnectionsActive.ToString();
             LastAudit = ShortTime(status.LastAuditAt);
+            // The first-run card is about the install, not about this minute: a restart is not a fresh install,
+            // and a bridge that has ever recorded a tool call has been used.
+            HasRecordedAnything = !string.IsNullOrWhiteSpace(status.LastAuditAt);
             Uptime = FormatUptime(status.UptimeSeconds);
             if (status.Device is { } d)
             {
