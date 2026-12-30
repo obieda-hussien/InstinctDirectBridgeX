@@ -67,61 +67,90 @@ public static class ToolCallEndpoint
                 return Results.Json(new { ok = false, error = "invalid_request", reason = error.Message }, statusCode: 400);
             }
 
-            var tool = request?.Tool?.Trim();
-            if (string.IsNullOrWhiteSpace(tool))
-                return Results.Json(new { ok = false, error = "invalid_request", reason = "tool is required" }, statusCode: 400);
-
-            var client = context.Items[BearerAuth.ClientItem] as string;
-            if (string.IsNullOrWhiteSpace(client))
-                return Results.Json(new { ok = false, error = "unauthorized", reason = "a paired token is required" }, statusCode: 401);
-
-            var authorization = context.Request.Headers.Authorization.ToString();
-            var baseUrl = (context.Request.IsHttps ? "https://" : "http://") + "127.0.0.1:" + context.Connection.LocalPort;
-
-            try
-            {
-                var sessionId = Sessions.TryGetValue(client, out var existing) ? existing : null;
-                if (sessionId is null)
-                {
-                    var opened = await OpenSessionAsync(baseUrl, options.Server.McpPath, authorization);
-                    if (opened.Error is not null)
-                        return Results.Json(new { ok = false, error = "session", reason = opened.Error }, statusCode: 502);
-                    sessionId = opened.SessionId;
-                    if (!string.IsNullOrEmpty(sessionId)) Sessions[client] = sessionId;
-                }
-
-                var call = await PostJsonRpcAsync(baseUrl, options.Server.McpPath, authorization, sessionId, new
-                {
-                    jsonrpc = "2.0",
-                    id = Guid.NewGuid().ToString("N"),
-                    method = "tools/call",
-                    @params = new { name = tool, arguments = request?.Arguments ?? new JsonObject() }
-                });
-
-                if (call.Error is not null)
-                {
-                    // A stale session is the one failure worth a single retry, and it is the caller's call,
-                    // not a reflex here: the tool may or may not have run.
-                    Sessions.TryRemove(client, out _);
-                    return Results.Json(new { ok = false, error = "session_expired", reason = call.Error }, statusCode: 409);
-                }
-
-                // A denial arrives from the MCP layer as an ordinary result whose text is the denial JSON.
-                // Passing that through would make every refusal look like a success to a client that checks
-                // one boolean, so the same answer is lifted to the top: ok false, the code, the reason.
-                // Nothing is decided here - the words are the MCP layer's own.
-                var denial = DenialIn(call.Payload);
-                if (denial is not null)
-                    return Results.Json(new { ok = false, tool, error = denial.Value.Code,
-                        reason = denial.Value.Message, result = call.Payload });
-
-                return Results.Json(new { ok = true, tool, result = call.Payload });
-            }
-            catch (Exception error)
-            {
-                return Results.Json(new { ok = false, error = "bridge_unavailable", reason = error.Message }, statusCode: 502);
-            }
+            return await CallToolAsync(context, options, request?.Tool, request?.Arguments);
         });
+    }
+
+    /// <summary>
+    /// The one implementation both shapes of this door call: {tool, arguments} and the OpenAI {name, arguments}
+    /// differ in spelling, not in meaning, so they must not differ in authorization, gating or journalling.
+    /// </summary>
+    internal static async Task<IResult> CallToolAsync(HttpContext context, BridgeOptions options, string? tool, JsonObject? arguments)
+    {
+        tool = tool?.Trim();
+        if (string.IsNullOrWhiteSpace(tool))
+            return Results.Json(new { ok = false, error = "invalid_request", reason = "tool is required" }, statusCode: 400);
+
+        var client = context.Items[BearerAuth.ClientItem] as string;
+        if (string.IsNullOrWhiteSpace(client))
+            return Results.Json(new { ok = false, error = "unauthorized", reason = "a paired token is required" }, statusCode: 401);
+
+        var authorization = context.Request.Headers.Authorization.ToString();
+        var baseUrl = (context.Request.IsHttps ? "https://" : "http://") + "127.0.0.1:" + context.Connection.LocalPort;
+
+        try
+        {
+            var sessionId = Sessions.TryGetValue(client, out var existing) ? existing : null;
+            if (sessionId is null)
+            {
+                var opened = await OpenSessionAsync(baseUrl, options.Server.McpPath, authorization);
+                if (opened.Error is not null)
+                    return Results.Json(new { ok = false, error = "session", reason = opened.Error }, statusCode: 502);
+                sessionId = opened.SessionId;
+                if (!string.IsNullOrEmpty(sessionId)) Sessions[client] = sessionId;
+            }
+
+            var call = await PostJsonRpcAsync(baseUrl, options.Server.McpPath, authorization, sessionId, new
+            {
+                jsonrpc = "2.0",
+                id = Guid.NewGuid().ToString("N"),
+                method = "tools/call",
+                @params = new { name = tool, arguments = arguments ?? new JsonObject() }
+            });
+
+            if (call.Error is not null)
+            {
+                // A stale session is the one failure worth a single retry, and it is the caller's call,
+                // not a reflex here: the tool may or may not have run.
+                Sessions.TryRemove(client, out _);
+                return Results.Json(new { ok = false, error = "session_expired", reason = call.Error }, statusCode: 409);
+            }
+
+            // A denial arrives from the MCP layer as an ordinary result whose text is the denial JSON.
+            // Passing that through would make every refusal look like a success to a client that checks
+            // one boolean, so the same answer is lifted to the top: ok false, the code, the reason.
+            // Nothing is decided here - the words are the MCP layer's own.
+            var denial = DenialIn(call.Payload);
+            if (denial is not null)
+                return Results.Json(new { ok = false, tool, error = denial.Value.Code,
+                    reason = denial.Value.Message, result = call.Payload });
+
+            return Results.Json(new { ok = true, tool, result = call.Payload });
+        }
+        catch (Exception error)
+        {
+            return Results.Json(new { ok = false, error = "bridge_unavailable", reason = error.Message }, statusCode: 502);
+        }
+    }
+
+    /// <summary>
+    /// The registry's own definitions, read from the running server. The OpenAI door shapes these; nothing here
+    /// interprets them, which is what keeps one spec instead of two.
+    /// </summary>
+    internal static async Task<(JsonArray Tools, string? Error)> ListToolsAsync(string baseUrl, string mcpPath, string authorization)
+    {
+        var opened = await OpenSessionAsync(baseUrl, mcpPath, authorization);
+        if (opened.Error is not null) return (new JsonArray(), opened.Error);
+
+        var listed = await PostJsonRpcAsync(baseUrl, mcpPath, authorization, opened.SessionId, new
+        {
+            jsonrpc = "2.0",
+            id = Guid.NewGuid().ToString("N"),
+            method = "tools/list"
+        });
+        if (listed.Error is not null) return (new JsonArray(), listed.Error);
+        if (listed.Payload is JsonObject root && root["tools"] is JsonArray tools) return (tools, null);
+        return (new JsonArray(), "tools/list answered without a tools array");
     }
 
     private sealed record JsonRpcReply(string? SessionId, JsonNode? Payload, string? Error);

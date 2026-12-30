@@ -381,7 +381,13 @@ public static class BridgeHost
         app.MapOAuth(options, db, audit);
 
         if (options.Server.EnableDashboardApi)
+        {
+            // Two shapes of one door: {tool, arguments} for a client that just wants to call something, and the
+            // OpenAI function-calling pair for a client that reads definitions first. Same token, same dispatch,
+            // same gate, same journal.
             app.MapToolCall(options);
+            app.MapOpenAiTools(options);
+        }
         var tokenRing = new AdminTokenRing(options.DataDirectory);
         app.MapBridgeAdmin(options, tokenRing, db, runtime, audit);
 

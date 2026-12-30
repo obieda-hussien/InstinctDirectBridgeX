@@ -451,8 +451,12 @@ public static class BearerAuth
     {
         // The plain HTTP tool path is authenticated exactly like the MCP path. It is named here on purpose:
         // a route that skipped this would be an unauthenticated proxy into the tool surface.
+        // Every door onto the tool registry is named here. A new door that is not is an unauthenticated proxy
+        // into the tool surface, which is why the OpenAI pair is listed rather than pattern-matched.
         var needsToken = context.Request.Path.StartsWithSegments(options.Server.McpPath)
-                         || context.Request.Path.StartsWithSegments(Public.ToolCallEndpoint.Path);
+                         || context.Request.Path.StartsWithSegments(Public.ToolCallEndpoint.Path)
+                         || context.Request.Path.StartsWithSegments(Public.OpenAiToolsEndpoint.ToolsPath)
+                         || context.Request.Path.StartsWithSegments(Public.OpenAiToolsEndpoint.CallPath);
 
         if (!options.Security.RequireOAuth || !needsToken)
         {
