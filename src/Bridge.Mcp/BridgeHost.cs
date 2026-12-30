@@ -204,6 +204,8 @@ public static class BridgeHost
         builder.Services.AddSingleton<IToolInvoker, ToolInvoker>();
         builder.Services.AddSingleton<TaskRunner>();
         builder.Services.AddSingleton<ToolAuthorizer>();
+        // The browser's side: state the dashboard reads, and the pipe the native host answers on.
+        builder.Services.AddSingleton<Bridge.Mcp.Browser.BrowserController>();
         // One explicit switch for administrator operations, read on every call so a change takes effect
         // without a restart.
         builder.Services.AddSingleton<ElevationGate>();
@@ -328,6 +330,13 @@ public static class BridgeHost
         app.UseMiddleware<Bridge.Mcp.Security.RateLimitMiddleware>();
         app.Use(async (context, next) => await BearerAuth.InvokeAsync(context, next, options, oauth, audit, runtime));
         app.Use(async (context, next) => await ToolGuard.InvokeAsync(context, next, authorizer, audit, runtime, elevation, confirmation));
+
+        // The browser pipe starts with the bridge and stops with it. It is the only surface the extension has,
+        // and it exists whether or not a browser is open: the native host connects when Chrome starts one.
+        var browser = app.Services.GetRequiredService<Bridge.Mcp.Browser.BrowserController>();
+        var browserPipe = new Bridge.Mcp.Browser.BrowserHostServer(browser);
+        browserPipe.Start();
+        app.Lifetime.ApplicationStopping.Register(() => browserPipe.DisposeAsync().AsTask().GetAwaiter().GetResult());
 
         // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
         // and a tool count are free reconnaissance for anyone who finds the address.

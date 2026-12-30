@@ -13,6 +13,15 @@ if (args.Contains("--print-admin-token"))
     return;
 }
 
+// The browser's own face. Chrome starts this process when the extension connects, and speaks to it over
+// stdin/stdout; nothing else may be written to stdout. It is checked before anything else is built, because a
+// native host that starts a web server would be a web server Chrome holds open.
+if (args.Contains("--native-host", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = await Bridge.Server.NativeHostMode.RunAsync(args);
+    return;
+}
+
 // The Windows host: mounts the shared bridge host and injects the Windows-only desktop engine.
 // Phase 3 adds the desktop engine registration here.
 var result = BridgeHost.Build(args, services =>
