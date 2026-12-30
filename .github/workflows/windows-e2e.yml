@@ -651,6 +651,9 @@ jobs:
           npx playwright install chromium
       - name: load the extension and drive a page
         shell: pwsh
+        # A real browser can wait forever on a page that never settles. The step is bounded so a hang costs
+        # minutes rather than the whole run.
+        timeout-minutes: 15
         run: |
           # What only a real browser can prove: that Chrome finds the native host from the registry value the
           # installer writes, that the extension's worker connects to it, and that a click the bridge asks for

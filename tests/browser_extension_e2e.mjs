@@ -17,6 +17,13 @@ if (!baseUrl || !extensionPath) {
   process.exit(2);
 }
 
+// A watchdog for the same reason: this script drives a real browser, and a browser can wait forever.
+const watchdog = setTimeout(() => {
+  console.log('FAIL the run took longer than 8 minutes and was stopped');
+  process.exit(1);
+}, 8 * 60 * 1000);
+watchdog.unref();
+
 let failures = 0;
 function check(name, condition, detail) {
   if (condition) {
@@ -201,7 +208,9 @@ try {
   check('the calls are in the journal', rows.includes('browser.click') && rows.includes('browser.read'),
     'the audit tail has no browser rows');
 } finally {
-  await context.close();
+  // A headed Chromium that refuses to close must not hold the job open: the checks have already printed, and a
+  // job that hangs says less than one that fails.
+  await Promise.race([context.close(), new Promise((r) => setTimeout(r, 20000))]).catch(() => {});
   site.close();
 }
 
