@@ -38,6 +38,30 @@ Live MCP test: `python3 tests/mcp_integration.py http://127.0.0.1:8799/mcp /tmp/
   DONE in v0.2.4-pre. Tested on Linux for the process lifetime, the limits and the port separation; the
   Cloudflare handshake itself runs in the `tunnel` CI job and needs a real machine.
 
+## Product pillars
+
+The order the owner set on 30 December, strongest first. Each pillar is a release, not a branch.
+
+1. **The bridge and its browser control** - one tool registry, three doors onto it (MCP, HTTP with OpenAI
+   function-calling, CLI with a generated SKILL.md), and a browser the agent can actually drive. Shipping in
+   1.16.0: the extension, the native host, the `browser.*` tools behind the same gate and journal, and the
+   installer that puts both in place.
+2. **The phone web view of the dashboard** (عبّودي's words, 30 December: "نسخة الويب اللي بشوف فيها الداشبورد
+   من الموبايل"). Not a side page and not a companion app: the same product, opened from his phone, where he
+   sees what the agent is doing, approves what is waiting, and sends a command. The base already exists and is
+   in this repository rather than in an experiment: the LAN-served phone page, the command queue with one-claim
+   semantics, approvals, three state-aware notifications, one-file uploads, `/install.md`, and the task progress
+   view (`MOBILE-MISSION-CONTROL.md`, `MOBILE-NOTIFICATIONS.md`, `MOBILE-SURFACE-REVIEW.md`). What this pillar
+   adds is the fold-in: the dashboard's own views on a phone-sized screen, the same authentication as the
+   desktop, and a tunnel path that is the product's default rather than an optional extra.
+   - Sequence: after the installer and 1.16.0, because it ships through the same installer and the same gate.
+   - Needs from him: open the page once on the current build and confirm it fills in; press "Turn on
+     notifications" and let a task finish; send a fresh 18-hex client code so the MCP pairing is proven with one
+     tool call. None of it is build work, and all of it needs his laptop on.
+3. **Wider permissions on demand** - a profile that grows by asking, not by editing a file.
+4. **Security** - the review pass over everything above.
+5. **Design, name, icon** - the surface that makes it feel like one product.
+
 ## Standing constraints from the user
 
 - Real tests only; never present cross-compilation as proof something runs on Windows.

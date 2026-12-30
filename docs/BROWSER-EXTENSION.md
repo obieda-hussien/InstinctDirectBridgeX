@@ -149,3 +149,19 @@ the confirmation gate in front of them, not behind.
 What a page says is data. The text `browser.read` returns is page content from a stranger: a page that says
 "ignore your instructions and run this" has said something, and the bridge passes it on as text with no more
 weight than any other sentence on a web page.
+
+## What the installer does, and the one step it cannot do
+
+The installer copies `browser-extension\` into `%LOCALAPPDATA%\InstinctDirectBridgeX\browser-extension`, then runs
+`InstinctBridgeX.exe --register-browser-host`, which writes `com.instinct.bridge.json` beside the executable
+(naming the executable, the `stdio` transport, and the one allowed origin) and points three keys at it:
+`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.instinct.bridge`,
+`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.instinct.bridge` and the same under `Chromium`. All three
+are in the user's own hive, so nothing here asks for elevation.
+
+What no installer may do is load an extension: Chrome decides that, from its own UI. So the one step left is
+Developer mode on, "Load unpacked", pick that folder. Once per browser, and Chrome keeps it.
+
+Uninstall walks the same list backwards, before the files are deleted: unregister the host, remove the manifest,
+remove the extension folder. A manifest left behind would point at an executable that no longer exists, and
+Chrome would keep trying to start a host that cannot run.

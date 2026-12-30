@@ -117,6 +117,12 @@ Function VerifyShippedFileVersion
   ${EndIf}
 FunctionEnd
 
+; The browser half's source: the extension the owner loads once, and the id Chrome will pin it to. Defaulted
+; relative to this script so a local build needs no extra switch, and overridden by CI so the path is explicit.
+!ifndef EXTENSION_DIR
+  !define EXTENSION_DIR "..\browser-extension"
+!endif
+
 Name "Instinct Direct Bridge X"
 ; Overridable so a deliberate-failure build cannot overwrite the real installer in the same directory.
 !ifndef OUTFILE
@@ -168,6 +174,26 @@ Section "Bridge" SecBridge
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
+
+  ; The browser half. The extension is copied, not registered with Chrome: installing an unpacked extension is
+  ; the browser's own decision, and the one step the owner takes. What is done here is everything around that
+  ; step - the files in their final place, the native-host manifest naming this executable, and the registry
+  ; values that tell Chrome and Edge where that manifest is.
+  RMDir /r "$INSTDIR\browser-extension"
+  SetOutPath "$INSTDIR\browser-extension"
+  File /r "${EXTENSION_DIR}\*.*"
+  SetOutPath "$INSTDIR"
+
+  ; The bridge writes its own manifest: it is JSON containing Windows paths, and a path quoted by hand in a
+  ; script is the kind of thing that fails on someone else's machine and not on mine. A non-zero exit here
+  ; fails the install loudly, because a browser card that never turns green is worse than an install that says
+  ; what went wrong.
+  nsExec::ExecToLog '"$INSTDIR\InstinctBridgeX.exe" --register-browser-host'
+  Pop $0
+  ${If} $0 != 0
+    Push "Installation incomplete.$\r$\n$\r$\nThe browser half could not be registered (exit code $0). The bridge itself is installed and will run; the browser extension will not be able to reach it. Run this installer again, and if it fails the same way, the log above says why."
+    Call FailInstall
+  ${EndIf}
 
   ; OmniLink: the sidecar jar and the runtime it needs. Copied as a directory so the runtime's own layout
   ; is preserved; the bridge looks for it under omni\ before it looks for a Java on the machine.
@@ -272,6 +298,13 @@ Section "Uninstall"
   nsExec::ExecToLog 'taskkill /f /t /im InstinctBridgeXDashboard.exe'
   nsExec::ExecToLog 'taskkill /f /t /im Bridge.Elevated.exe'
   Sleep 900
+
+  ; The browser half goes first, while the executable that knows how to unregister it is still on disk. Doing
+  ; this after the deletes would leave a manifest pointing at a program that is no longer there, and Chrome
+  ; would keep starting a host that cannot exist.
+  nsExec::ExecToLog '"$INSTDIR\InstinctBridgeX.exe" --unregister-browser-host'
+  Delete "$INSTDIR\com.instinct.bridge.json"
+  RMDir /r "$INSTDIR\browser-extension"
 
   ; Deletion is retried: a file that is still closing fails the first Delete silently, and an NSIS Delete
   ; that fails leaves the directory in place with no error. Eight passes, then the directory is checked.

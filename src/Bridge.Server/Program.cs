@@ -1,3 +1,4 @@
+using System.IO;
 using Bridge.Desktop;
 using Bridge.Engines;
 using Bridge.Mcp;
@@ -10,6 +11,22 @@ if (args.Contains("--print-admin-token"))
     var data = args.FirstOrDefault(a => a.StartsWith("--data=", StringComparison.OrdinalIgnoreCase))?[7..]
         ?? Bridge.Core.Configuration.BridgePaths.DefaultDataDirectory();
     Console.WriteLine(Bridge.Mcp.BridgeHost.EnsureAdminToken(data));
+    return;
+}
+
+// Registering the browser half, done from the installer because it is the only moment the extension and the
+// executable are both in their final place. No web server is built for this: it writes one manifest and three
+// registry values and exits, which is why it cannot half-start a bridge.
+if (args.Contains("--register-browser-host", StringComparer.OrdinalIgnoreCase)
+    || args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase))
+{
+    var install = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
+    var exe = System.IO.Path.Combine(install, OperatingSystem.IsWindows() ? "InstinctBridgeX.exe" : "InstinctBridgeX");
+    var unregister = args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase);
+    var touched = unregister
+        ? Bridge.Mcp.Browser.BrowserHostRegistration.Unregister(install)
+        : Bridge.Mcp.Browser.BrowserHostRegistration.Register(install, exe);
+    foreach (var item in touched) Console.WriteLine((unregister ? "removed " : "wrote ") + item);
     return;
 }
 
