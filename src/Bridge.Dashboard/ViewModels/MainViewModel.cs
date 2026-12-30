@@ -68,6 +68,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The switch that replaces a hand edit of bridge.config.json and a restart.</summary>
     public RelayCommand EnablePhonePageCommand { get; }
     public RelayCommand AddSavedTaskCommand { get; }
+    /// <summary>The launcher: the window that says the bridge is not running is the window that starts it.</summary>
+    public RelayCommand StartBridgeCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -92,12 +94,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SignOutEveryPhoneCommand = new RelayCommand(() => _ = SignOutEveryPhoneAsync());
         EnablePhonePageCommand = new RelayCommand(() => _ = EnablePhonePageAsync());
         AddSavedTaskCommand = new RelayCommand(() => _ = AddSavedTaskAsync());
+        StartBridgeCommand = new RelayCommand(() => _ = StartBridgeAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
 
     private bool _online;
-    public bool IsOnline { get => _online; private set { if (Set(ref _online, value)) { Raise(nameof(StatusText)); Raise(nameof(StatusBrush)); } } }
+    public bool IsOnline
+    {
+        get => _online;
+        private set
+        {
+            if (!Set(ref _online, value)) return;
+            Raise(nameof(StatusText));
+            Raise(nameof(StatusBrush));
+            Raise(nameof(IsOffline));
+        }
+    }
+
+    /// <summary>True when the last status call did not reach the bridge, which is when the launcher card shows.</summary>
+    public bool IsOffline => !IsOnline;
+
+    private string _launcherMessage = "";
+    /// <summary>What the launcher did, in a sentence. Empty until the button is pressed.</summary>
+    public string LauncherMessage { get => _launcherMessage; private set => Set(ref _launcherMessage, value); }
+
+    /// <summary>Where the window looked for the host, so a missing one is a path and not a mystery.</summary>
+    public string LauncherLooked => "Looked for " + Bridge.Core.Runtime.BridgeLauncher.ServerExeName + " in " + AppContext.BaseDirectory;
+
+    /// <summary>True when this build carries a host beside the window; the button is disabled when it does not.</summary>
+    public bool CanStartBridge => Bridge.Core.Runtime.BridgeLauncher.Resolve(AppContext.BaseDirectory) is not null;
 
     public string StatusText => IsOnline ? "BRIDGE ONLINE" : "BRIDGE OFFLINE";
     public string StatusBrush => IsOnline ? "#34D399" : "#F87171";
@@ -857,6 +883,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // that makes a person stop using the window.
             ChatHint = "The message did not go: " + error.Message;
         }
+    }
+
+    /// <summary>
+    /// Starts the host this build shipped with, then tries the admin API again. The reconnect is a retry loop
+    /// rather than a single call: a host that has just been started needs a moment before it answers, and a
+    /// window that gave up after one attempt would say "still offline" about a bridge that was already up.
+    /// </summary>
+    private async Task StartBridgeAsync()
+    {
+        var path = Bridge.Core.Runtime.BridgeLauncher.Resolve(AppContext.BaseDirectory);
+        var result = Bridge.Core.Runtime.BridgeLauncher.Start(path, DataDirectory);
+        LauncherMessage = result.Message;
+        if (!result.Started) return;
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            await Task.Delay(700);
+            await RefreshAsync();
+            if (IsOnline)
+            {
+                LauncherMessage = "The bridge is up. This window is reading it again.";
+                return;
+            }
+        }
+        LauncherMessage = "The bridge was started but has not answered yet. Press Refresh in a moment; "
+            + "if it never answers, the log next to the data directory says why.";
     }
 
     public async Task RefreshAsync()

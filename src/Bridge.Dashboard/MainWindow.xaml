@@ -68,6 +68,26 @@
                     <StackPanel Margin="4,10,4,10">
                         <!-- At the top of the first tab on purpose: a setting nobody scrolls to is a setting
                              nobody finds. Names the behaviour, not the mechanism. -->
+                        <!-- The launcher, at the top of the first tab and only when there is nothing to show:
+                             a window that reports "cannot reach the bridge" and offers nothing else is a
+                             window that sends a person looking for a shortcut he should not need. -->
+                        <Border Background="{StaticResource PanelBackground}" BorderBrush="#F87171" BorderThickness="1"
+                                CornerRadius="6" Padding="14,10" Margin="0,0,0,14"
+                                Visibility="{Binding IsOffline, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="THE BRIDGE IS NOT RUNNING" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                           Text="This window starts the bridge that shipped beside it, with the same data directory it is already reading. Paired devices, the token and the journal stay exactly as they are." />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Content="Start the bridge" Command="{Binding StartBridgeCommand}"
+                                            IsEnabled="{Binding CanStartBridge}" Padding="14,6" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding LauncherMessage}" Style="{StaticResource MutedText}"
+                                               TextWrapping="Wrap" MaxWidth="560" VerticalAlignment="Center" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding LauncherLooked}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
                         <CheckBox Content="Start the bridge when I sign in to Windows"
                                   IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
                                   Foreground="{StaticResource TextPrimary}" Margin="0,0,0,0" />
