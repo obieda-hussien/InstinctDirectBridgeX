@@ -113,6 +113,15 @@ jobs:
             Write-Host "dashboard probe exit: $probeExit"
             $rows | Format-Table | Out-String | Write-Host
             if ($probeExit -ne 0) { throw "the dashboard probe exited $probeExit" }
+
+            # The launcher card, with the bridge actually down. It is the one state the probe above can never
+            # see, because the probe drives the window through the bridge's own desktop tools - and the whole
+            # point of the card is that those are not there. Stop the host and photograph what a person would
+            # be looking at.
+            Stop-Process -Id $bridgeProcess.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            pwsh tests/dashboard_offline.ps1 -OutDir $dash
+            if ($LASTEXITCODE -ne 0) { throw "the dashboard offline probe exited $LASTEXITCODE" }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
             if ($dashboardProcess) { Stop-Process -Id $dashboardProcess.Id -Force -ErrorAction SilentlyContinue }

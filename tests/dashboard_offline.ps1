@@ -1,0 +1,102 @@
+# The dashboard with the bridge down: photograph the launcher card.
+#
+# The python probe drives the window through the bridge's own desktop tools, which is exactly what is not
+# available in this state - the host is stopped, so the thing that would take the picture is gone. This drives
+# the window with UI Automation directly and captures it with the screen, so the card can be looked at by eye
+# instead of argued about from the source.
+#
+# Usage: pwsh tests/dashboard_offline.ps1 -OutDir <dir>
+param(
+  [Parameter(Mandatory = $true)][string]$OutDir,
+  [string]$Title = "Instinct Direct Bridge X"
+)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Drawing
+
+$failures = 0
+function Check($ok, $key, $data) {
+  if ($ok) { Write-Host ("PASS " + $key + $(if ($data) { " :: " + $data } else { "" })) }
+  else { Write-Host ("FAIL " + $key + $(if ($data) { " :: " + $data } else { "" })); $script:failures++ }
+}
+
+$automation = [System.Windows.Automation.AutomationElement]
+$scope = [System.Windows.Automation.TreeScope]
+
+function Find-ByName($root, $name, $timeoutSeconds = 20) {
+  $condition = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, $name)
+  $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+  do {
+    $found = $root.FindFirst($scope::Descendants, $condition)
+    if ($found) { return $found }
+    Start-Sleep -Milliseconds 400
+  } while ((Get-Date) -lt $deadline)
+  return $null
+}
+
+# The window: by process first, so a stale window with the same title from an earlier run cannot be photographed.
+$process = Get-Process -Name "InstinctBridgeXDashboard" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $process) { Check $false "the dashboard is running" "no InstinctBridgeXDashboard process"; exit 1 }
+$window = $automation::FromHandle($process.MainWindowHandle)
+Check ($null -ne $window) "the dashboard window was found" ("handle " + $process.MainWindowHandle)
+
+# Bring it forward: a capture of whatever is on top of it proves nothing about the card.
+try { $window.SetFocus() } catch { }
+Start-Sleep -Milliseconds 600
+
+# Refresh, because the card appears on the status call that fails and the window may still be showing the last
+# good answer. This is the same button the owner would press.
+$refresh = Find-ByName $window "Refresh" 10
+if ($refresh) {
+  try {
+    $invoke = $refresh.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $invoke.Invoke()
+    Check $true "Refresh was pressed with the host stopped"
+  } catch {
+    Check $false "Refresh was pressed with the host stopped" $_.Exception.Message
+  }
+} else {
+  Check $false "Refresh was pressed with the host stopped" "the button was not found"
+}
+
+# The card itself. Its heading is the text a person reads, so that is what is looked for - not a control name.
+$heading = Find-ByName $window "THE BRIDGE IS NOT RUNNING" 25
+Check ($null -ne $heading) "the launcher card appears when the bridge is not answering"
+
+$button = Find-ByName $window "Start the bridge" 10
+Check ($null -ne $button) "the card offers the button that starts the bridge"
+if ($button) {
+  $enabled = $button.Current.IsEnabled
+  Check $enabled "the button is enabled, which means this build carries a host beside the window"
+}
+
+$looked = $null
+if ($window) {
+  $all = $window.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($element in $all) {
+    $name = $element.Current.Name
+    if ($name -and $name.StartsWith("Looked for InstinctBridgeX.exe in")) { $looked = $name; break }
+  }
+}
+Check ($null -ne $looked) "the card says where it looked for the host" $looked
+
+# The picture: the window's own rectangle, not the whole screen, so it is comparable with the other captures.
+if ($window) {
+  $rect = $window.Current.BoundingRectangle
+  $width = [int]$rect.Width
+  $height = [int]$rect.Height
+  $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen([int]$rect.X, [int]$rect.Y, 0, 0, $bitmap.Size)
+  $graphics.Dispose()
+  $path = Join-Path $OutDir "dashboard-offline.png"
+  $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bitmap.Dispose()
+  Check (Test-Path $path) "the window was photographed" $path
+}
+
+if ($failures -gt 0) { Write-Host ("dashboard offline probe: " + $failures + " check(s) failed"); exit 1 }
+Write-Host "dashboard offline probe: every check passed"
+exit 0
