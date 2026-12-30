@@ -88,6 +88,35 @@ function readPage() {
   return { title: document.title, url: location.href, text: text.slice(0, 20000), links, fields, buttons };
 }
 
+function scrollPage(selector, by) {
+  if (selector) {
+    const target = document.querySelector(selector);
+    if (!target) return { scrolled: false, reason: 'nothing on the page matches that selector' };
+    target.scrollIntoView({ block: 'center' });
+    return { scrolled: true, to: Math.round(window.scrollY) };
+  }
+  const amount = typeof by === 'number' ? by : Math.round(window.innerHeight * 0.9);
+  window.scrollBy({ top: amount, behavior: 'instant' });
+  return {
+    scrolled: true,
+    to: Math.round(window.scrollY),
+    atEnd: Math.ceil(window.scrollY + window.innerHeight) >= document.body.scrollHeight
+  };
+}
+
+function hoverElement(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return { hovered: false, reason: 'nothing on the page matches that selector' };
+  element.scrollIntoView({ block: 'center' });
+  const box = element.getBoundingClientRect();
+  for (const type of ['pointerover', 'mouseover', 'mousemove']) {
+    element.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2
+    }));
+  }
+  return { hovered: true, tag: element.tagName.toLowerCase() };
+}
+
 const actions = {
   async status() {
     const windows = await chrome.windows.getAll({ populate: true });
@@ -156,6 +185,22 @@ const actions = {
         return { typed: true, tag: field.tagName.toLowerCase() };
       },
       args: [selector, text, submit === true]
+    });
+    return result.result;
+  },
+
+  async scroll({ tabId, selector, by }) {
+    const id = tabId || (await activeTabId());
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: id }, func: scrollPage, args: [selector || null, typeof by === 'number' ? by : null]
+    });
+    return result.result;
+  },
+
+  async hover({ tabId, selector }) {
+    const id = tabId || (await activeTabId());
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: id }, func: hoverElement, args: [selector]
     });
     return result.result;
   },

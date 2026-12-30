@@ -195,4 +195,36 @@ public sealed class BrowserTools
             ? reason.GetString()
             : "nothing on the page matched";
     }
+
+    [McpServerTool(Name = "browser.scroll"),
+     Description("Scrolls a tab: to the element a selector names, or by a number of pixels, or one screen. Returns where it landed and whether that is the end. Read-only: it moves the view, it changes nothing on the page.")]
+    public async Task<string> Scroll(
+        [Description("A CSS selector to scroll to. Empty scrolls by an amount instead.")] string? selector = null,
+        [Description("Pixels to scroll by when no selector is given. Empty scrolls about one screen.")] int? by = null,
+        [Description("The tab to scroll. Empty scrolls the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector, by });
+            var reply = await _channel.SendAsync("scroll", arguments);
+            if (reply.Error is not null) throw new BridgeToolException("browser.unavailable", reply.Error);
+            var missed = Reason(reply.Data, "scrolled");
+            if (missed is not null) throw new BridgeToolException("browser.not_found", missed);
+            return reply.Data;
+        });
+
+    [McpServerTool(Name = "browser.hover"),
+     Description("Moves the pointer over the element a selector names, which is how a menu opens. Read-only: it opens things, it does not choose one. Choose with browser.click.")]
+    public async Task<string> Hover(
+        [Description("A CSS selector for the element to hover.")] string selector,
+        [Description("The tab to hover in. Empty hovers in the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(selector)) throw new BridgeToolException("browser.bad_selector", "a hover needs a selector");
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector });
+            var reply = await _channel.SendAsync("hover", arguments);
+            if (reply.Error is not null) throw new BridgeToolException("browser.unavailable", reply.Error);
+            var missed = Reason(reply.Data, "hovered");
+            if (missed is not null) throw new BridgeToolException("browser.not_found", missed);
+            return reply.Data;
+        });
 }

@@ -178,4 +178,22 @@ public class BrowserToolsTests : IDisposable
         Assert.Contains("browser.bad_url", answer);
         Assert.Empty(channel.Sent);
     }
+
+    [Fact]
+    public async Task Scrolling_and_hovering_are_reads_and_a_selector_that_matches_nothing_says_so()
+    {
+        var channel = new FakeChannel { Reply = BrowserReply.Ok(new { scrolled = true, to = 900, atEnd = false }) };
+        await Tools(channel).Scroll(by: 900);
+        Assert.Equal("scroll", channel.Sent.Single().Action);
+        Assert.Equal(900, channel.Sent.Single().Arguments!.Value.GetProperty("by").GetInt32());
+
+        var missing = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { hovered = false, reason = "nothing on the page matches that selector" })
+        };
+        var answer = await Tools(missing).Hover("#menu");
+        Assert.Contains("browser.not_found", answer);
+        Assert.False(ToolCatalog.Find("browser.scroll")!.Mutating);
+        Assert.False(ToolCatalog.Find("browser.hover")!.Mutating);
+    }
 }

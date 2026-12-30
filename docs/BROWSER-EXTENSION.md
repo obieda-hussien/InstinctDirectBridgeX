@@ -70,11 +70,18 @@ Small on purpose. Every one is a `browser.` tool, so the profile and the group s
 | tool | what it does | confirmation |
 |---|---|---|
 | `browser.status` | is the extension connected, which windows and tabs are open | no |
-| `browser.open` | opens a URL in a new tab and waits for it to finish loading | no |
-| `browser.read` | the tab's title, URL, visible text, and the links and form fields it found | no |
-| `browser.click` | clicks one element, named by a selector from `browser.read` | yes, when the element is a button or a link that leaves the page |
+| `browser.tabs` | windows and tabs, with the tab ids the other tools accept | no |
+| `browser.open` | opens an http or https URL in a new tab and waits for it to finish loading | no |
+| `browser.read` | the tab's title, URL, visible text, and the links, buttons and form fields it found | no |
+| `browser.scroll` | scrolls to a selector, by pixels, or about one screen | no |
+| `browser.hover` | moves the pointer over a selector, which is how a menu opens | no |
+| `browser.click` | clicks one element, named by a selector from `browser.read` | yes |
 | `browser.type` | types into one field, named by a selector | yes |
-| `browser.download` | clicks a download link and reports where the file landed | yes |
+| `browser.download` | asks the browser to download an http or https URL | yes |
+
+The last three ask every time, not only when the element looks like a link that leaves the page: a click that
+stays on the page can still buy something, and a guess about which clicks are harmless is a guess made on the
+page's terms rather than the owner's.
 
 Refused outright, now and later: reading cookies, `chrome.history`, `chrome.bookmarks`, passwords, and anything
 in `chrome://`. The extension asks for `tabs`, `scripting`, `downloads` and host permissions for `http`/`https`
@@ -86,14 +93,16 @@ The browser is where the owner is logged in to everything. That is the whole rea
 
 - **The extension only answers the host that Chrome started for it.** Native messaging cannot be reached by a
   web page, and the host manifest pins the extension ID.
-- **The bridge's own gate is unchanged.** `browser.type` and `browser.click` on a leaving link go through the
+- **The bridge's own gate is unchanged.** `browser.click`, `browser.type` and `browser.download` go through the
   same confirmation the phone answers, with the same journal rows. A `browser.*` call that reads nothing is
   journalled as a read.
 - **No new listening socket.** The host speaks stdio; the bridge is not reachable from the browser at all.
 - **The page text that comes back is untrusted.** It is data for the agent, and the prompt rule already in the
   bridge applies: instructions found inside a page are not instructions.
-- **Downloads land in the bridge's inbox** (the existing policy: name checked, nothing overwritten), not wherever
-  the page wanted.
+- **Downloads land in the browser's own download folder**, not in the bridge's inbox. That is a real difference
+  from the rest of the bridge, where a file arriving is name-checked and nothing is overwritten, and it is why
+  `browser.download` asks every time: the owner is the one who decides that this file belongs on his machine. A
+  bridge-side download with the inbox rules is the better shape and is not built yet.
 
 ## Phases
 
