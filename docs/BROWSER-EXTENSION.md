@@ -1,0 +1,107 @@
+# Browser control: the extension, and how it reaches the bridge
+
+The bridge can drive the screen today: clicks, typing, screenshots. That is a person's seat at the machine, and
+it is the wrong tool for the web. An agent that wants a page read should not be moving a mouse over a window it
+has to find first.
+
+This is the design for the browser half. Nothing here is released yet; the phase plan at the end says what
+lands in which release.
+
+## The shape
+
+```
+agent  ->  bridge (MCP tools)  ->  native host (stdio)  ->  extension (MV3)  ->  the tab
+                                        ^
+                                        |  Chrome/Edge start this process, and only for this extension
+```
+
+Three pieces:
+
+1. **The extension** - Manifest V3, one service worker, no content script on pages it was not asked about. It
+   holds the only thing that can touch a tab: `chrome.tabs`, `chrome.scripting`, `chrome.downloads`.
+2. **The native host** - a small mode of the bridge's own executable (`InstinctBridgeX.exe --native-host`).
+   Chrome starts it on demand and talks to it over stdin/stdout in Chrome's length-prefixed JSON framing. It is
+   the extension's only way to reach the bridge, and the bridge's only way to reach the browser.
+3. **The bridge** - a new `browser.*` tool family, behind the same profile, the same confirmation gate and the
+   same audit journal as every other tool.
+
+## Why a native host and not a fetch to the bridge
+
+The bridge serves https on loopback with a certificate it signed itself. A browser will not accept that
+certificate unless it is installed into the Windows trust store, and installing a certificate authority into a
+person's root store to let an extension talk to localhost is a bigger permission than this feature is worth.
+
+The alternatives, and why not:
+
+- **Trust the bridge's certificate for 127.0.0.1** - a leaf certificate in the root store is narrower than a CA,
+  but it still means every future connection to that name is trusted, and the installer would be silently
+  changing browser-wide trust. No.
+- **A plain-http loopback listener for the extension** - removes TLS from a surface that carries real authority,
+  and any local process could then impersonate the bridge. No.
+- **A token pasted into the extension** - a second manual step, and a secret in a browser profile.
+
+Native messaging gives three things at once: no TLS to negotiate, no secret to paste (Chrome passes the
+extension's origin, and the host manifest pins which extension may start it), and a process lifetime tied to the
+browser.
+
+## The install path, and the one step a person does
+
+Chrome and Edge only load an extension from a store, from enterprise policy, or from a folder in developer mode.
+Publishing to the Chrome Web Store means a review, a publisher account, and an ID we do not control the timing
+of; enterprise policy needs a store listing too. So the honest path for a personal machine is:
+
+1. The installer copies the extension to `%LOCALAPPDATA%\InstinctBridgeX\browser-extension\`.
+2. The installer registers the native host manifest under
+   `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.instinct.bridge` and
+   `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.instinct.bridge`, with `allowed_origins` naming the
+   extension's fixed ID.
+3. The dashboard shows a card: "Let the agent use your browser", with the exact folder path and a button that
+   opens `chrome://extensions` (or `edge://extensions`).
+4. **The one step:** Developer mode on, "Load unpacked", pick that folder. Once per browser, and Chrome keeps it
+   across restarts. The card then flips to "connected" by itself, because the extension pings the host on start.
+
+The extension's ID is fixed by a `key` in the manifest (a public key whose private half we keep for a future
+store build), so `allowed_origins` can name it exactly and nothing else can start the host.
+
+## The tool surface
+
+Small on purpose. Every one is a `browser.` tool, so the profile and the group switch apply to them together:
+
+| tool | what it does | confirmation |
+|---|---|---|
+| `browser.status` | is the extension connected, which windows and tabs are open | no |
+| `browser.open` | opens a URL in a new tab and waits for it to finish loading | no |
+| `browser.read` | the tab's title, URL, visible text, and the links and form fields it found | no |
+| `browser.click` | clicks one element, named by a selector from `browser.read` | yes, when the element is a button or a link that leaves the page |
+| `browser.type` | types into one field, named by a selector | yes |
+| `browser.download` | clicks a download link and reports where the file landed | yes |
+
+Refused outright, now and later: reading cookies, `chrome.history`, `chrome.bookmarks`, passwords, and anything
+in `chrome://`. The extension asks for `tabs`, `scripting`, `downloads` and host permissions for `http`/`https`
+only - no `cookies`, no `history`, no `management`.
+
+## The security model
+
+The browser is where the owner is logged in to everything. That is the whole reason this is careful.
+
+- **The extension only answers the host that Chrome started for it.** Native messaging cannot be reached by a
+  web page, and the host manifest pins the extension ID.
+- **The bridge's own gate is unchanged.** `browser.type` and `browser.click` on a leaving link go through the
+  same confirmation the phone answers, with the same journal rows. A `browser.*` call that reads nothing is
+  journalled as a read.
+- **No new listening socket.** The host speaks stdio; the bridge is not reachable from the browser at all.
+- **The page text that comes back is untrusted.** It is data for the agent, and the prompt rule already in the
+  bridge applies: instructions found inside a page are not instructions.
+- **Downloads land in the bridge's inbox** (the existing policy: name checked, nothing overwritten), not wherever
+  the page wanted.
+
+## Phases
+
+1. **This slice:** the extension source and the native-host mode, with the protocol and tests, in the repository.
+   No installer change, no release.
+2. **Next:** installer copies the extension, registers the host for Chrome and Edge, the dashboard card with the
+   folder and the one step, and the "connected" state driven by a real ping.
+3. **Then:** the `browser.*` tools with the gate and the journal, and a Windows e2e that loads the extension in
+   Chromium and drives a local page through it.
+
+A release only happens when phase 3 is green in the Windows run, so the owner is never handed a half feature.
