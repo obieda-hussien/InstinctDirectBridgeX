@@ -24,6 +24,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: pin the version this run builds
+        shell: pwsh
+        run: |
+          # This job resets the tree to origin/main when its picture push loses a race, and main moves while
+          # the job runs. The upgrade step below asks which release is "under test", and reading that from a
+          # tree that has moved can name the wrong version - or the right one twice. Read once, keep it.
+          $props = [xml](Get-Content Directory.Build.props)
+          "BRIDGE_VERSION=$($props.Project.PropertyGroup.BridgeInstallerVersion)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BRIDGE_ASSEMBLY_VERSION=$($props.Project.PropertyGroup.Version)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: Pillow and OpenCV, for the stale-frame and QR checks
@@ -192,6 +201,23 @@ jobs:
           java-version: '17'
       - name: install NSIS
         run: choco install nsis --no-progress -y
+      - name: pin the version this run builds
+        shell: pwsh
+        run: |
+          # main moves under a running job: another push, or CI's own checksum commit, lands while this job is
+          # still building. The checksum step retries by resetting the tree to origin/main, so a step that
+          # re-reads Directory.Build.props afterwards can compare a freshly built installer against a version
+          # from a tree that is not the one that built it - and call a correct installer stale. It happened:
+          # a 1.16.0 installer was rejected for reporting 1.16.0.0 when the file said 1.17.0. The version is
+          # read once here, and the rest of the job reads it from the environment, which a git reset cannot move.
+          $props = [xml](Get-Content Directory.Build.props)
+          $version = $props.Project.PropertyGroup.BridgeInstallerVersion
+          $assembly = $props.Project.PropertyGroup.Version
+          if ([string]::IsNullOrWhiteSpace($version)) { throw "no BridgeInstallerVersion in Directory.Build.props" }
+          if ([string]::IsNullOrWhiteSpace($assembly)) { throw "no Version in Directory.Build.props" }
+          "BRIDGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BRIDGE_ASSEMBLY_VERSION=$assembly" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host ("this run builds " + $version + " (assembly " + $assembly + ") from ${{ github.sha }}")
       - name: publish the three binaries
         shell: pwsh
         run: |
@@ -233,14 +259,14 @@ jobs:
             if (-not (Test-Path $path)) { throw "missing published binary: $path" }
             Write-Host ("using: " + $path + " " + (Get-Item $path).Length)
           }
-          # The version comes from Directory.Build.props, the same file that stamps the assemblies, so
-          # the installer cannot disagree with the dashboard footer about what this build is.
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
-          if ([string]::IsNullOrWhiteSpace($version)) { throw "no BridgeInstallerVersion in Directory.Build.props" }
-          # The numeric version the assemblies carry, which is what FileGetVersion reads back. The
+          # The version was pinned from Directory.Build.props before the build, the same file that stamps
+          # the assemblies, so the installer cannot disagree with the dashboard footer about what this is.
+          # Pinned before the build by the step above, so a later reset to origin/main cannot change what
+          # this installer is supposed to be. The numeric version is what FileGetVersion reads back, and the
           # installer refuses to finish if any shipped binary does not report it.
-          $assemblyVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          if ([string]::IsNullOrWhiteSpace($assemblyVersion)) { throw "no Version in Directory.Build.props" }
+          $version = $env:BRIDGE_VERSION
+          $assemblyVersion = $env:BRIDGE_ASSEMBLY_VERSION
+          if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($assemblyVersion)) { throw "the pinned version step did not run" }
           Write-Host ("installer version: " + $version + ", assembly version: " + $assemblyVersion)
           & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
@@ -252,7 +278,7 @@ jobs:
           # if the file it points at has a line for the version they just got, and for a long time it did not:
           # it still listed 0.7.1-pre while the release was 1.15.7. So the run that builds the installer writes
           # the line, and on main it commits it.
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          $version = $env:BRIDGE_VERSION
           $file = "installer/InstinctDirectBridgeX-$version-setup.exe"
           if (-not (Test-Path $file)) { throw "no installer to hash: $file" }
           python installer/update-sums.py --version $version --file $file
@@ -295,7 +321,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          $version = $env:BRIDGE_VERSION
           $install = Join-Path $env:LOCALAPPDATA "InstinctDirectBridgeX"
           $report = Join-Path $env:RUNNER_TEMP "installer-report.txt"
           function Say($text) { $text | Tee-Object -FilePath $report -Append | Write-Host }
@@ -317,7 +343,7 @@ jobs:
           # Every shipped binary must report the release version. A half-updated install - a new host
           # with an old dashboard - is the defect this assertion exists for, so it is checked here and
           # not only inside the installer.
-          $expected = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          $expected = $env:BRIDGE_ASSEMBLY_VERSION
           foreach ($name in @("InstinctBridgeX.exe", "InstinctBridgeXDashboard.exe", "Bridge.Elevated.exe")) {
             $path = Join-Path $install $name
             if (-not (Test-Path $path)) { throw "missing after install: $name" }
@@ -431,7 +457,7 @@ jobs:
           # a fixed old release that eventually gets deleted, which is what turned it into a SKIP. When
           # there is nothing published yet, it says SKIP and stops: an upgrade path nobody can test is a
           # gap to write down, not a defect in the build under test.
-          $underTest = "v" + ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          $underTest = "v" + $env:BRIDGE_VERSION
           try {
             $releases = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/obieda-hussien/InstinctDirectBridgeX/releases?per_page=20"
             $release = @($releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -ne $underTest -and ($_.assets | Where-Object { $_.name -like "*.exe" }) })[0]
@@ -553,7 +579,7 @@ jobs:
           $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*Instinct*" })
           foreach ($entry in $entries) { Say ("  uninstall entry after upgrade: " + $entry.DisplayName + " " + $entry.DisplayVersion) }
-          $newVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          $newVersion = $env:BRIDGE_VERSION
           Check ($entries.Count -eq 1) "Apps and Features shows one entry after the upgrade, not two ($($entries.Count))"
           Check ($entries[0].DisplayName -eq "Instinct Direct Bridge X") "the upgraded entry carries the clean name ($($entries[0].DisplayName))"
           Check ($entries[0].DisplayVersion -eq $newVersion) "the upgraded entry reports $newVersion ($($entries[0].DisplayVersion))"
@@ -582,9 +608,8 @@ jobs:
           Say ("  instinct directories under LOCALAPPDATA: " + ($dirs -join ", "))
           $key = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\InstinctDirectBridgeX" -ErrorAction SilentlyContinue
           Say ("  uninstall entry: " + $key.DisplayName + " " + $key.DisplayVersion)
-          $props = [xml](Get-Content Directory.Build.props)
-          $version = $props.Project.PropertyGroup.Version
-          Say ("  version in Directory.Build.props: " + $version)
+          $version = $env:BRIDGE_ASSEMBLY_VERSION
+          Say ("  version this run pinned: " + $version)
           Check ($key.DisplayVersion -like "$version*") "the uninstall entry names this build's version (got '$($key.DisplayVersion)')"
           $installDirKey = (Get-ItemProperty "HKCU:\Software\InstinctDirectBridgeX" -ErrorAction SilentlyContinue).InstallDir
           Say ("  install dir registry: " + $installDirKey)
@@ -608,7 +633,7 @@ jobs:
           $server = Join-Path $pub "server\InstinctBridgeX.exe"
           $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
           $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.BridgeInstallerVersion
+          $version = $env:BRIDGE_VERSION
           & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DOUTFILE=deliberately-wrong-version-setup.exe" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           $setup = (Join-Path (Get-Location) "installer/deliberately-wrong-version-setup.exe")
