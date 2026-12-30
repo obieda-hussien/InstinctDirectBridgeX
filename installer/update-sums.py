@@ -91,9 +91,10 @@ def main():
     parser.add_argument("--file", help="the installer file to hash")
     parser.add_argument("--from-github", action="store_true", help="rebuild every line from the published assets")
     parser.add_argument("--token-file", help="file holding a GitHub token, for --from-github")
+    parser.add_argument("--sums", default=SUMS, help="the sums file to write, for a test that should not touch the real one")
     args = parser.parse_args()
 
-    sums = read_sums(SUMS)
+    sums = read_sums(args.sums)
     if args.from_github:
         token = ""
         if args.token_file:
@@ -114,9 +115,21 @@ def main():
         if not os.path.exists(args.file):
             print("no such file: " + args.file, file=sys.stderr)
             return 1
-        sums[os.path.basename(args.file)] = sha256_of(args.file)
+        name = os.path.basename(args.file)
+        digest = sha256_of(args.file)
+        existing = sums.get(name)
+        if existing and existing != digest:
+            # The line is the checksum of a file somebody may already have downloaded. A later build carrying the
+            # same version number - the next commit's run, before the version is bumped - produces a different
+            # file, and rewriting the line for it would make the README's check fail on the file that was actually
+            # published. That happened to 1.17.0: the published hash was replaced by a later build's.
+            print("keeping the line already in the file for " + name
+                  + ": this build has a different hash, so it is not the file that was published under this "
+                  "version. A published checksum is not rewritten.", file=sys.stderr)
+        else:
+            sums[name] = digest
 
-    names = write_sums(SUMS, sums)
+    names = write_sums(args.sums, sums)
     print("docs/SHA256SUMS.txt now lists " + str(len(names)) + " installers, newest first")
     print("  newest: " + names[0] + " " + sums[names[0]])
     return 0
