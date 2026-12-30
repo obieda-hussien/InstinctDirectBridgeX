@@ -593,6 +593,22 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
+    public void The_phone_states_what_is_guarded_and_says_where_to_change_it()
+    {
+        // The owner checks these from his phone and changes them at the machine. A tap that turns off the
+        // confirmation gate would be a write path from a device that can be lost.
+        using var db = new Bridge.Core.Data.BridgeDatabase(Bridge.Core.Configuration.BridgePaths.DatabasePath(_directory));
+        db.Migrate(_ => { });
+
+        Assert.Equal("allowed to ask", Bridge.Mcp.Public.MobilePage.ElevationLineFor(db, "standard"));
+        Assert.Empty(Bridge.Mcp.Public.MobilePage.GroupsOff(db, "standard"));
+
+        Bridge.Mcp.Security.ToolGroups.SetAllowed(db, "standard", "shell", false);
+        var off = Bridge.Mcp.Public.MobilePage.GroupsOff(db, "standard");
+        Assert.Equal(new[] { "shell" }, off);
+    }
+
+    [Fact]
     public async Task The_phone_says_whether_a_browser_is_attached()
     {
         // The phone is where the owner looks when he is away from the machine. "The agent cannot see a browser"

@@ -66,7 +66,14 @@ public sealed record MobileView(
     /// <summary>Whether a browser with the extension is attached, in the same words the dashboard card uses.
     /// The phone is where the owner looks when he is away from the machine, and "the agent cannot see a browser"
     /// is exactly the kind of thing he would otherwise discover by asking for something and getting nothing.</summary>
-    string BrowserLine = "");
+    string BrowserLine = "",
+    /// <summary>The two switches the owner would otherwise have to open the dashboard to check: whether a write
+    /// still waits for him, and whether tools that need administrator rights may ask. Read-only on this page -
+    /// changing either is a decision made at the machine, not a tap on a phone.</summary>
+    string ConfirmationsLine = "",
+    string ElevationLine = "",
+    /// <summary>Tool groups that are currently off, by name. Empty means every group is on.</summary>
+    IReadOnlyList<string>? GroupsOff = null);
 
 /// <summary>One file in the inbox, as the phone is allowed to see it: a name, a size, a time.</summary>
 public sealed record MobileInboxFile(string Name, long Bytes, string When);
@@ -1223,7 +1230,30 @@ public static class MobilePage
             Progress: progress,
             SetupLine: SetupLine(options, origin, throughTunnel, DateTimeOffset.UtcNow),
             QueueProblem: Bridge.Core.Security.MobileCommandStore.Problem(options.DataDirectory) ?? "",
-            BrowserLine: browser is null ? "" : BrowserLineFor(browser));
+            BrowserLine: browser is null ? "" : BrowserLineFor(browser),
+            ConfirmationsLine: confirmations.IsEnabled()
+                ? "on - a write waits for you"
+                : "off - writes run without asking",
+            ElevationLine: ElevationLineFor(db, runtime.ActiveProfile ?? ""),
+            GroupsOff: GroupsOff(db, runtime.ActiveProfile ?? ""));
+    }
+
+    /// <summary>Whether tools that need administrator rights may ask for them, as the phone states it.</summary>
+    public static string ElevationLineFor(BridgeDatabase db, string profile)
+    {
+        try { return new Bridge.Mcp.Security.ElevationGate(db).IsEnabled() ? "allowed to ask" : "refused"; }
+        catch (Exception) { return "unknown"; }
+    }
+
+    /// <summary>The groups the owner has turned off, by name. An empty list is every group on, which is the
+    /// install default: a page that shows "none off" and a page that cannot read the table look the same in a
+    /// count, so this returns names.</summary>
+    public static IReadOnlyList<string> GroupsOff(BridgeDatabase db, string profile)
+    {
+        var off = new List<string>();
+        foreach (var group in Bridge.Mcp.Security.ToolGroups.All)
+            if (!Bridge.Mcp.Security.ToolGroups.IsAllowed(db, profile, group)) off.Add(group);
+        return off;
     }
 
     /// <summary>How the phone says whether a browser is attached. One sentence, the same one the dashboard uses.</summary>
@@ -2435,6 +2465,20 @@ public static class MobilePage
         Row(html, "last action", view.LastAudit);
         Row(html, "waiting for you", view.Waiting == 0 ? "nothing" : view.Waiting + " request(s)", view.Waiting == 0 ? "" : "warn");
         html.Append("</dl></section>");
+
+        // The two switches, and the groups that are off. Read-only on purpose: the phone is where he checks,
+        // the machine is where he changes. A tap that turns off the confirmation gate would be a write path from
+        // a device that can be lost, and it is the one switch whose whole value is that it cannot be turned off
+        // by accident.
+        html.Append("<section class=\"card\"><h2>What is guarded</h2><dl class=\"kv\">");
+        Row(html, "confirmations", view.ConfirmationsLine,
+            view.ConfirmationsLine.StartsWith("on", StringComparison.Ordinal) ? "ok" : "bad");
+        Row(html, "administrator tools", view.ElevationLine,
+            view.ElevationLine.StartsWith("allowed", StringComparison.Ordinal) ? "ok" : "warn");
+        var groupsOff = view.GroupsOff ?? Array.Empty<string>();
+        Row(html, "tool groups off", groupsOff.Count == 0 ? "none" : string.Join(", ", groupsOff),
+            groupsOff.Count == 0 ? "ok" : "warn");
+        html.Append("</dl><p class=\"empty\">Change these on the machine: the dashboard's Permissions tab.</p></section>");
 
         if (view.Notes.Count > 0)
         {
