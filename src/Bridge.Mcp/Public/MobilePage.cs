@@ -2184,7 +2184,7 @@ public static class MobilePage
         .who span{font-size:12.5px;color:var(--dim)}
         .badge{flex:0 0 auto;min-width:26px;height:26px;border-radius:999px;background:var(--warn);color:#1a1205;
         font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 8px}
-        .tabs{position:sticky;top:0;z-index:4;display:flex;gap:7px;overflow-x:auto;padding:9px 0 8px;margin:0 -14px;
+        .tabs{position:sticky;top:calc(env(safe-area-inset-top) + 58px);z-index:4;display:flex;gap:7px;overflow-x:auto;padding:9px 0 8px;margin:0 -14px;
         padding-left:14px;padding-right:14px;background:rgba(14,17,20,.92);border-bottom:1px solid var(--line);
         -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);scrollbar-width:none}
         .tabs::-webkit-scrollbar{display:none}

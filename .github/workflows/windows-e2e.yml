@@ -822,4 +822,5 @@ jobs:
           path: |
             ${{ runner.temp }}/mobile-page.png
             ${{ runner.temp }}/mobile-page-full.png
+            ${{ runner.temp }}/mobile-page-scrolled.png
           if-no-files-found: warn

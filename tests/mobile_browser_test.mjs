@@ -173,11 +173,32 @@ try {
   check(afterScroll.hash === '#actions' || afterScroll.y > beforeScroll,
     'a chip moves the page instead of only the address', JSON.stringify({ beforeScroll, afterScroll }));
 
+  // Scrolled down, the bar has to stay under the header rather than slide behind it. Both are sticky at the
+  // top of the page, so the bar's offset is the header's height and nothing else - and a bar that hides
+  // behind the header is a bar that exists only when the page is already at the top.
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await page.waitForTimeout(400);
+  const stuck = await page.evaluate(() => {
+    const nav = document.querySelector('nav.tabs');
+    const header = document.querySelector('header.bar');
+    if (!nav || !header) return null;
+    const bar = nav.getBoundingClientRect();
+    const head = header.getBoundingClientRect();
+    return { barTop: Math.round(bar.top), headerBottom: Math.round(head.bottom), height: Math.round(bar.height) };
+  });
+  check(stuck && stuck.barTop >= stuck.headerBottom - 1 && stuck.barTop <= stuck.headerBottom + 12,
+    'scrolled down, the bar stays right under the header instead of behind it', JSON.stringify(stuck));
+
   // A picture of the page as a phone draws it, so the next change to this layout is compared against what
   // it looked like rather than against a memory of it. Written next to the run and uploaded by the job.
   const shot = process.env.MOBILE_SHOT || 'mobile-page.png';
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(300);
+  await page.screenshot({ path: shot.replace(/\.png$/, '-scrolled.png') });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    const nav = document.querySelector('nav.tabs');
+    if (nav) nav.scrollLeft = 0;                    // the chip click above scrolled the bar itself
+  });
+  await page.waitForTimeout(400);
   await page.screenshot({ path: shot });
   await page.screenshot({ path: shot.replace(/\.png$/, '-full.png'), fullPage: true });
   console.log('ok   the page was photographed :: ' + shot);
