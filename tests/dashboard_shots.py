@@ -71,16 +71,33 @@ def tab_shots(evidence):
     return shots
 
 
+# The comparison is done on a coarse grid, not pixel by pixel.
+#
+# These tabs show live values - the clock, an uptime, a port, how many requests are waiting - so two runs of the
+# same unchanged layout differ in a few hundred characters. At full resolution that is enough to move a tab 30%
+# and turn a green product red for a reason nobody can act on, which is what happened on 30 December
+# (run 52837879555: tabs 04, 07, 08, 09, 10 and 12 "moved" while the layout was identical).
+#
+# Downsampled by eight, a changed digit is a fraction of one block and disappears into the noise, while a card
+# that lost its padding, a tab that came up empty or a table that shifted under the fold still moves whole blocks.
+GRID = 8
+
+
 def difference(before_path, after_path):
-    """The share of pixels that differ, as a percentage, on the overlapping area."""
+    """The share of coarse blocks that differ, as a percentage, on the overlapping area."""
     before = Image.open(before_path).convert("L")
     after = Image.open(after_path).convert("L")
     if before.size != after.size:
         return 100.0, "size changed %s -> %s" % (before.size, after.size)
-    diff = ImageChops.difference(before, after)
-    # A one-level difference is compression noise; anything above it is a pixel that really changed.
-    significant = sum(1 for value in diff.getdata() if value > 8)
-    total = before.size[0] * before.size[1]
+
+    size = (max(1, before.size[0] // GRID), max(1, before.size[1] // GRID))
+    small_before = before.resize(size, Image.BOX)
+    small_after = after.resize(size, Image.BOX)
+    diff = ImageChops.difference(small_before, small_after)
+    # After averaging a block, compression noise and a single changed glyph are a couple of levels; a moved or
+    # missing block is tens.
+    significant = sum(1 for value in diff.getdata() if value > 12)
+    total = size[0] * size[1]
     return (significant * 100.0 / total if total else 0.0), ""
 
 
