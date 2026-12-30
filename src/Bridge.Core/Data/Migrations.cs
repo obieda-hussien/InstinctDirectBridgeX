@@ -219,6 +219,20 @@ public static class Migrations
                 allowed INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (profile_id, group_name)
             );
+            """),
+        new(9, "chat", """
+            -- The conversation the owner and an agent have on this machine, kept here rather than only in a
+            -- client: an agent that speaks MCP, a script on the command line and the dashboard all read and
+            -- write the same thread, and a message that only exists in one client's memory is a message the
+            -- other doors cannot see.
+            CREATE TABLE IF NOT EXISTS chat_message (
+                id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                author TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_chat_thread ON chat_message(thread_id, created_at DESC);
             """)
     };
 

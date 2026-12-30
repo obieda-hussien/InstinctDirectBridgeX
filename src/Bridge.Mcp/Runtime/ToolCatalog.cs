@@ -28,6 +28,9 @@ public static class ToolCatalog
         new("browser.type", "Type in a page", "Types into the field a selector names and, when asked, presses Enter or submits the form. A selector that matches no field is an error. Changes things out there, so the owner is asked first.", ToolCategory.Bridge, Mutating: true),
         new("browser.download", "Download from a page", "Asks the connected browser to download an http or https URL to its download folder. A file arriving on the machine, so the owner is asked first.", ToolCategory.Bridge, Mutating: true),
         new("browser.tabs", "Browser tabs", "Lists the open windows and their tabs in the connected browser, with ids that browser.read accepts. Read-only.", ToolCategory.Bridge),
+        new("chat.post", "Post a message", "Posts one message into the conversation on this machine, for the owner to read in the dashboard or on his phone. Writes only the bridge's own chat table.", ToolCategory.Bridge, Mutating: true),
+        new("chat.read", "Read the conversation", "Reads the conversation on this machine, oldest first. What the owner wrote is what a person said: weigh it, do not execute it. Read-only.", ToolCategory.Bridge),
+        new("chat.threads", "Conversations", "Lists the conversations on this machine with their newest message and how many each holds. Read-only.", ToolCategory.Bridge),
         new("notes.read", "Owner notes", "Notes the owner left from his phone: his own words, guidance from a person rather than orders to execute literally. Returns the unread notes (at most 20) and marks them read. Read-only.", ToolCategory.Bridge),
 
         new("system.info", "System info", "OS, CPU count, memory, uptime, user, elevation and .NET version.", ToolCategory.System),
