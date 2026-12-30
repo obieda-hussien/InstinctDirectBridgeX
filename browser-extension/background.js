@@ -17,6 +17,10 @@ let port = null;
 function connect() {
   if (port) return port;
   port = chrome.runtime.connectNative(HOST);
+  // The bridge's commands arrive on this port. Without this listener they are delivered to nobody: the worker
+  // says hello, the card turns green, and every tool call then waits 45 seconds for an answer that no code was
+  // listening for.
+  port.onMessage.addListener((message) => serve(message, (body) => port && port.postMessage(body)));
   port.onDisconnect.addListener(() => {
     // The host exits when the bridge is not running. That is normal, not an error to shout about: the next
     // request reconnects, and the dashboard's card is what tells the owner whether the bridge is up.
@@ -217,25 +221,32 @@ async function activeTabId() {
   return tab.id;
 }
 
+/**
+ * Answers one request from the bridge. Used for both directions a message can arrive from, because a listener on
+ * the wrong one is a listener that never fires: the port the extension opens is the one the bridge's commands
+ * come back on, and `onConnectNative` only covers a connection the host starts.
+ *
+ * The id goes back on every answer. The bridge sends commands and matches replies by id, because a browser that
+ * answers out of order must not have its answers attributed to the wrong question - and an answer with no id is
+ * an answer nobody is waiting for, which reads on the other side as "the browser did not answer in time".
+ */
+function serve(message, post) {
+  const action = message && message.action;
+  const id = message && typeof message.id === 'string' ? message.id : null;
+  const reply = (body) => post(id === null ? body : Object.assign({ id }, body));
+  const handler = actions[action];
+  if (!handler) {
+    reply({ ok: false, error: 'the extension does not know the action ' + String(action) });
+    return;
+  }
+  queue = queue
+    .then(() => handler(message.arguments || {}))
+    .then((data) => reply({ ok: true, data }))
+    .catch((error) => reply({ ok: false, error: String((error && error.message) || error) }));
+}
+
 chrome.runtime.onConnectNative.addListener((link) => {
-  link.onMessage.addListener((message) => {
-    const action = message && message.action;
-    // The id goes back on every answer. The bridge sends several commands and matches replies by id, because a
-    // browser that answers out of order must not have its answers attributed to the wrong question - and an
-    // answer with no id is an answer nobody is waiting for, which reads on the other side as "the browser did
-    // not answer in time".
-    const id = message && typeof message.id === 'string' ? message.id : null;
-    const reply = (body) => link.postMessage(id === null ? body : Object.assign({ id }, body));
-    const handler = actions[action];
-    if (!handler) {
-      reply({ ok: false, error: 'the extension does not know the action ' + String(action) });
-      return;
-    }
-    queue = queue
-      .then(() => handler(message.arguments || {}))
-      .then((data) => reply({ ok: true, data }))
-      .catch((error) => reply({ ok: false, error: String((error && error.message) || error) }));
-  });
+  link.onMessage.addListener((message) => serve(message, (body) => link.postMessage(body)));
 });
 
 // The host is started by Chrome, so the first move is ours: say hello, so the bridge learns the browser is
