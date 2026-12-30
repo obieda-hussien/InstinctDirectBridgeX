@@ -43,7 +43,7 @@ public sealed class LogSanitizerTests
         Assert.DoesNotContain("544c9df3db8c0f7a9b1c2d3e4f5a6b7c", hex);
         Assert.Contains("[redacted]", hex);
 
-        var jwt = LogSanitizer.Line("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl");
+        var jwt = LogSanitizer.Line("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl"); // secrets: allow jwt
         Assert.DoesNotContain("eyJhbGciOiJIUzI1NiJ9", jwt);
     }
 
