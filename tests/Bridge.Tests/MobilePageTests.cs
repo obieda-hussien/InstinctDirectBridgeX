@@ -942,4 +942,68 @@ public sealed class MobilePageTests : IDisposable
         Assert.Contains("&lt;script&gt;", html);
         Assert.Contains("2 request(s)", html);
     }
+    [Fact]
+    public void A_public_bridge_says_so_even_when_nothing_is_waiting()
+    {
+        // The banner used to sit inside the "something is waiting" branch, so the state that most needs
+        // saying - this bridge is reachable from the internet right now - was silent whenever the queue was
+        // empty. A phone opened to check one thing would show nothing at all about being exposed.
+        var view = new MobileView(
+            DeviceName: "this machine", Version: "1.17.0", UptimeSeconds: 600, ListeningOn: "https://127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 70, TunnelUp: true, TunnelUrl: "https://quiet-otter.trycloudflare.com",
+            OmniLine: "", LastAudit: "just now", Waiting: 0, ThroughTunnel: false,
+            Notes: Array.Empty<MobileNote>(), Approvals: Array.Empty<MobileApprovalRow>(),
+            Sessions: Array.Empty<MobileSession>(), Devices: Array.Empty<MobileDevice>(),
+            Actions: Array.Empty<MobileAction>(),
+            TunnelSince: "12:01", TunnelCloses: "13:01");
+
+        var html = MobilePage.Render(view);
+
+        Assert.Contains("Reachable from the internet", html);
+        Assert.Contains("quiet-otter.trycloudflare.com", html);
+        Assert.Contains("closes by itself at 13:01", html);
+    }
+
+    [Fact]
+    public void The_section_bar_only_points_at_sections_that_are_on_the_page()
+    {
+        // The bar is the dashboard's tabs on a phone. A chip that leads nowhere reads as an empty view
+        // rather than a missing one, so every href is checked against an id in the same document - and a
+        // page with only one section gets no bar at all, because a bar with one chip is decoration.
+        var view = new MobileView(
+            DeviceName: "this machine", Version: "1.17.0", UptimeSeconds: 600, ListeningOn: "https://127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 70, TunnelUp: true, TunnelUrl: "https://quiet-otter.trycloudflare.com",
+            OmniLine: "", LastAudit: "just now", Waiting: 1, ThroughTunnel: false,
+            Notes: Array.Empty<MobileNote>(),
+            Approvals: new[] { new MobileApprovalRow("req1234", "filesystem.delete", "C:\\tmp\\x.txt", "1m ago", "nonce-abc") },
+            Sessions: Array.Empty<MobileSession>(), Devices: Array.Empty<MobileDevice>(),
+            Actions: new[] { new MobileAction("10:00:00", "cli", "tool call", "shell.run", "allowed", "dir") },
+            Files: new[] { new MobileInboxFile("report.pdf", 1234, "1m ago") },
+            Conversation: new[] { new MobileChatLine("agent", "2m ago", "done") });
+
+        var html = MobilePage.Render(view);
+
+        Assert.Contains("class=\"tabs\"", html);
+        Assert.Contains("href=\"#waiting\">waiting <b>1</b>", html);
+        var chips = System.Text.RegularExpressions.Regex.Matches(html, "href=\"#([a-z]+)\"");
+        Assert.True(chips.Count >= 4, "expected a chip per rendered section, saw " + chips.Count);
+        foreach (System.Text.RegularExpressions.Match chip in chips)
+        {
+            Assert.Contains("id=\"" + chip.Groups[1].Value + "\"", html);
+        }
+
+        // Nothing waiting, no waiting chip: the bar follows what rendered, it does not advertise a queue
+        // that is empty.
+        var bare = new MobileView(
+            DeviceName: "this machine", Version: "1.17.0", UptimeSeconds: 600, ListeningOn: "https://127.0.0.1:8787",
+            Profile: "Standard", ToolsTotal: 70, TunnelUp: false, TunnelUrl: "",
+            OmniLine: "", LastAudit: "never", Waiting: 0, ThroughTunnel: false,
+            Notes: Array.Empty<MobileNote>(), Approvals: Array.Empty<MobileApprovalRow>(),
+            Sessions: Array.Empty<MobileSession>(), Devices: Array.Empty<MobileDevice>(),
+            Actions: Array.Empty<MobileAction>());
+        var bareHtml = MobilePage.Render(bare);
+        Assert.Contains("class=\"tabs\"", bareHtml);          // the bar is the tabs, it is always there
+        Assert.DoesNotContain("href=\"#waiting\"", bareHtml);   // but a chip only for a card that is on the page
+        Assert.DoesNotContain("href=\"#exposure\"", bareHtml);
+    }
 }

@@ -2184,7 +2184,15 @@ public static class MobilePage
         .who span{font-size:12.5px;color:var(--dim)}
         .badge{flex:0 0 auto;min-width:26px;height:26px;border-radius:999px;background:var(--warn);color:#1a1205;
         font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 8px}
+        .tabs{position:sticky;top:0;z-index:4;display:flex;gap:7px;overflow-x:auto;padding:9px 0 8px;margin:0 -14px;
+        padding-left:14px;padding-right:14px;background:rgba(14,17,20,.92);border-bottom:1px solid var(--line);
+        -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);scrollbar-width:none}
+        .tabs::-webkit-scrollbar{display:none}
+        .tabs a{flex:0 0 auto;text-decoration:none;color:var(--dim);font-size:12.5px;letter-spacing:.04em;
+        text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:5px 11px;background:var(--card)}
+        .tabs a b{color:#1a1205;background:var(--warn);border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}
         .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:12px 0}
+        .card:target{outline:2px solid var(--accent);outline-offset:2px}
         .card h2{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;font-weight:600;
         letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
         .count{background:var(--warn);color:#1a1205;border-radius:999px;padding:1px 8px;font-size:11px;letter-spacing:0}
@@ -2326,13 +2334,21 @@ public static class MobilePage
         html.Append("</header><main class=\"wrap\">");
         html.Append("<div class=\"hint\" id=\"key-state\">checking this browser for a signing key...</div>");
 
-        // The thing that is waiting for an answer goes first: it is the only reason to open this page.
-        if (view.Approvals.Count > 0)
-        {
+        // The sections this page actually rendered, so the bar below can only ever point at one of them. A
+        // chip that leads nowhere is worse than no chip: it looks like a view that is empty rather than one
+        // that is not there.
+        var chips = new List<(string Id, string Label, string Count)>();
+        var navAt = html.Length;
+
         // A public address is the one state a person must not have to go looking for. It sits above
         // everything else, names the host, and says when it closes by itself.
+        //
+        // It used to be nested inside the "something is waiting" branch, so a bridge that was open to the
+        // internet with nothing pending showed no banner at all - the state that most needs saying was the
+        // one state that could stay silent.
         if (view.TunnelUp)
         {
+            chips.Add(("exposure", "public", ""));
             html.Append("<section class=\"card\" id=\"exposure\"><h2>Reachable from the internet</h2>")
                 .Append("<p class=\"ask\">This bridge is public right now at <code>")
                 .Append(H(ShortHost(view.TunnelUrl))).Append("</code>.</p>")
@@ -2343,6 +2359,10 @@ public static class MobilePage
             html.Append("</p></section>");
         }
 
+        // The thing that is waiting for an answer goes first: it is the only reason to open this page.
+        if (view.Approvals.Count > 0)
+        {
+            chips.Add(("waiting", "waiting", view.Approvals.Count.ToString()));
             html.Append("<section class=\"card\" id=\"waiting\"><h2>Waiting for you <span class=\"count\">")
                 .Append(view.Approvals.Count).Append("</span></h2>");
             foreach (var approval in view.Approvals)
@@ -2369,7 +2389,8 @@ public static class MobilePage
 
         if (view.Progress is { Count: > 0 })
         {
-            html.Append("<section class=\"card\"><h2>What it is doing</h2>");
+            chips.Add(("doing", "doing", ""));
+            html.Append("<section class=\"card\" id=\"doing\"><h2>What it is doing</h2>");
             foreach (var task in view.Progress)
             {
                 html.Append("<div class=\"task\"><div class=\"head\"><span class=\"pill ").Append(StateClass(task.State))
@@ -2417,6 +2438,7 @@ public static class MobilePage
         // used. Only shown when there is a live code and the page is not being read through the tunnel.
         if (view.SetupLine.Length > 0)
         {
+            chips.Add(("handoff", "pair", ""));
             html.Append("<section class=\"card\" id=\"handoff\"><h2>Hand this to your agent</h2>")
                 .Append("<p class=\"hint\">Paste this to the agent you want to connect. It reads the document "
                     + "and pairs with the code, once.</p>")
@@ -2433,6 +2455,7 @@ public static class MobilePage
         // The composer. This is what makes the phone a place work starts from rather than a window: the
         // owner types what he wants, the agent on this machine picks it up with the ordinary tools under the
         // ordinary gate, and the answer comes back here. The bridge itself never reads this text as an order.
+        chips.Add(("commands", "ask", ""));
         html.Append("<section class=\"card\" id=\"commands\"><h2>Ask the computer</h2>");
         html.Append("<form method=\"post\" action=\"").Append(Path).Append("/command\" class=\"noteform\">")
             .Append("<textarea name=\"text\" rows=\"3\" maxlength=\"").Append(Bridge.Core.Security.MobileCommandStore.MaxText.ToString())
@@ -2494,7 +2517,8 @@ public static class MobilePage
             html.Append("</section>");
         }
 
-        html.Append("<section class=\"card\"><h2>State</h2><dl class=\"kv\">");
+        chips.Add(("state", "state", ""));
+        html.Append("<section class=\"card\" id=\"state\"><h2>State</h2><dl class=\"kv\">");
         Row(html, "listening on", view.ListeningOn);
         Row(html, "profile", view.Profile);
         Row(html, "tools", view.ToolsTotal.ToString());
@@ -2512,7 +2536,8 @@ public static class MobilePage
         // the machine is where he changes. A tap that turns off the confirmation gate would be a write path from
         // a device that can be lost, and it is the one switch whose whole value is that it cannot be turned off
         // by accident.
-        html.Append("<section class=\"card\"><h2>What is guarded</h2><dl class=\"kv\">");
+        chips.Add(("guarded", "guarded", ""));
+        html.Append("<section class=\"card\" id=\"guarded\"><h2>What is guarded</h2><dl class=\"kv\">");
         Row(html, "confirmations", view.ConfirmationsLine,
             view.ConfirmationsLine.StartsWith("on", StringComparison.Ordinal) ? "ok" : "bad");
         Row(html, "administrator tools", view.ElevationLine,
@@ -2535,7 +2560,8 @@ public static class MobilePage
 
         if (view.Conversation is { Count: > 0 })
         {
-            html.Append("<section class=\"card\"><h2>Conversation</h2>");
+            chips.Add(("chat", "chat", ""));
+            html.Append("<section class=\"card\" id=\"chat\"><h2>Conversation</h2>");
             foreach (var line in view.Conversation)
                 html.Append("<div class=\"req\"><p class=\"ask\" dir=\"auto\">").Append(H(line.Text))
                     .Append("</p><div class=\"meta\">").Append(H(line.Author)).Append(" &middot; ")
@@ -2555,7 +2581,8 @@ public static class MobilePage
             html.Append("</section>");
         }
 
-        html.Append("<section class=\"card\"><h2>Sessions</h2>");
+        chips.Add(("sessions", "sessions", ""));
+        html.Append("<section class=\"card\" id=\"sessions\"><h2>Sessions</h2>");
         if (view.Sessions.Count == 0) html.Append("<p class=\"empty\">Nothing is running right now.</p>");
         foreach (var session in view.Sessions)
         {
@@ -2600,6 +2627,7 @@ public static class MobilePage
 
         // Files from the phone go to the inbox the owner already opens. One file, a name the inbox policy
         // checks, nothing overwritten, and the newest few listed back so he can see it landed.
+        chips.Add(("files", "files", ""));
         html.Append("<section class=\"card\" id=\"files\"><h2>Send a file to the computer</h2>")
             .Append("<form method=\"post\" action=\"").Append(Path).Append("/upload\" enctype=\"multipart/form-data\" class=\"noteform\">")
             .Append("<input type=\"file\" name=\"file\" required>")
@@ -2626,7 +2654,8 @@ public static class MobilePage
             .Append("<p class=\"hint\">On an iPhone, add this page to the Home Screen first: iOS only allows "
                 + "notifications for an installed web app.</p></section>");
 
-        html.Append("<section class=\"card\"><h2>Last actions</h2>");
+        chips.Add(("actions", "actions", ""));
+        html.Append("<section class=\"card\" id=\"actions\"><h2>Last actions</h2>");
         if (view.Actions.Count == 0) html.Append("<p class=\"empty\">Nothing has happened yet.</p>");
         foreach (var action in view.Actions)
         {
@@ -2639,7 +2668,26 @@ public static class MobilePage
             html.Append("</div><div class=\"meta\">").Append(H(action.Decision))
                 .Append(action.Detail.Length == 0 ? "" : " " + H(action.Detail)).Append("</div></div>");
         }
-        html.Append("</section></main>");
+        html.Append("</section>");
+
+        // The dashboard has tabs. A phone gets the same thing as a bar that stays at the top while the page
+        // scrolls, because sixteen cards in one column is a page where the owner scrolls past the thing he
+        // opened it for. Only sections that rendered get a chip, and the waiting count rides on its own chip
+        // so it is visible from anywhere on the page.
+        if (chips.Count > 1)
+        {
+            var bar = new StringBuilder("<nav class=\"tabs\" aria-label=\"sections\">");
+            foreach (var chip in chips)
+            {
+                bar.Append("<a href=\"#").Append(chip.Id).Append("\">").Append(H(chip.Label));
+                if (chip.Count.Length > 0) bar.Append(" <b>").Append(H(chip.Count)).Append("</b>");
+                bar.Append("</a>");
+            }
+            bar.Append("</nav>");
+            html.Insert(navAt, bar.ToString());
+        }
+
+        html.Append("</main>");
         html.Append("<footer>read and answer &middot; refreshed every 5 seconds</footer>");
         return html.ToString();
     }
