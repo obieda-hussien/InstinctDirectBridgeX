@@ -884,9 +884,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 }
                 else if (browser.ExtensionInstalled is false)
                 {
-                    BrowserState = "not installed";
-                    BrowserFolder = "-";
-                    BrowserHint = "This install has no browser-extension folder. Reinstall the bridge.";
+                    // Not "not connected": there is nothing to connect yet. Said as the folder it looked in,
+                    // so a build run from a development directory reads as that rather than as a broken
+                    // install - and so the fix is the same sentence in both cases.
+                    BrowserState = "no extension folder";
+                    BrowserFolder = browser.ExtensionPath ?? "-";
+                    BrowserHint = "There is no browser-extension folder next to the bridge, so there is nothing "
+                        + "for a browser to load. A normal install puts it there; a development build copies it there.";
                 }
                 else
                 {

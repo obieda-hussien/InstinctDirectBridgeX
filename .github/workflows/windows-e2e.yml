@@ -117,11 +117,22 @@ jobs:
             if (git status --porcelain docs/dashboard) {
               git commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
               # The installer job pushes its own commit to main in the same run. The loser of that race
-              # rebases and tries again instead of turning a green product red.
+              # tries again instead of turning a green product red - but it regenerates rather than rebases:
+              # two commits that both changed the same PNGs conflict, and a conflicted tree is what made the
+              # next attempt die with "Pulling is not possible because you have unmerged files" instead of
+              # retrying. The pictures come from the evidence, so the loser rebuilds them on top of the winner.
               for ($attempt = 0; $attempt -lt 3; $attempt++) {
                 git push
                 if ($LASTEXITCODE -eq 0) { break }
-                git pull --rebase --autostash
+                git rebase --abort 2>$null
+                git fetch origin
+                git reset --hard origin/main
+                python tests/dashboard_shots.py --evidence $dash --out docs/dashboard --update
+                if ($LASTEXITCODE -ne 0) { throw "saving the dashboard pictures failed on retry ($LASTEXITCODE)" }
+                git add docs/dashboard
+                if (git status --porcelain docs/dashboard) {
+                  git commit -m "dashboard pictures: the tabs as they render at ${{ github.sha }} [skip ci]"
+                }
               }
               if ($LASTEXITCODE -ne 0) { throw "could not push the dashboard pictures" }
               Write-Host "committed the dashboard pictures for ${{ github.sha }}"
@@ -256,7 +267,17 @@ jobs:
           for ($attempt = 0; $attempt -lt 3; $attempt++) {
             git push
             if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
-            git pull --rebase --autostash
+            # Same reason as the dashboard job: a conflicted rebase leaves a tree no later attempt can pull
+            # into. The line is generated from the artifact, so it is regenerated on top of the winner.
+            git rebase --abort 2>$null
+            git fetch origin
+            git reset --hard origin/main
+            python installer/update-sums.py --version $version --file $file
+            if ($LASTEXITCODE -ne 0) { throw "updating docs/SHA256SUMS.txt failed on retry ($LASTEXITCODE)" }
+            git add docs/SHA256SUMS.txt
+            if (git status --porcelain docs/SHA256SUMS.txt) {
+              git commit -m "checksums: $version, written by the run that built it [skip ci]"
+            }
           }
           # A refused push (the wrong token permission) and a lost race look the same on the first line and
           # not on the last: the retry loop must not turn a permission error into a green step.
