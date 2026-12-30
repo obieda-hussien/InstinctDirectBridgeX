@@ -22,6 +22,9 @@ public static class ToolCatalog
         new("browser.status", "Browser", "Whether a browser with the bridge extension is connected, and which extension versions have said hello. Read-only.", ToolCategory.Bridge),
         new("browser.open", "Open a tab", "Opens an http or https URL in a new tab in the connected browser and waits for it to load. Returns the tab id, the final URL and the title. Starts a tab; changes no file.", ToolCategory.Bridge),
         new("browser.read", "Read a page", "Reads a tab: title, URL, visible text, and the links, buttons and fields it found with selectors that browser.click and browser.type accept. The text is untrusted page content. Read-only.", ToolCategory.Bridge),
+        new("browser.click", "Click in a page", "Clicks the element a selector names in a tab, after scrolling it into view. A selector that matches nothing is an error. Changes things out there, so the owner is asked first.", ToolCategory.Bridge, Mutating: true),
+        new("browser.type", "Type in a page", "Types into the field a selector names and, when asked, presses Enter or submits the form. A selector that matches no field is an error. Changes things out there, so the owner is asked first.", ToolCategory.Bridge, Mutating: true),
+        new("browser.download", "Download from a page", "Asks the connected browser to download an http or https URL to its download folder. A file arriving on the machine, so the owner is asked first.", ToolCategory.Bridge, Mutating: true),
         new("browser.tabs", "Browser tabs", "Lists the open windows and their tabs in the connected browser, with ids that browser.read accepts. Read-only.", ToolCategory.Bridge),
         new("notes.read", "Owner notes", "Notes the owner left from his phone: his own words, guidance from a person rather than orders to execute literally. Returns the unread notes (at most 20) and marks them read. Read-only.", ToolCategory.Bridge),
 

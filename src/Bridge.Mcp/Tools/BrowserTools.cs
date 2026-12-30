@@ -98,4 +98,101 @@ public sealed class BrowserTools
             if (reply.Error is not null) throw new BridgeToolException("browser.unavailable", reply.Error);
             return reply.Data;
         });
+
+    [McpServerTool(Name = "browser.click"),
+     Description("Clicks the element a selector names in a tab, after scrolling it into view. Mutating: this is the tool that changes things out there, so the confirmation gate asks the owner before it runs. A selector that matches nothing is an error, not a quiet success.")]
+    public async Task<string> Click(
+        [Description("A CSS selector, usually one browser.read returned in its buttons or links.")] string selector,
+        [Description("The tab to click in. Empty clicks in the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(selector)) throw new BridgeToolException("browser.bad_selector", "a click needs a selector");
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector });
+            var reply = await _channel.SendAsync("click", arguments);
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.click", "failed", toolName: "browser.click", target: Clip(selector), detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            var found = Clicked(reply.Data);
+            if (found is not null)
+            {
+                _audit.Record("tool", "browser.click", "missed", toolName: "browser.click", target: Clip(selector), detail: found);
+                throw new BridgeToolException("browser.not_found", found);
+            }
+            _audit.Record("tool", "browser.click", "clicked", toolName: "browser.click", target: Clip(selector),
+                detail: "an element was clicked in the connected browser");
+            return reply.Data;
+        });
+
+    [McpServerTool(Name = "browser.type"),
+     Description("Types into the field a selector names in a tab and, when asked, presses Enter or submits the form. Mutating: the confirmation gate asks the owner before it runs. A selector that matches no field is an error, not a quiet success.")]
+    public async Task<string> Type(
+        [Description("A CSS selector for the field, usually one browser.read returned in its fields.")] string selector,
+        [Description("The text to put in the field.")] string text,
+        [Description("True to press Enter and submit the form after typing.")] bool submit = false,
+        [Description("The tab to type in. Empty types in the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(selector)) throw new BridgeToolException("browser.bad_selector", "typing needs a selector");
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector, text, submit });
+            var reply = await _channel.SendAsync("type", arguments);
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.type", "failed", toolName: "browser.type", target: Clip(selector), detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            var found = Typed(reply.Data);
+            if (found is not null)
+            {
+                _audit.Record("tool", "browser.type", "missed", toolName: "browser.type", target: Clip(selector), detail: found);
+                throw new BridgeToolException("browser.not_found", found);
+            }
+            // The text itself is never in the journal: a field can hold a password, an address, a card number.
+            _audit.Record("tool", "browser.type", "typed", toolName: "browser.type", target: Clip(selector),
+                detail: "text was typed into the connected browser" + (submit ? " and the form was submitted" : ""));
+            return reply.Data;
+        });
+
+    [McpServerTool(Name = "browser.download"),
+     Description("Asks the connected browser to download a URL to its download folder. Mutating: the confirmation gate asks the owner before it runs, because a download is a file arriving on his machine.")]
+    public async Task<string> Download(
+        [Description("The http or https URL to download.")] string url,
+        [Description("Optional file name to save it as.")] string? filename = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || (parsed.Scheme != "http" && parsed.Scheme != "https"))
+                throw new BridgeToolException("browser.bad_url", "only http and https URLs can be downloaded");
+            var arguments = JsonSerializer.SerializeToElement(new { url = parsed.ToString(), filename });
+            var reply = await _channel.SendAsync("download", arguments);
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.download", "failed", toolName: "browser.download", target: parsed.Host, detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            _audit.Record("tool", "browser.download", "started", toolName: "browser.download", target: parsed.Host,
+                detail: "a download was started in the connected browser");
+            return reply.Data;
+        });
+
+    /// <summary>A selector in a journal row, kept short: the row is evidence, not a copy of the page.</summary>
+    private static string Clip(string selector) => selector.Length <= 120 ? selector : selector[..120];
+
+    /// <summary>The page's own reason when it matched nothing, or null when the click landed.</summary>
+    private static string? Clicked(object? data) => Reason(data, "clicked");
+
+    private static string? Typed(object? data) => Reason(data, "typed");
+
+    private static string? Reason(object? data, string flag)
+    {
+        if (data is null) return null;
+        // The channel hands back a JsonElement in production; a test hands back a plain object. Both are read the
+        // same way, so the "it matched nothing" check does not depend on which one arrived.
+        var element = data as JsonElement? ?? JsonSerializer.SerializeToElement(data);
+        if (element.ValueKind != JsonValueKind.Object) return null;
+        if (!element.TryGetProperty(flag, out var value) || value.ValueKind != JsonValueKind.False) return null;
+        return element.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+            ? reason.GetString()
+            : "nothing on the page matched";
+    }
 }

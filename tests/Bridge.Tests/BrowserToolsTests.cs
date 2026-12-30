@@ -126,4 +126,56 @@ public class BrowserToolsTests : IDisposable
             Assert.False(string.IsNullOrWhiteSpace(descriptor!.Description));
         }
     }
+
+    [Fact]
+    public void The_tools_that_change_something_out_there_are_marked_mutating_so_the_gate_asks()
+    {
+        // The catalog is what the confirmation gate reads. A tool that changes a page but is not marked here is
+        // a tool that runs without the owner hearing about it.
+        foreach (var name in new[] { "browser.click", "browser.type", "browser.download" })
+            Assert.True(ToolCatalog.Find(name)!.Mutating, name + " must be mutating");
+
+        foreach (var name in new[] { "browser.status", "browser.tabs", "browser.open", "browser.read" })
+            Assert.False(ToolCatalog.Find(name)!.Mutating, name + " reads and must not ask");
+    }
+
+    [Fact]
+    public async Task A_click_that_matches_nothing_is_an_error_and_says_so()
+    {
+        var channel = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { clicked = false, reason = "nothing on the page matches that selector" })
+        };
+        var answer = await Tools(channel).Click("#gone");
+
+        Assert.Contains("browser.not_found", answer);              // not a quiet success
+        Assert.Contains("nothing on the page matches", answer);
+        Assert.Equal(1, Rows());
+    }
+
+    [Fact]
+    public async Task Typing_never_writes_the_text_into_the_journal()
+    {
+        var channel = new FakeChannel { Reply = BrowserReply.Ok(new { typed = true, tag = "input" }) };
+        await Tools(channel).Type("#password", "hunter2-not-a-real-secret");
+
+        Assert.Equal("type", channel.Sent.Single().Action);
+        Assert.Equal("hunter2-not-a-real-secret", channel.Sent.Single().Arguments!.Value.GetProperty("text").GetString());
+
+        using var conn = _db.Open();
+        var detail = Bridge.Core.Data.Sql.ScalarString(conn,
+            "SELECT group_concat(coalesce(detail,'') || coalesce(target,''), ' ') FROM audit_event;");
+        Assert.DoesNotContain("hunter2", detail);                  // the row proves it happened, not what was typed
+        Assert.Contains("#password", detail);
+    }
+
+    [Fact]
+    public async Task A_download_that_is_not_a_web_address_is_refused_before_it_reaches_the_browser()
+    {
+        var channel = new FakeChannel();
+        var answer = await Tools(channel).Download("file:///C:/Users/me/secret.txt");
+
+        Assert.Contains("browser.bad_url", answer);
+        Assert.Empty(channel.Sent);
+    }
 }

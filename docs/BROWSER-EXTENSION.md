@@ -119,9 +119,18 @@ audit row.
 | `browser.open` | opens an http or https URL in a new tab, waits for load, returns tab id, final URL, title | read |
 | `browser.read` | title, URL, visible text and the links, buttons and fields with their selectors | read |
 
+| `browser.click` | clicks the element a selector names, after scrolling it into view | **mutating** |
+| `browser.type` | types into the field a selector names, optionally pressing Enter or submitting the form | **mutating** |
+| `browser.download` | asks the browser to download an http or https URL to its download folder | **mutating** |
+
 `browser.open` only accepts `http` and `https`. `file:`, `javascript:` and browser-internal schemes are refused
 before anything is asked of a browser, because a page opened from a local file is a way to read the disk through
 the browser.
+
+A selector that matches nothing is an error (`browser.not_found`), never a quiet success: an agent that reads
+"clicked" from a click that hit nothing will report work it did not do. The text `browser.type` writes is never
+in the journal, because a field can hold a password or a card number; the row says a field was typed into, and
+which selector, and nothing about what went into it.
 
 Reading a page is read-class on purpose: an agent that has to ask the owner for permission before it can look at
 a page will not use the browser, and a permission prompt answered fifty times a day is a prompt nobody reads.
