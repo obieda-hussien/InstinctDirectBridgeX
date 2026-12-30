@@ -173,7 +173,11 @@ public sealed class NativeHostTests
     [Fact]
     public async Task ABridgeThatIsNotRunningIsASentenceAndNotAnException()
     {
-        var answer = await BrowserPipe.CallAsync("status", null);
+        // A name nothing else in this process uses. The sentence is what is under test; asking on the shared
+        // name made the result depend on whether another test's server happened to be up at that moment, which
+        // is why this passed here and failed on the Linux runner.
+        var answer = await BrowserPipe.CallAsync("status", null,
+            pipeName: "instinct-bridge-test-" + Guid.NewGuid().ToString("N")[..12]);
         Assert.NotNull(answer.Error);
         Assert.Contains("not running", answer.Error);
     }
