@@ -229,7 +229,7 @@ jobs:
             $exe = "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe"
             $listed = & $exe --tools
             if ($LASTEXITCODE -ne 0) { throw "the CLI could not list the registry ($LASTEXITCODE)" }
-            if (-not ($listed -match "browser\.open")) { throw "the CLI's registry has no browser.open" }
+            if (-not ($listed -match 'browser\.open')) { throw "the CLI's registry has no browser.open" }
             Write-Host ("registry lines: " + ($listed | Measure-Object -Line).Lines)
 
             $skill = & $exe --skill
@@ -239,7 +239,7 @@ jobs:
             $calledExit = $LASTEXITCODE
             Write-Host $called
             if ($calledExit -ne 0) { throw "the CLI could not call bridge.status (exit $calledExit)" }
-            if (-not (($called | Out-String) -match "\"ok\": true")) { throw "the CLI call did not come back ok" }
+            if (-not (($called | Out-String) -match '"ok": true')) { throw "the CLI call did not come back ok" }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 40
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
