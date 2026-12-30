@@ -42,6 +42,14 @@ if (args.Contains("--native-host", StringComparer.OrdinalIgnoreCase) || Bridge.M
     return;
 }
 
+// The command line door: a person or a script on this machine, using the same registry as everybody else. It is
+// checked before the host is built because none of these modes start a server.
+if (Bridge.Server.CliMode.Wants(args))
+{
+    Environment.ExitCode = await Bridge.Server.CliMode.RunAsync(args);
+    return;
+}
+
 // The Windows host: mounts the shared bridge host and injects the Windows-only desktop engine.
 // Phase 3 adds the desktop engine registration here.
 var result = BridgeHost.Build(args, services =>
