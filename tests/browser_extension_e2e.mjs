@@ -100,26 +100,35 @@ async function waitForBrowser(seconds) {
 }
 
 /**
- * A mutating tool asks the owner before it runs, so the call is started and the answer is given while it waits -
- * exactly what the phone does. This is the gate, exercised rather than bypassed.
+ * A mutating tool asks the owner before it runs, and the owner's yes covers that exact request: the call is
+ * refused, the request appears on the owner's side, the owner approves, and the same call then runs. That is the
+ * flow the phone and the dashboard both use, so the e2e drives it the same way instead of switching the gate off.
  */
 async function callWithApproval(tool, args) {
-  const pending = callTool(tool, args);
-  for (let i = 0; i < 30; i++) {
+  const first = await callTool(tool, args);
+  const refused = first.parsed?.error?.detail ?? first.parsed?.reason ?? '';
+  check(`${tool} was refused until the owner answered`, first.parsed?.ok === false && String(refused).includes('confirmation'),
+    JSON.stringify(first.body).slice(0, 300));
+  if (first.parsed?.ok === true) return first;
+
+  let entry = null;
+  for (let i = 0; i < 40 && entry === null; i++) {
     const waiting = await admin('/confirmations');
-    const entry = (waiting.body?.waiting ?? []).find((w) => w.tool === tool);
-    if (entry) {
-      const answer = await admin(`/confirmations/${entry.id}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ decision: 'approve' })
-      });
-      check(`${tool} waited for the owner and the owner approved`, answer.status === 200, JSON.stringify(answer.body));
-      return pending;
-    }
-    await new Promise((r) => setTimeout(r, 500));
+    entry = (waiting.body?.waiting ?? []).find((w) => w.tool === tool) ?? null;
+    if (entry === null) await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`${tool} never asked for a confirmation`);
+  check(`${tool} is waiting for the owner, with its target`, entry !== null, 'no confirmation row appeared');
+  if (entry === null) return first;
+
+  const answer = await admin(`/confirmations/${entry.id}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: 'approve' })
+  });
+  check(`${tool} was approved by the owner`, answer.status === 200, JSON.stringify(answer.body));
+
+  // The same call, now covered by the owner's answer.
+  return callTool(tool, args);
 }
 
 // ---- the browser --------------------------------------------------------------------------------------
@@ -190,16 +199,14 @@ try {
   const buttons = (read.parsed?.data?.buttons ?? []).map((b) => b.selector);
   check('browser.read found the button and its selector', buttons.length > 0, JSON.stringify(buttons));
 
-  const clicked = await callWithApproval('browser.click', { selector: '#go', tabId });
-  const clickResult = await clicked;
+  const clickResult = await callWithApproval('browser.click', { selector: '#go', tabId });
   check('browser.click landed', clickResult.parsed?.ok === true, JSON.stringify(clickResult.body).slice(0, 400));
 
   const after = await callTool('browser.read', { tabId });
   check('the page really changed', (after.parsed?.data?.text ?? '').includes('BRIDGE-E2E-CLICKED'),
     (after.parsed?.data?.text ?? '').slice(0, 200));
 
-  const typed = await callWithApproval('browser.type', { selector: '#field', text: 'hello-e2e', tabId });
-  const typeResult = await typed;
+  const typeResult = await callWithApproval('browser.type', { selector: '#field', text: 'hello-e2e', tabId });
   check('browser.type landed', typeResult.parsed?.ok === true, JSON.stringify(typeResult.body).slice(0, 400));
 
   const echoed = await callTool('browser.read', { tabId });
