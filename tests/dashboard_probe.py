@@ -459,6 +459,21 @@ def main():
             time.sleep(1.2)
         return find_named(marker)
 
+    # The Chat tab gets its own capture, by name, before the walk.
+    #
+    # The walk is a cycle of twelve presses over a window that now has eight tabs, so which tabs it lands on
+    # depends on where it started - the Chat tab could go unphotographed for a whole run while the pictures still
+    # looked complete. A tab nobody captured is a tab nobody checked.
+    chat = {"reached": False, "empty_state": False}
+    chat["reached"] = go_to_tab("CONVERSATION", "Chat")
+    if chat["reached"]:
+        chat_entry = capture(token, handle, "chat-tab", report)
+        chat["empty_state"] = bool(chat_entry.get("ok"))
+        print(("PASS " if chat["empty_state"] else "FAIL ")
+              + "the Chat tab renders with its own heading :: frame=" + str(chat_entry.get("copied_to")))
+    else:
+        print("FAIL the Chat tab was never reached")
+
     confirmation["reached"] = go_to_tab("WAITING FOR YOU", "Permissions")
     target = os.path.join(DATA_DIR, "smoke", "confirmation-probe.txt")
     os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -906,7 +921,7 @@ def main():
         print("FAIL the Internet Access tab was never reached")
 
     json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet,
-               "confirmation": confirmation},
+               "confirmation": confirmation, "chat": chat},
               open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
     print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
     # Every check above prints its own PASS or FAIL; this is what makes a FAIL cost the job its green.
