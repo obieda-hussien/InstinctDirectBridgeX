@@ -897,20 +897,20 @@
                         <TextBlock Text="PAIR A CLIENT" Style="{StaticResource SectionTitle}" />
                         <!-- Where he actually pairs things, so the fingerprint is next to the code he types
                              beside it. No buttons here on purpose: this panel reports, the pairing code issues. -->
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,6,0,14">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" MinWidth="800" Margin="0,6,0,14">
                             <StackPanel>
                                 <TextBlock Text="OMNILINK DEVICE FINGERPRINT" Style="{StaticResource CardLabel}" />
                                 <TextBlock Text="{Binding OmniFingerprint}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBody}"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,6,0,4"
-                                           TextWrapping="Wrap" MaxWidth="520" />
-                                <TextBlock Text="{Binding OmniState}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" />
-                                <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" Margin="0,4,0,0" />
+                                           TextWrapping="Wrap" MaxWidth="760" />
+                                <TextBlock Text="{Binding OmniState}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" />
+                                <TextBlock Text="{Binding OmniHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
 
                         <!-- A key that is not approved is refused, so this list is the pairing step: the
                              device that asked is named, and the answer is per key. -->
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" MinWidth="800" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock Text="DEVICES WAITING TO BE PAIRED" Style="{StaticResource CardLabel}" />
                                 <ItemsControl ItemsSource="{Binding OmniPendingPeers}" Margin="0,8,0,0">
@@ -928,7 +928,7 @@
                                                     <StackPanel Grid.Column="0">
                                                         <TextBlock Text="{Binding PeerId}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}" />
                                                         <TextBlock Text="{Binding Fingerprint}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeSmall}"
-                                                                   TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
+                                                                   TextWrapping="Wrap" MaxWidth="760" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding Code}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
                                                     </StackPanel>
@@ -945,12 +945,12 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Text="{Binding OmniPeerHint}" Style="{StaticResource MutedText}"
-                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                                           TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
                         <!-- A paired device, and the one action that is about its connection rather than its
                              trust. The pin is what says "may connect"; this says "not right now". -->
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,0,0,14">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" MinWidth="800" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock Text="PAIRED DEVICES" Style="{StaticResource CardLabel}" />
                                 <ItemsControl ItemsSource="{Binding OmniPinnedPeers}" Margin="0,8,0,0">
@@ -978,15 +978,15 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Text="{Binding OmniSessionHint}" Style="{StaticResource MutedText}"
-                                           TextWrapping="Wrap" MaxWidth="560" Margin="0,4,0,0" />
+                                           TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" MinWidth="800">
                             <StackPanel>
                                 <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
                                 <TextBlock Text="{Binding PairingCode}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="{DynamicResource WeightBold}"
                                            Foreground="{DynamicResource AccentCyan}" Margin="0,6,0,4" />
-                                <TextBlock Text="{Binding PairingExpiry}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" />
+                                <TextBlock Text="{Binding PairingExpiry}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
                                     <Button Content="Create pairing code" Command="{Binding CreatePairingCommand}" Margin="0,0,8,0" />
                                     <!-- Mints a fresh code at click time and copies the whole prompt: without this the user
@@ -994,7 +994,7 @@
                                          to remove. -->
                                     <Button Content="Copy agent prompt" Command="{Binding CopyAgentPromptCommand}" />
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" Margin="0,10,0,0"
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,10,0,0"
                                            Text="Paste the code into the client once. It is single use, expires quickly, and issues the same bearer token the OAuth browser flow would." />
                             </StackPanel>
                         </Border>
@@ -1060,7 +1060,7 @@
                         </Border>
 
                         <TextBlock Text="PERMISSION PROFILE" Style="{StaticResource SectionTitle}" />
-                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" MinWidth="800">
                             <StackPanel>
                                 <TextBlock Text="ACTIVE PROFILE" Style="{StaticResource CardLabel}" />
                                 <!-- The item text is set in a template, not inherited. This window has an implicit
@@ -1077,7 +1077,7 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520"
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760"
                                            Text="Standard runs as your Windows user. Elevated adds audited UAC elevation for the three elevated tools. OwnerFullTrust removes per-tool restrictions. Changing this is written to the audit log." />
                             </StackPanel>
                         </Border>
@@ -1102,7 +1102,7 @@
                                                         <TextBlock Text="{Binding Tool}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeSmall}"
                                                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding Arguments}" Style="{StaticResource MutedText}"
-                                                                   TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
+                                                                   TextWrapping="Wrap" MaxWidth="760" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                     <Button Grid.Column="1" Content="Remove" Command="{Binding RemoveCommand}"
                                                             VerticalAlignment="Center" Margin="10,0,0,0" />
@@ -1114,15 +1114,15 @@
                                 <TextBlock Text="Name" Style="{StaticResource MutedText}" Margin="0,10,0,2" />
                                 <TextBox Text="{Binding SavedTaskName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource PanelBorder}"
-                                         MaxWidth="520" HorizontalAlignment="Left" />
+                                         MaxWidth="760" HorizontalAlignment="Left" />
                                 <TextBlock Text="Tool" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource PanelBorder}"
-                                         FontFamily="{DynamicResource FontMono}" MaxWidth="520" HorizontalAlignment="Left" />
+                                         FontFamily="{DynamicResource FontMono}" MaxWidth="760" HorizontalAlignment="Left" />
                                 <TextBlock Text="Arguments (JSON object, optional)" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource PanelBorder}"
-                                         FontFamily="{DynamicResource FontMono}" MaxWidth="520" HorizontalAlignment="Left" />
+                                         FontFamily="{DynamicResource FontMono}" MaxWidth="760" HorizontalAlignment="Left" />
                                 <Button Content="Save this task for the phone" Command="{Binding AddSavedTaskCommand}"
                                         HorizontalAlignment="Left" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding SavedTaskHint}" Style="{StaticResource MutedText}"
