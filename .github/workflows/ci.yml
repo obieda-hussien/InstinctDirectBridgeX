@@ -306,11 +306,12 @@ jobs:
           end=$(date +%s%N)
           echo "startup ms: $(( (end - start) / 1000000 ))"
           sleep 2
-          if [ -r "/proc/$pid/status" ]; then
-            grep VmRSS "/proc/$pid/status" || true
-          else
-            tasklist //FI "PID eq $pid" //FO LIST 2>/dev/null || true
-          fi
+          # Git Bash on Windows offers a /proc too, and its VmRSS is not the process's memory. The platform decides how
+          # the number is read, not whether a file happens to exist.
+          case "$(uname -s)" in
+            Linux*) grep VmRSS "/proc/$pid/status" || true ;;
+            *) tasklist //FI "PID eq $pid" //FO LIST 2>/dev/null || true ;;
+          esac
           kill "$pid" 2>/dev/null || true
 
   tunnel:
