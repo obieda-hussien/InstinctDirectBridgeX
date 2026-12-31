@@ -519,6 +519,26 @@ public sealed class ConfirmationGate
 
     public Pending? Find(string id) => id is not null && _pending.TryGetValue(id, out var p) ? p : null;
 
+    /// <summary>
+    /// A client was revoked while its requests were still waiting for the owner. They are answered as revoked, not
+    /// silently dropped: the card keeps them, marked, so the record says the write did not finish and why. Returns how
+    /// many were closed.
+    /// </summary>
+    public int CancelForClient(string? clientId)
+    {
+        if (string.IsNullOrWhiteSpace(clientId)) return 0;
+        var closed = 0;
+        foreach (var entry in _pending.Values.Where(p => p.State == "pending"
+                     && string.Equals(p.Client, clientId, StringComparison.Ordinal)).ToList())
+        {
+            var cancelled = entry with { State = "revoked" };
+            _pending[entry.Id] = cancelled;
+            Persist(cancelled);
+            closed++;
+        }
+        return closed;
+    }
+
     /// <summary>The owner said yes. The entry stays approved until the call comes back, once.</summary>
     public Pending? Approve(string id)
     {

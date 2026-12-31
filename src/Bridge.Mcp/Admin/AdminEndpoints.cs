@@ -380,14 +380,27 @@ public static class AdminEndpoints
             var oauth = app.Services.GetRequiredService<OAuthService>();
             var revoked = oauth.RevokeClient(id, DateTimeOffset.UtcNow);
             if (revoked is null) return Results.Json(new { error = "no such client" }, statusCode: 404);
+
+            // Deleting the token does not stop work that is already inside a tool, so the calls this client has running
+            // are cancelled here, and the requests of its still waiting for the owner are closed as revoked. Both counts
+            // are journalled: "it was revoked" and "what that stopped" are different facts.
+            var calls = (app.Services.GetService(typeof(Bridge.Mcp.Security.ClientCallRegistry))
+                as Bridge.Mcp.Security.ClientCallRegistry)?.Cancel(revoked.ClientId) ?? 0;
+            var waitingClosed = (app.Services.GetService(typeof(ConfirmationGate)) as ConfirmationGate)
+                ?.CancelForClient(revoked.ClientId) ?? 0;
+
             audit.Record("clients", "client.revoked", "revoked", target: revoked.ClientId,
-                detail: revoked.ClientName + " was revoked on this machine; its tokens stop working now");
+                detail: revoked.ClientName + " was revoked on this machine; its tokens stop working now"
+                        + (calls > 0 ? "; " + calls + " call(s) in flight were stopped and their writes did not finish" : "")
+                        + (waitingClosed > 0 ? "; " + waitingClosed + " waiting request(s) were closed" : ""));
             return Results.Json(new
             {
                 id = revoked.ClientId,
                 name = revoked.ClientName,
                 revoked = revoked.IsRevoked,
-                revokedAt = revoked.RevokedAt?.ToString("O")
+                revokedAt = revoked.RevokedAt?.ToString("O"),
+                stoppedCalls = calls,
+                closedRequests = waitingClosed
             });
         });
 
@@ -711,6 +724,7 @@ public static class AdminEndpoints
                         clientName = record?.ClientName,
                         clientKind = record?.Kind,
                         clientRevoked = record?.IsRevoked ?? false,
+                        state = p.State,
                         requestedAt = p.CreatedAt.ToString("O"),
                         expiresAt = p.ExpiresAt.ToString("O")
                     };

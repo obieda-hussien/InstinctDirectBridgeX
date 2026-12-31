@@ -229,6 +229,17 @@ public static class ToolGuard
             return;
         }
 
+        // Every call that reaches a tool is registered under its client, so a revocation can stop work that is already
+        // past the door. The request's own aborted token stays linked in, so a caller that hangs up still stops its work.
+        var registry = context.RequestServices.GetService(typeof(ClientCallRegistry)) as ClientCallRegistry;
+        IDisposable? registration = null;
+        if (registry is not null)
+        {
+            registration = registry.Register(client, context.RequestAborted, out var callToken);
+            context.RequestAborted = callToken;
+        }
+        using var registrationScope = registration;
+
         var stopwatch = Stopwatch.StartNew();
         var outcome = "ok";
         try

@@ -238,6 +238,8 @@ public static class BridgeHost
         // without a restart.
         builder.Services.AddSingleton<ElevationGate>();
         builder.Services.AddSingleton<ConfirmationGate>();
+        // What is running right now, by client, so a revocation stops that client and only that client.
+        builder.Services.AddSingleton<Bridge.Mcp.Security.ClientCallRegistry>();
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 
         configurePlatformEngines?.Invoke(builder.Services);
