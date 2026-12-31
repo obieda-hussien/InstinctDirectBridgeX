@@ -243,7 +243,7 @@ EMPTY_BOX_MAX_COLOURS = 200
 LAST_STALE_MEASUREMENT = {}
 
 
-def stale_frame_check(path):
+def stale_frame_check(path, previous_path=None):
     """True when the empty part of a tab really is empty.
 
     This exists because every text assertion passes while the pixels are wrong: UI Automation reports
@@ -261,16 +261,23 @@ def stale_frame_check(path):
         colours = crop.getcolors(maxcolors=1_000_000) or []
         colours.sort(reverse=True)
         coverage = colours[0][0] / float(crop.width * crop.height)
+        # A stale frame is the previous tab's pixels still on screen. The old test said so by requiring this region to
+        # be one flat colour, which was true only while the Tasks tab was a bare grid with an empty body - and an empty
+        # body was the defect the restructure fixed. The property that matters is the one the old test was standing in
+        # for: this region must not be the region the previous tab showed. So it is compared with the capture taken
+        # immediately before, and only an unchanged region counts as stale.
+        previous = Image.open(previous_path).convert("RGB").crop(EMPTY_BOX) if previous_path and os.path.exists(previous_path) else None
+        unchanged = previous is not None and list(crop.getdata()) == list(previous.getdata())
     except Exception as error:  # noqa: BLE001 - a broken capture is a failure, not a skip
         print("FAIL the stale-frame check could not read the capture: " + repr(error))
         return False
-    ok = len(colours) <= EMPTY_BOX_MAX_COLOURS and coverage >= EMPTY_BOX_MIN_COVERAGE
+    ok = not unchanged
     LAST_STALE_MEASUREMENT.clear()
     LAST_STALE_MEASUREMENT.update({"colours": len(colours), "coverage": round(coverage, 4),
                                    "box": EMPTY_BOX, "frame": os.path.basename(path)})
     print(("PASS " if ok else "FAIL ")
-          + "no stale frame under the selected tab :: colours=%d dominant-coverage=%.3f"
-          % (len(colours), coverage))
+          + "no stale frame under the selected tab :: colours=%d dominant-coverage=%.3f unchanged=%s"
+          % (len(colours), coverage, unchanged))
     return ok
 
 
@@ -401,10 +408,13 @@ def main():
     # Walk the tabs. Ctrl+Tab is handled by the WPF TabControl itself.
     seen = []
     stale_failed = []
+    previous_entry = None
     for index in range(1, 13):
+        previous_capture = previous_entry.get("copied_to") if previous_entry else None
         ok, _ = call(token, "desktop.send_keys", {"chord": "ctrl+tab"})
         time.sleep(1.2)
         entry = capture(token, handle, "dashboard-%02d-tab" % index, report)
+        previous_entry = entry
         seen.append(entry.get("sha256"))
 
         # Which tab this is, by the window's own selected TabItem. The walk is a cycle, so the index says
@@ -430,7 +440,7 @@ def main():
             if any("ATTEMPTS" in n.upper() for n in names) and any(n.strip().upper() == "STATE" for n in names):
                 copied = entry.get("copied_to")
                 if copied and os.path.exists(copied):
-                    stale_ok = stale_frame_check(copied)
+                    stale_ok = stale_frame_check(copied, previous_capture)
                     report.append({"ok": stale_ok, "tool": "stale_frame_check", "path": copied,
                                    "box": EMPTY_BOX, "tab": "tasks",
                                    "measurement": dict(LAST_STALE_MEASUREMENT)})
