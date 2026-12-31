@@ -58,6 +58,16 @@ public static class BridgeHost
         var schemaVersion = db.Migrate(message => logger.LogInformation("{Migration}", message));
         var device = DeviceIdentity.ResolveAndPersist(db, options);
         var audit = new AuditJournal(db, loggerFactory.CreateLogger<AuditJournal>());
+        // The tunnel is the core's now, and nothing here opens one. But the Execution Log has always carried the reason
+        // when a machine that was exposed last time comes back closed - silence about that is what makes an owner wonder
+        // whether the tunnel is on. The row says the same thing it always did; only the thing that would have opened it
+        // has moved.
+        if (options.Tunnel.Enabled || Bridge.Mcp.Runtime.TunnelAutoConnect.Read(options.DataDirectory))
+        {
+            logger.LogWarning("tunnel: not opened at startup. It was on last time; press Connect to open it again.");
+            audit.Record("host", "tunnel", "not-started",
+                detail: "the tunnel was on last time and was not reopened automatically; it needs a press");
+        }
         // The chain key is what turns the journal from a checksum into evidence: an attacker with the database
         // can recompute hashes, and cannot sign a new head without this.
         audit.SignWith(AuditChainKey(options.DataDirectory));

@@ -155,8 +155,10 @@ def main():
     # ---- a start attempt with no agent is a clear refusal, not a half-started tunnel ----
     if state.get("clientFound") is False:
         status, body = admin("/admin/tunnel/start", "POST", {})
+        # The refusal has to say who owns the tunnel now: with no agent found, the host's answer names the core, because
+        # the core is what would start the client. A refusal that does not say why is the thing this check exists for.
         record("starting without the agent is refused with a reason",
-               status >= 400 and ("client" in body.lower() or "agent" in body.lower()),
+               status >= 400 and ("client" in body.lower() or "agent" in body.lower() or "core" in body.lower()),
                str(status) + " " + body[:200])
         status, state = tunnel_state()
         record("a refused start leaves the tunnel off", state.get("running") is False, state.get("running"))
