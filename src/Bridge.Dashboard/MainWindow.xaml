@@ -376,10 +376,11 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}"
                                                            TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="560" Margin="0,2,0,0">
+                                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="560" Margin="0,2,0,0"
+                                                           HorizontalAlignment="Left">
                                                     <Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" - " /><Run Text="{Binding Access, Mode=OneWay}" />
                                                 </TextBlock>
-                                                <TextBlock Style="{StaticResource MutedText}" Margin="0,2,0,0">
+                                                <TextBlock Style="{StaticResource MutedText}" Margin="0,2,0,0" HorizontalAlignment="Left">
                                                     <Run Text="{Binding Tokens, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Seen, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Created, Mode=OneWay}" />
                                                 </TextBlock>
                                             </StackPanel>
