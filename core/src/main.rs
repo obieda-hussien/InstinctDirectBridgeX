@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{journal::Journal, json, registry, status};
+use bridge_core::{filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, registry, status};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -50,14 +50,18 @@ fn main() {
         journal.path().display()
     );
     let journal = std::sync::Arc::new(std::sync::Mutex::new(journal));
+    let waiting = std::sync::Arc::new(std::sync::Mutex::new(Waiting::new()));
+    let root = std::path::Path::new(&data).join("files");
 
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
                 let token = token.clone();
                 let journal = std::sync::Arc::clone(&journal);
+                let waiting = std::sync::Arc::clone(&waiting);
+                let root = root.clone();
                 std::thread::spawn(move || {
-                    if let Err(error) = handle(stream, &token, &journal) {
+                    if let Err(error) = handle(stream, &token, &journal, &waiting, &root) {
                         eprintln!("bridge-core: {}", error);
                     }
                 });
@@ -67,7 +71,13 @@ fn main() {
     }
 }
 
-fn handle(mut stream: TcpStream, token: &str, journal: &std::sync::Arc<std::sync::Mutex<Journal>>) -> std::io::Result<()> {
+fn handle(
+    mut stream: TcpStream,
+    token: &str,
+    journal: &std::sync::Arc<std::sync::Mutex<Journal>>,
+    waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
+    root: &std::path::Path,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
     let mut buffer = [0u8; 8192];
     let read = stream.read(&mut buffer)?;
@@ -109,16 +119,91 @@ fn handle(mut stream: TcpStream, token: &str, journal: &std::sync::Arc<std::sync
         ("GET", "/core/tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
         ("POST", "/core/tools/call") => {
             let tool = json::field(&body, "tool").unwrap_or_default();
-            record(journal, &tool, if registry::Tool::find(&tool).is_some() { "allowed" } else { "not-in-this-core" });
-            match registry::Tool::find(&tool) {
-                None => reply(&mut stream, 404, &format!(
-                    "{{\"error\":\"not in this core\",\"tool\":{}}}", json::quote(&tool))),
-                Some(_) => match tool.as_str() {
-                    "bridge.status" => reply(&mut stream, 200, &status::call()),
-                    other => reply(&mut stream, 501, &format!(
-                        "{{\"error\":\"registered but not implemented\",\"tool\":{}}}", json::quote(other))),
-                },
+            if registry::Tool::find(&tool).is_none() {
+                record(journal, &tool, "not-in-this-core");
+                return reply(&mut stream, 404, &format!(
+                    "{{\"error\":\"not in this core\",\"tool\":{}}}", json::quote(&tool)));
             }
+
+            // A path that cannot be written is refused before the owner is asked about it: a question about something
+            // that cannot happen spends his attention for nothing, and that is how the questions that matter get
+            // clicked through.
+            if tool == "filesystem.write_text" {
+                let path = json::field(&body, "path").unwrap_or_default();
+                if let Err(refusal) = filesystem::resolve(root, &path) {
+                    record(journal, &tool, "refused");
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
+                }
+            }
+
+            // The gate decides; the waiting list remembers. An approval is spent on the exact call it was granted for,
+            // so a client that retries with different arguments is asking a new question.
+            let command = json::field(&body, "command");
+            match bridge_core::gate::decide(&tool, command.as_deref()) {
+                Decision::Allow => {
+                    record(journal, &tool, "allowed");
+                    reply(&mut stream, 200, &run(&tool, &body, root))
+                }
+                Decision::Ask(reason) => {
+                    let target = json::field(&body, "path").or(command).unwrap_or_default();
+                    let hash = Waiting::args_hash(&body);
+                    let now = seconds();
+                    let approved = waiting.lock().map(|mut waiting| waiting.take(&tool, &target, &hash, now)).unwrap_or(false);
+                    if approved {
+                        record(journal, &tool, "allowed-after-approval");
+                        return reply(&mut stream, 200, &run(&tool, &body, root));
+                    }
+                    let pending = waiting
+                        .lock()
+                        .map(|mut waiting| waiting.ask(&tool, &target, &hash, &reason, now))
+                        .unwrap_or_else(|_| bridge_core::pending::Pending {
+                            id: "ask-0000".to_string(),
+                            tool: tool.clone(),
+                            target: target.clone(),
+                            args_hash: hash.clone(),
+                            reason: reason.clone(),
+                            created: now,
+                            expires: now + bridge_core::pending::LIFETIME_SECONDS,
+                        });
+                    record(journal, &tool, "asked-the-owner");
+                    reply(&mut stream, 428, &format!(
+                        "{{\"error\":\"waiting for the owner\",\"id\":{},\"reason\":{},\"expires_in\":{}}}",
+                        json::quote(&pending.id),
+                        json::quote(&pending.reason),
+                        pending.expires.saturating_sub(now)
+                    ))
+                }
+            }
+        }
+        ("GET", "/core/pending") => {
+            let list = waiting.lock().map(|waiting| waiting.list()).unwrap_or_default();
+            let items: Vec<String> = list
+                .iter()
+                .map(|pending| format!(
+                    "{{\"id\":{},\"tool\":{},\"target\":{},\"reason\":{},\"expires\":{}}}",
+                    json::quote(&pending.id),
+                    json::quote(&pending.tool),
+                    json::quote(&pending.target),
+                    json::quote(&pending.reason),
+                    pending.expires
+                ))
+                .collect();
+            reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
+        }
+        ("POST", "/core/pending/answer") => {
+            let id = json::field(&body, "id").unwrap_or_default();
+            let allow = json::bool_field(&body, "allow").unwrap_or(false);
+            let answer = waiting
+                .lock()
+                .map(|mut waiting| waiting.answer(&id, allow, seconds()))
+                .unwrap_or(Answer::Unknown);
+            let word = match answer {
+                Answer::Allowed => "approved",
+                Answer::Denied => "denied",
+                Answer::Unknown => "unknown",
+            };
+            record(journal, &id, word);
+            reply(&mut stream, 200, &format!("{{\"answer\":{}}}", json::quote(word)))
         }
         _ => reply(&mut stream, 404, "{\"error\":\"no such route\"}"),
     }
@@ -141,6 +226,35 @@ fn reply(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     stream.write_all(head.as_bytes())?;
     stream.write_all(body.as_bytes())?;
     stream.flush()
+}
+
+/// Run a tool this core carries.
+fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
+    match tool {
+        "bridge.status" => status::call(),
+        "filesystem.write_text" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let text = json::field(body, "text").unwrap_or_default();
+            let append = json::bool_field(body, "append").unwrap_or(false);
+            match filesystem::write_text(root, &path, &text, append) {
+                Ok(written) => format!(
+                    "{{\"ok\":true,\"data\":{{\"path\":{},\"bytes_written\":{}}}}}",
+                    json::quote(&written.path),
+                    written.bytes
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        other => format!("{{\"error\":\"registered but not implemented\",\"tool\":{}}}", json::quote(other)),
+    }
+}
+
+/// Seconds since the epoch, which is what the waiting list compares.
+fn seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 /// One journal line per call. The entry says which tool, what the core decided, and nothing about the arguments: an audit

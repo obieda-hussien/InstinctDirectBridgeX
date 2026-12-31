@@ -13,8 +13,10 @@ can tell what is ported from what is planned without reading a diff.
 - **The registry.** `core/registry/tools.json` is the source of truth for a ported tool: name, summary, input schema,
   and the list of keys it returns. The Rust core reads it at compile time and serves it; the .NET host is checked
   against it. A tool cannot exist in two shapes.
-- **One tool.** `bridge.status` - what this machine is, and whether the bridge is answering. It is first because it is
-  the one every other check needs.
+- **Two tools.** `bridge.status` - what this machine is, and whether the bridge is answering - and
+  `filesystem.write_text`, which writes inside one root and has no way out of it: `..`, an absolute path, a drive letter
+  or a symlink pointing outside all end at the same refusal, and a path that cannot be written is refused *before* the
+  owner is asked about it.
 - **The gate's decision.** `core/src/gate.rs` answers one question for a call - run it now, or refuse it once and ask
   the owner - from `core/registry/gate.json`, the file the .NET host is tested against too. Seven tests: a write asks,
   a read never does, a delete asks wherever it appears, a launcher is looked through to the verb behind it, and a line
@@ -31,7 +33,7 @@ can tell what is ported from what is planned without reading a diff.
 ## The order of the port
 
 1. `bridge.status` - done.
-2. filesystem
+2. filesystem - `write_text` done, the rest of the group next
 3. shell
 4. process
 5. browser, through the native-host pipe that already exists
@@ -39,6 +41,23 @@ can tell what is ported from what is planned without reading a diff.
 
 Everything not yet ported is served by the .NET host. Features keep shipping on the .NET side while the port is in
 flight; nothing already ported gets a second implementation.
+
+## The loop, end to end
+
+A write asks, the owner answers, the same call runs, the journal says so - smoke-tested against the real binary:
+
+```
+POST /core/tools/call {"tool":"filesystem.write_text","path":"notes.txt","text":"hello"}
+  -> 428 {"error":"waiting for the owner","id":"ask-0001","reason":"...","expires_in":300}
+GET  /core/pending
+  -> {"pending":[{"id":"ask-0001","tool":"filesystem.write_text","target":"notes.txt",...}]}
+POST /core/pending/answer {"id":"ask-0001","allow":true}
+  -> {"answer":"approved"}
+POST /core/tools/call (the same body)
+  -> 200 {"ok":true,"data":{"path":"notes.txt","bytes_written":5}}
+POST /core/tools/call (a different path)
+  -> 428 ... a new question, because the approval was spent on the first one
+```
 
 ## The shape rule
 
@@ -61,9 +80,9 @@ that has not been measured on the platform it ships to is not a number this docu
 
 ## What this crate deliberately does not have yet
 
-- **The pending request and the approval.** The gate decides and the journal remembers, but nothing yet stores a
-  waiting request or binds an approval to the exact call. That is the next slice, and it is the one that makes the core
-  able to refuse a write on its own.
+- **Nothing, yet, from the phone.** The owner answers on the machine through the door's own route
+  (`POST /core/pending/answer`). Letting a phone answer a confirmation is one of the owner's open decisions, and it is
+  not taken here.
 - **MCP.** The host speaks it; this core speaks the HTTP door. The MCP surface comes with the gate, because a tool
   call that bypasses the gate is the one thing this product must never have.
 - **A JSON dependency.** The parser here reads the fields a call carries and nothing else. When a tool needs to read

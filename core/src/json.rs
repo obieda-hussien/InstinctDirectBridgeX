@@ -64,3 +64,17 @@ pub fn number_field(body: &str, name: &str) -> Option<u64> {
     let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     digits.parse().ok()
 }
+
+/// The value of a top-level true/false field, or None.
+pub fn bool_field(body: &str, name: &str) -> Option<bool> {
+    let key = format!("\"{}\"", name);
+    let at = body.find(&key)? + key.len();
+    let rest = body[at..].trim_start().strip_prefix(':')?.trim_start();
+    if rest.starts_with("true") {
+        Some(true)
+    } else if rest.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}

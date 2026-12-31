@@ -12,6 +12,22 @@
       },
       "returns": ["core", "version", "device", "os", "uptime_seconds", "tools"],
       "ported": true
+    },
+    {
+      "name": "filesystem.write_text",
+      "summary": "Writes a text file, inside the folder this core is allowed to write in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "text": { "type": "string" },
+          "append": { "type": "boolean" }
+        },
+        "required": ["path", "text"],
+        "additionalProperties": false
+      },
+      "returns": ["path", "bytes_written"],
+      "ported": true
     }
   ]
 }
