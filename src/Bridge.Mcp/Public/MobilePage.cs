@@ -542,14 +542,35 @@ public static class MobilePage
                 return Results.Text("That request came from another site (" + context.Request.Headers.Origin.ToString()
                     + " for " + context.Request.Host + ").", "text/plain; charset=utf-8", statusCode: 403);
 
-            var form = await context.Request.ReadFormAsync();
-            var note = MobileNoteStore.Add(options.DataDirectory, form["task"], form["text"], now);
-            if (note is null)
-                return Results.Redirect(Path, permanent: false);
+            // The core writes the note, because the note queue has one writer and the core is it: the same file the page
+            // and the agent's own tool read. The body travels as the form it arrived as, and the answer carries the note
+            // back so the audit line can name the task it was meant for.
+            var form = new byte[MaxBodyBytes];
+            var read = 0;
+            while (read < form.Length)
+            {
+                var got = await context.Request.Body.ReadAsync(form.AsMemory(read), context.RequestAborted);
+                if (got == 0) break;
+                read += got;
+            }
+
+            if (core is not { IsConfigured: true }) return CoreNotAnswering();
+            var written = await core.PostAsync(Path + "/note", form[..read], context.RequestAborted);
+            if (written is null) return CoreNotAnswering();
 
             MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
+            var task = "";
+            if (written.Status == StatusCodes.Status200OK)
+            {
+                try
+                {
+                    using var answer = System.Text.Json.JsonDocument.Parse(written.Body);
+                    if (answer.RootElement.TryGetProperty("task", out var named)) task = named.GetString() ?? "";
+                }
+                catch (System.Text.Json.JsonException) { }
+            }
             audit.Record("mobile", "mobile.note", "queued",
-                detail: "a note from " + session.Label + " for " + (note.TaskId.Length == 0 ? "any session" : note.TaskId));
+                detail: "a note from " + session.Label + " for " + (task.Length == 0 ? "any session" : task));
             return Results.Redirect(Path, permanent: false);
         });
 

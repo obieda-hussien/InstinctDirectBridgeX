@@ -53,6 +53,32 @@ public sealed class CoreDoor
         return new CoreDoor(core.Url, core.Token, core.TimeoutSeconds, handler);
     }
 
+    /// <summary>
+    /// Marks a note read, and waits for the answer.
+    ///
+    /// The one blocking call here, and it is here because its caller is a tool that answers in a string rather than a
+    /// handler that can await: a note listed but never marked comes back on every read.
+    /// </summary>
+    public bool MarkNoteRead(string id, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return false;
+        var body = System.Text.Encoding.UTF8.GetBytes("{\"id\":" + System.Text.Json.JsonSerializer.Serialize(id) + "}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "core/notes/read") { Content = new ByteArrayContent(body) };
+        request.Headers.Add("X-Bridge-Core-Token", _token);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var response = _http.Send(request, timeout.Token);
+            var text = new StreamReader(response.Content.ReadAsStream(timeout.Token)).ReadToEnd();
+            return text.Contains("\"read\":true");
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>One of the core's own pages or files: the status, the type, the headers a phone needs, and the bytes.</summary>
     public sealed record CorePage(int Status, string? ContentType, byte[] Body, IReadOnlyDictionary<string, string> Headers);
 

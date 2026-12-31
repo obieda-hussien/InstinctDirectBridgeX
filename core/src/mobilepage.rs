@@ -114,6 +114,73 @@ pub fn redeem(data_dir: &Path, body: &str, now: i64) -> Answer {
     Answer { status: 200, content_type: "application/json; charset=utf-8", body: b"{\"ok\":true}".to_vec() }
 }
 
+/// The fields of an `application/x-www-form-urlencoded` body, decoded. A phone posts a form, so this is what the note route
+/// reads; anything malformed stays as it arrived and is then a note with that text in it, which is harmless.
+pub fn form_fields(body: &str) -> Vec<(String, String)> {
+    body.split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode_form(key), decode_form(value))
+        })
+        .collect()
+}
+
+fn decode_form(text: &str) -> String {
+    let mut out: Vec<u8> = Vec::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                match (high, low) {
+                    (Some(high), Some(low)) => {
+                        out.push((high * 16 + low) as u8);
+                        index += 3;
+                    }
+                    _ => {
+                        out.push(bytes[index]);
+                        index += 1;
+                    }
+                }
+            }
+            other => {
+                out.push(other);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// The answer to a note: the note itself, or a refusal the host turns into the redirect it always sent.
+pub fn note_answer(data_dir: &Path, task_id: &str, text: &str, now: i64) -> Answer {
+    match crate::notes::add(data_dir, task_id, text, now) {
+        Some(note) => Answer {
+            status: 200,
+            content_type: "application/json; charset=utf-8",
+            body: format!(
+                "{{\"id\":{},\"text\":{},\"task\":{}}}",
+                crate::json::quote(&note.id),
+                crate::json::quote(&note.text),
+                crate::json::quote(&note.task_id)
+            )
+            .into_bytes(),
+        },
+        None => Answer {
+            status: 200,
+            content_type: "application/json; charset=utf-8",
+            body: b"{\"id\":null}".to_vec(),
+        },
+    }
+}
+
 /// Answers one of the phone's page routes by name, or None when the name is not one of them.
 pub fn answer(name: &str, parameter: Option<&str>, data_dir: &Path, now: i64) -> Option<Answer> {
     let page = |status: u16, body: String| Answer {

@@ -12,6 +12,7 @@ pub mod gate;
 pub mod journal;
 pub mod json;
 pub mod mcp;
+pub mod notes;
 pub mod mobile;
 pub mod mobilepage;
 pub mod pending;

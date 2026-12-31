@@ -350,6 +350,15 @@ fn handle<S: Read + Write>(
         Some(name) if name.starts_with("mobile.") => {
             // The one write on the phone's own surface: a scanned code is spent here, and the session it earns is still
             // the host's to issue. The code is deleted before this answers.
+            // The phone's note. The form body carries the text and the task it is for; the answer is the note, so the
+            // host can redirect and toast exactly as it did.
+            if name == "mobile.note" {
+                let form = bridge_core::mobilepage::form_fields(&body);
+                let text = form.iter().find(|(key, _)| key == "text").map(|(_, value)| value.clone()).unwrap_or_default();
+                let task = form.iter().find(|(key, _)| key == "task").map(|(_, value)| value.clone()).unwrap_or_default();
+                let answer = bridge_core::mobilepage::note_answer(data_dir, &task, &text, bridge_core::time::now());
+                return reply_page(&mut stream, answer);
+            }
             if name == "mobile.pair.redeem" {
                 let answer = bridge_core::mobilepage::redeem(data_dir, &body, bridge_core::time::now());
                 return reply_page(&mut stream, answer);
@@ -363,6 +372,13 @@ fn handle<S: Read + Write>(
                     &format!("{{\"error\":\"not in this core\",\"route\":{}}}", json::quote(name)),
                 ),
             }
+        }
+        // The agent's own side of the note queue: a note it has read. The host's tool calls this rather than writing the
+        // file, because the file has one writer.
+        Some("core.notes.read") => {
+            let id = json::field(&body, "id").unwrap_or_default();
+            let read = bridge_core::notes::mark_read(data_dir, &id, bridge_core::time::now());
+            reply(&mut stream, 200, &format!("{{\"read\":{}}}", read))
         }
         Some("core.pending.answer") => {
             let id = json::field(&body, "id").unwrap_or_default();

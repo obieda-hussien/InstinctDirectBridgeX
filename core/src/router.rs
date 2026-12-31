@@ -53,6 +53,11 @@ pub const ROUTES: &[Route] = &[
     // on a phone screen. The host's paths, so the link the dashboard hands over opens the same page it opened before.
     Route { method: "GET", pattern: "/m", name: "mobile.page" },
     Route { method: "GET", pattern: "/m/app.js", name: "mobile.script" },
+    // The one write a phone can make that is not a pairing: a note for a running session. It cannot start work, change a
+    // switch or approve anything - it is text a session reads on its next step.
+    Route { method: "POST", pattern: "/m/note", name: "mobile.note" },
+    // And the agent's own side of it: marking a note read, on the host's door because it is not a phone request.
+    Route { method: "POST", pattern: "/core/notes/read", name: "core.notes.read" },
     Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
     Route { method: "POST", pattern: "/m/pair", name: "mobile.pair.redeem" },
     Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },
