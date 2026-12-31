@@ -176,6 +176,28 @@ async function diagnose() {
     + process.env.BRIDGE_EXTENSION_ID + '/');
 }
 
+// What the folder itself has to be before a browser can use it, checked before anything is started: a popup the
+// manifest names and does not exist is a blank box where the explanation should be, and a popup that runs an
+// inline script is a popup the extension's own policy refuses to run.
+{
+  const fs = await import('node:fs');
+  const manifest = JSON.parse(fs.readFileSync(`${extensionPath}/manifest.json`, 'utf8'));
+  const popup = manifest.action && manifest.action.default_popup;
+  check('the manifest names a popup', !!popup, JSON.stringify(manifest.action || null));
+  const popupPath = popup ? `${extensionPath}/${popup}` : '';
+  check('the popup file exists', !!popupPath && fs.existsSync(popupPath), popupPath);
+  if (popupPath && fs.existsSync(popupPath)) {
+    const html = fs.readFileSync(popupPath, 'utf8');
+    check('the popup has no inline script', !/<script(?![^>]*\bsrc=)/i.test(html), 'an inline script would be blocked by the extension policy');
+    check('the popup loads its script from a file', /<script[^>]*\bsrc="[^"]+"/i.test(html), 'no script tag with a src');
+    const script = (html.match(/<script[^>]*\bsrc="([^"]+)"/i) || [])[1];
+    check('the popup script exists', !!script && fs.existsSync(`${extensionPath}/${script}`), String(script));
+  }
+  const permissions = manifest.permissions || [];
+  check('the extension may keep a status and a retry timer',
+    permissions.includes('storage') && permissions.includes('alarms'), JSON.stringify(permissions));
+}
+
 try {
   const status = await waitForBrowser(90);
   check('the extension reached the bridge through the native host', status !== null,

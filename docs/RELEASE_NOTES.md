@@ -35,13 +35,35 @@ taken before each flip.
   `ring` already carried for TLS - no new dependency, and the format proved against the browser's own WebCrypto rather than
   only against itself.
 
+## The browser half now says why it is not connected
+
+The extension was installed, enabled and running, the manifest was in the right place, and the dashboard still said no
+browser was connected. Nothing anywhere said why: Chrome hands a native host stderr and no console, the extension's
+`connectNative` failure was swallowed by an empty catch, and a registration that wrote no registry value looked exactly
+like one that did.
+
+- **`InstinctBridgeX.exe --browser-host-check`** answers the question in one command. It prints the manifest, the
+  executable it points at (and whether that file is there), the origin it allows against the extension that is actually
+  installed, and every registry key with the value it holds now. It exits non-zero when a browser cannot start the host,
+  so a script can use it too.
+- **Every Chromium channel gets a key**, not just stable Chrome: Chrome Beta, Dev and Canary, Edge Beta and Dev, Brave
+  and Vivaldi. A browser reads the value under its own name only, so a Beta install with a stable-Chrome key finds
+  nothing, and the symptom is identical to no install at all.
+- **A key is read back after it is written**, and the install leaves `browser-host.json` beside the executable saying
+  what it registered. A registration that wrote nothing now fails the install loudly instead of reporting success.
+- **The native host keeps a log**: `logs/native-host.log` records the start (with its arguments), whether the bridge's
+  pipe answered, every action the browser sent, and how it ended.
+- **The extension keeps Chrome's own words.** A failed connect or a dropped port is recorded with the browser's message
+  ("Specified native messaging host not found", "Access to the specified native messaging host is forbidden"), retried
+  with backoff, and shown in the toolbar popup with a Test the connection button.
+
 ## Measured
 
 | | This build |
 |---|---|
 | Rust core, Linux release binary | 2,938,136 bytes (2.80 MiB), assets included |
 | Core tests | 153 |
-| Host tests | 738 |
+| Host tests | 740 |
 | Phone page assets in the core | 115,156 bytes |
 
 The Windows numbers for this exact build are in the run that built this installer (`ci` and `windows e2e` on the tagged

@@ -14,17 +14,63 @@ const HOST = 'com.instinct.bridge';
 let queue = Promise.resolve();
 let port = null;
 
+/**
+ * The last thing that happened to the road to the bridge.
+ *
+ * A browser that cannot start the host fails here, in this worker, and the error used to be dropped on the
+ * floor: `connectNative` throws, the catch swallows it, and the only visible symptom is a card that stays grey
+ * while every piece looks correctly installed. So every failure is kept, with Chrome's own words, and the
+ * popup on the toolbar shows it.
+ */
+const status = { connected: false, hostVersion: null, error: null, attempts: 0, lastAttempt: 0 };
+
+async function remember() {
+  try { await chrome.storage.session.set({ bridgeStatus: status }); } catch (error) { /* no session store: the popup asks the worker */ }
+}
+
+/** Tries again later, on a schedule that backs off, so a host that appears after the browser does still connects. */
+function retryLater() {
+  status.attempts += 1;
+  try { chrome.alarms.create(RECONNECT, { delayInMinutes: Math.min(5, status.attempts) }); } catch (error) { /* the next request reconnects anyway */ }
+}
+
+const RECONNECT = 'bridge-reconnect';
+
 function connect() {
   if (port) return port;
-  port = chrome.runtime.connectNative(HOST);
+  status.lastAttempt = Date.now();
+  try {
+    port = chrome.runtime.connectNative(HOST);
+  } catch (error) {
+    // "Specified native messaging host not found" and "Access to the specified native messaging host is
+    // forbidden" both arrive right here, and both are the whole diagnosis: one is a missing registry value, the
+    // other is a manifest whose allowed origin is not this extension.
+    status.connected = false;
+    status.error = String((error && error.message) || error);
+    port = null;
+    remember();
+    retryLater();
+    return null;
+  }
+  status.connected = true;
+  status.error = null;
+  status.attempts = 0;
+  try { chrome.alarms.clear(RECONNECT); } catch (error) { /* nothing to clear without alarms */ }
+  remember();
   // The bridge's commands arrive on this port. Without this listener they are delivered to nobody: the worker
   // says hello, the card turns green, and every tool call then waits 45 seconds for an answer that no code was
   // listening for.
   port.onMessage.addListener((message) => serve(message, (body) => port && port.postMessage(body)));
   port.onDisconnect.addListener(() => {
     // The host exits when the bridge is not running. That is normal, not an error to shout about: the next
-    // request reconnects, and the dashboard's card is what tells the owner whether the bridge is up.
+    // request reconnects, and the dashboard's card is what tells the owner whether the bridge is up. Chrome's
+    // own reason is read here, inside the callback, because that is the only place it exists.
+    const reason = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    status.connected = false;
+    status.error = reason || 'the native host closed the connection';
     port = null;
+    remember();
+    retryLater();
   });
   return port;
 }
@@ -39,6 +85,10 @@ function send(message) {
     };
     try {
       const link = connect();
+      if (!link) {
+        finish(null, new Error(status.error || 'the browser could not reach the bridge'));
+        return;
+      }
       const onMessage = (reply) => {
         link.onMessage.removeListener(onMessage);
         if (reply && reply.ok === false) finish(null, new Error(reply.error || 'the bridge refused the request'));
@@ -249,6 +299,67 @@ chrome.runtime.onConnectNative.addListener((link) => {
   link.onMessage.addListener((message) => serve(message, (body) => link.postMessage(body)));
 });
 
+/** What the popup shows: this extension, and the state of the road to the bridge. */
+function snapshot() {
+  return {
+    host: HOST,
+    extensionId: chrome.runtime.id,
+    version: chrome.runtime.getManifest().version,
+    connected: status.connected,
+    hostVersion: status.hostVersion,
+    error: status.error,
+    attempts: status.attempts,
+    lastAttempt: status.lastAttempt
+  };
+}
+
+// The popup cannot talk to the host itself - only this worker owns the port - so it asks here, and the answer
+// is the same status the worker keeps.
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (!message || typeof message.action !== 'string') return false;
+  if (message.action === 'bridge-status') {
+    respond(snapshot());
+    return true;
+  }
+  if (message.action === 'bridge-reconnect') {
+    if (port) {
+      try { port.disconnect(); } catch (error) { /* already gone */ }
+      port = null;
+    }
+    status.attempts = 0;
+    status.error = null;
+    send({ action: 'hello', arguments: { version: chrome.runtime.getManifest().version } })
+      .then((data) => {
+        status.connected = true;
+        status.error = null;
+        status.hostVersion = (data && data.version) || null;
+        remember();
+        respond(snapshot());
+      })
+      .catch((error) => {
+        status.connected = false;
+        status.error = String((error && error.message) || error);
+        remember();
+        respond(snapshot());
+      });
+    return true;
+  }
+  return false;
+});
+
+// A host that was not there when the browser started can be there a minute later - the bridge gets launched,
+// the person installs the build - so a disconnected worker keeps trying instead of waiting to be asked.
+try {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== RECONNECT || port) return;
+    send({ action: 'hello', arguments: { version: chrome.runtime.getManifest().version } })
+      .then((data) => { status.connected = true; status.hostVersion = (data && data.version) || null; status.error = null; remember(); })
+      .catch(() => { /* still not there; retryLater already has the next attempt */ });
+  });
+} catch (error) { /* no alarms in this browser: the first request still reconnects */ }
+
 // The host is started by Chrome, so the first move is ours: say hello, so the bridge learns the browser is
 // there without waiting for the first tool call.
-send({ action: 'hello', arguments: { version: chrome.runtime.getManifest().version } }).catch(() => {});
+send({ action: 'hello', arguments: { version: chrome.runtime.getManifest().version } })
+  .then((data) => { status.connected = true; status.hostVersion = (data && data.version) || null; status.error = null; remember(); })
+  .catch((error) => { status.connected = false; status.error = String((error && error.message) || error); remember(); retryLater(); });

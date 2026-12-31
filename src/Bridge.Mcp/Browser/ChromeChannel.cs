@@ -20,14 +20,16 @@ public sealed class ChromeChannel
     private readonly SemaphoreSlim _write = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<BrowserReply>> _pending = new();
     private readonly Func<string, JsonElement?, CancellationToken, Task<BrowserReply>> _toBridge;
+    private readonly Action<string>? _log;
     private long _nextId;
 
     public ChromeChannel(Stream input, Stream output,
-        Func<string, JsonElement?, CancellationToken, Task<BrowserReply>> toBridge)
+        Func<string, JsonElement?, CancellationToken, Task<BrowserReply>> toBridge, Action<string>? log = null)
     {
         _input = input;
         _output = output;
         _toBridge = toBridge;
+        _log = log;
     }
 
     /// <summary>Reads what Chrome sends until the browser closes the port.</summary>
@@ -80,6 +82,7 @@ public sealed class ChromeChannel
                     ? argumentsElement.Clone()
                     : null;
 
+                _log?.Invoke("browser sent '" + action + "'" + (id is null ? "" : " id=" + id));
                 BrowserReply reply;
                 try
                 {
@@ -93,6 +96,8 @@ public sealed class ChromeChannel
                 }
 
                 await WriteAsync(id, reply, cancellationToken);
+                _log?.Invoke("answered '" + action + "' with "
+                    + (reply.Error is null ? "ok" : "an error: " + reply.Error));
             }
         }
     }
@@ -127,6 +132,7 @@ public sealed class ChromeChannel
     /// <summary>The bridge's commands, arriving on the second pipe, each answered on the same line.</summary>
     public async Task ServeBridgeCommandsAsync(string pipeName, CancellationToken cancellationToken = default)
     {
+        var quiet = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             NamedPipeClientStream pipe;
@@ -136,10 +142,22 @@ public sealed class ChromeChannel
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.ConnectAsync(2000, cancellationToken);
             }
-            catch (TimeoutException) { await Task.Delay(2000, cancellationToken); continue; }
-            catch (IOException) { await Task.Delay(2000, cancellationToken); continue; }
+            catch (TimeoutException)
+            {
+                // Said once per outage, not once per retry: a log that repeats itself every two seconds is a log
+                // nobody reads, and this line is the one that answers "is the bridge even running?".
+                if (!quiet) { _log?.Invoke("commands pipe: nothing listening on " + pipeName); quiet = true; }
+                await Task.Delay(2000, cancellationToken); continue;
+            }
+            catch (IOException)
+            {
+                if (!quiet) { _log?.Invoke("commands pipe: " + pipeName + " refused the connection"); quiet = true; }
+                await Task.Delay(2000, cancellationToken); continue;
+            }
             catch (OperationCanceledException) { return; }
 
+            _log?.Invoke("commands pipe: connected to " + pipeName);
+            quiet = false;
             await using (pipe)
             {
                 using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);

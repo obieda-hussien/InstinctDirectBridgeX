@@ -9,7 +9,9 @@
     "tabs",
     "scripting",
     "downloads",
-    "nativeMessaging"
+    "nativeMessaging",
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "http://*/*",
@@ -20,7 +22,8 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Instinct Bridge"
+    "default_title": "Instinct Bridge",
+    "default_popup": "popup.html"
   },
   "icons": {}
 }

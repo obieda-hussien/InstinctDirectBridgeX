@@ -18,15 +18,45 @@ if (args.Contains("--print-admin-token"))
 // executable are both in their final place. No web server is built for this: it writes one manifest and three
 // registry values and exits, which is why it cannot half-start a bridge.
 if (args.Contains("--register-browser-host", StringComparer.OrdinalIgnoreCase)
-    || args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase))
+    || args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase)
+    || args.Contains("--browser-host-check", StringComparer.OrdinalIgnoreCase))
 {
     var install = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
     var exe = System.IO.Path.Combine(install, OperatingSystem.IsWindows() ? "InstinctBridgeX.exe" : "InstinctBridgeX");
-    var unregister = args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase);
-    var touched = unregister
-        ? Bridge.Mcp.Browser.BrowserHostRegistration.Unregister(install)
-        : Bridge.Mcp.Browser.BrowserHostRegistration.Register(install, exe);
-    foreach (var item in touched) Console.WriteLine((unregister ? "removed " : "wrote ") + item);
+
+    // The question a grey browser card raises, answered in one command: what will a browser actually find? It
+    // names the manifest, the executable, the allowed origin and every registry key with its current value, and
+    // it exits non-zero when a browser cannot start the host - so it is as useful to a script as to a person.
+    if (args.Contains("--browser-host-check", StringComparer.OrdinalIgnoreCase))
+    {
+        var report = Bridge.Mcp.Browser.BrowserHostRegistration.Inspect(install);
+        foreach (var line in report.Lines) Console.WriteLine(line);
+        if (!report.Healthy) Console.WriteLine("result     a browser cannot start the host from here");
+        Environment.ExitCode = report.Healthy ? 0 : 1;
+        return;
+    }
+
+    if (args.Contains("--unregister-browser-host", StringComparer.OrdinalIgnoreCase))
+    {
+        foreach (var item in Bridge.Mcp.Browser.BrowserHostRegistration.Unregister(install))
+            Console.WriteLine("removed " + item);
+        return;
+    }
+
+    var registration = Bridge.Mcp.Browser.BrowserHostRegistration.Register(install, exe);
+    Console.WriteLine("wrote " + registration.Manifest);
+    foreach (var item in registration.Written) Console.WriteLine("wrote " + item);
+    foreach (var item in registration.Failed) Console.WriteLine("could not write " + item);
+    Console.WriteLine("wrote " + registration.Receipt);
+    // A machine with no browser on it still gets its keys written, because the registry does not need the browser
+    // to exist. So no key at all is not "nothing to do here", it is a registration that failed - and the
+    // installer turns this exit code into a failed install that says so.
+    if (registration.Written.Count == 0)
+    {
+        Console.Error.WriteLine("no browser key could be written, so no browser can start the host ("
+            + registration.Failed.Count + " keys refused)");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 

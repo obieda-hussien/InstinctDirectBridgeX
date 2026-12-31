@@ -11,12 +11,15 @@ namespace Bridge.Server;
 ///
 /// The one rule that shapes this file: **nothing may be written to stdout except a protocol message.** stdout is
 /// the wire. A stray `Console.WriteLine` here is not a log line, it is a corrupted frame and a browser that
-/// disconnects. Diagnostics go to stderr, where Chrome ignores them.
+/// disconnects. Diagnostics go to stderr, where Chrome ignores them, and to a file, where the person can read
+/// them after Chrome has already thrown stderr away.
 /// </summary>
 internal static class NativeHostMode
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        var log = NativeHostLog.Open();
+        log("start exe=" + Environment.ProcessPath + " argv=[" + string.Join(" ", args) + "]");
         try
         {
             using var input = Console.OpenStandardInput();
@@ -26,15 +29,18 @@ internal static class NativeHostMode
             // own requests (a hello, a status), forwarded to the bridge on the first pipe. The second is the
             // bridge's commands, arriving on the second pipe and answered by the browser.
             var channel = new ChromeChannel(input, output,
-                (action, arguments, cancellationToken) => BrowserPipe.CallAsync(action, arguments, cancellationToken));
+                (action, arguments, cancellationToken) => BrowserPipe.CallAsync(action, arguments, cancellationToken),
+                log);
+            log("stdio open; waiting for the first frame from the browser");
             await Task.WhenAll(
                 channel.ReadFromChromeAsync(),
                 channel.ServeBridgeCommandsAsync(BrowserPipe.CommandName));
+            log("both directions ended; the browser closed the port");
             return 0;
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine("native host stopped: " + exception.GetType().Name + ": " + exception.Message);
+            log("stopped: " + exception.GetType().Name + ": " + exception.Message);
             return 1;
         }
     }
