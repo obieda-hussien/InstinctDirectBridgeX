@@ -1,0 +1,57 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+    <!-- The measurements, in one place, next to the colours.
+         A colour token says what the window is painted with; these say how far apart things sit, how big the words
+         are and how round the corners are. They do not change with the theme, so they live in a dictionary of their
+         own and the theme swap never touches them.
+
+         The spacing scale is 4-based: 4, 8, 12, 16, 24, 32. The named thicknesses below are the ones the window
+         already uses, expressed as steps on that scale, so a gap is a decision somebody made rather than a number
+         typed into a margin. -->
+
+    <sys:Double x:Key="Space1">4</sys:Double>
+    <sys:Double x:Key="Space2">8</sys:Double>
+    <sys:Double x:Key="Space3">12</sys:Double>
+    <sys:Double x:Key="Space4">16</sys:Double>
+    <sys:Double x:Key="Space5">24</sys:Double>
+    <sys:Double x:Key="Space6">32</sys:Double>
+
+    <!-- Type. One family for the interface, one for anything the machine reads out - paths, fingerprints, keys. -->
+    <FontFamily x:Key="FontUi">Segoe UI</FontFamily>
+    <FontFamily x:Key="FontMono">Consolas</FontFamily>
+    <sys:Double x:Key="FontSizeMicro">11</sys:Double>
+    <sys:Double x:Key="FontSizeSmall">12</sys:Double>
+    <sys:Double x:Key="FontSizeBody">13</sys:Double>
+    <sys:Double x:Key="FontSizeBodyLarge">14</sys:Double>
+    <sys:Double x:Key="FontSizeSubtitle">15</sys:Double>
+    <sys:Double x:Key="FontSizeTitle">18</sys:Double>
+    <sys:Double x:Key="FontSizeDisplay">26</sys:Double>
+    <FontWeight x:Key="WeightSemiBold">SemiBold</FontWeight>
+    <FontWeight x:Key="WeightBold">Bold</FontWeight>
+
+    <!-- Corners. -->
+    <CornerRadius x:Key="RadiusSmall">4</CornerRadius>
+    <CornerRadius x:Key="RadiusMedium">6</CornerRadius>
+    <CornerRadius x:Key="RadiusLarge">10</CornerRadius>
+    <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+    <!-- The button chrome has been 3 since the template was written. Named so the next pass can move it
+         with everything else instead of hunting a literal. -->
+    <CornerRadius x:Key="RadiusButton">3</CornerRadius>
+
+    <!-- Room inside things, and between them. -->
+    <Thickness x:Key="PadControl">8,4</Thickness>
+    <Thickness x:Key="PadButton">14,6</Thickness>
+    <Thickness x:Key="PadCell">8,2</Thickness>
+    <Thickness x:Key="PadHeader">8,6</Thickness>
+    <Thickness x:Key="PadTab">16,8</Thickness>
+    <Thickness x:Key="CardPadding">14,10</Thickness>
+    <Thickness x:Key="PagePadding">18,12</Thickness>
+    <Thickness x:Key="GapCard">0,0,12,12</Thickness>
+    <Thickness x:Key="GapSectionTitle">0,14,0,8</Thickness>
+
+    <!-- Elevation. One shadow, tinted by the palette so a light window gets a soft one and a dark window a deeper
+         one, rather than the same black smudge on both. -->
+    <DropShadowEffect x:Key="ElevationCard" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.28"
+                      Color="{DynamicResource ShadowInk}" />
+</ResourceDictionary>

@@ -13,6 +13,10 @@ public sealed class ThemeTokenTests
 {
     private static readonly Regex HexColour = new("#[0-9A-Fa-f]{6}\\b", RegexOptions.Compiled);
 
+    // A measurement written as a literal: a font size, a family, a corner radius, or a spacing padding on a style.
+    private static readonly Regex RawMeasurement = new(
+        "(FontSize|FontFamily|CornerRadius)=\"[^\"{]", RegexOptions.Compiled);
+
     [Fact]
     public void The_window_draws_no_colour_of_its_own()
     {
@@ -41,11 +45,11 @@ public sealed class ThemeTokenTests
         // A StaticResource that names a token nobody defined is a window that will not start, and the failure is at
         // run time on a machine that is not this one.
         var root = RepositoryRoot();
-        // Both dictionaries count: the palette in App.xaml, and the window's own styles and converter key.
+        // Every dictionary counts: the two palettes, the measurements in Scale.xaml, and the window's own styles.
         var dictionary = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "App.xaml"))
             + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml"))
-            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Dark.xaml"))
-            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Light.xaml"));
+            + string.Concat(Directory.GetFiles(Path.Combine(root, "src", "Bridge.Dashboard", "Theme"), "*.xaml")
+                .Select(File.ReadAllText));
         var defined = Regex.Matches(dictionary, "x:Key=\"([A-Za-z0-9]+)\"").Select(match => match.Groups[1].Value).ToHashSet();
         // Palette keys are DynamicResource, because a StaticResource is resolved once and a theme swap after that
         // changes nothing: the switch moved the button's label and left every control the colour it was born with.
@@ -107,6 +111,54 @@ public sealed class ThemeTokenTests
         {
             try { Directory.Delete(directory, true); } catch (Exception) { }
         }
+    }
+
+    [Fact]
+    public void No_window_file_writes_a_measurement_of_its_own()
+    {
+        // The same rule as the colours, for the numbers: a font size typed into a view is a size the type scale
+        // cannot reach, and a corner radius typed into a view is a corner that will not move when the radii do.
+        // Every one of these lives in Theme/Scale.xaml.
+        var root = Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard");
+        var offenders = new List<string>();
+        foreach (var name in new[] { "App.xaml", "MainWindow.xaml" })
+        {
+            var text = File.ReadAllText(Path.Combine(root, name));
+            foreach (Match match in RawMeasurement.Matches(text)) offenders.Add(name + ": " + match.Value);
+        }
+        Assert.True(offenders.Count == 0,
+            "these measurements are written into the view instead of asked for from the scale: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void The_scale_defines_the_measurements_the_window_asks_for()
+    {
+        // A measurement token that nobody defined is a window that will not start, on somebody else's machine.
+        var root = RepositoryRoot();
+        var scale = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Scale.xaml"));
+        var defined = Regex.Matches(scale, "x:Key=\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
+        Assert.True(defined.Count >= 25, "expected a full scale, saw " + defined.Count);
+
+        var asked = Regex.Matches(
+                File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml"))
+                + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "App.xaml")),
+                "\\{DynamicResource (Font[A-Za-z0-9]+|Weight[A-Za-z0-9]+|Radius[A-Za-z0-9]+|Pad[A-Za-z0-9]+|CardPadding|PagePadding|Gap[A-Za-z0-9]+|Space[0-9])\\}")
+            .Select(m => m.Groups[1].Value).Distinct().ToList();
+        var missing = asked.Where(token => !defined.Contains(token)).ToList();
+        Assert.True(missing.Count == 0, "the window asks the scale for tokens it does not define: " + string.Join(", ", missing));
+        Assert.True(asked.Count >= 15, "expected the window to use the scale, saw " + asked.Count);
+    }
+
+    [Fact]
+    public void The_two_palettes_tint_the_shadow()
+    {
+        // The shadow is a colour, so it belongs to the palette: the same black smudge under a light window looks
+        // like dirt. A missing tint is a shadow effect with a colour nobody chose.
+        var root = Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "Theme");
+        foreach (var palette in new[] { "Dark.xaml", "Light.xaml" })
+            Assert.Contains("ShadowInk", File.ReadAllText(Path.Combine(root, palette)));
+        Assert.Contains("Color=\"{DynamicResource ShadowInk}\"",
+            File.ReadAllText(Path.Combine(root, "Scale.xaml")));
     }
 
     private static HashSet<string> Keys(string path) =>

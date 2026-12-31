@@ -10,17 +10,17 @@
             <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="14,10" />
-            <Setter Property="Margin" Value="0,0,12,12" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMedium}" />
+            <Setter Property="Padding" Value="{DynamicResource CardPadding}" />
+            <Setter Property="Margin" Value="{DynamicResource GapCard}" />
             <Setter Property="Width" Value="250" />
             <Setter Property="Height" Value="74" />
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource AccentCyan}" />
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,14,0,8" />
+            <Setter Property="FontWeight" Value="{DynamicResource WeightSemiBold}" />
+            <Setter Property="Margin" Value="{DynamicResource GapSectionTitle}" />
         </Style>
     </Window.Resources>
 
@@ -32,7 +32,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="18,12">
+        <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="{DynamicResource PagePadding}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -42,11 +42,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="INSTINCT" Foreground="{DynamicResource AccentCyan}" FontSize="15" FontWeight="Bold" />
-                    <TextBlock Text=" DIRECT BRIDGE X" FontSize="15" FontWeight="Bold" />
+                    <TextBlock Text="INSTINCT" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="{DynamicResource WeightBold}" />
+                    <TextBlock Text=" DIRECT BRIDGE X" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="{DynamicResource WeightBold}" />
                 </StackPanel>
-                <Border Grid.Column="1" Margin="16,0,0,0" Padding="10,4" CornerRadius="10" Background="{DynamicResource FieldBackground}" BorderThickness="1" BorderBrush="{Binding StatusBrush}">
-                    <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontSize="11" FontWeight="SemiBold" />
+                <Border Grid.Column="1" Margin="16,0,0,0" Padding="10,4" CornerRadius="{DynamicResource RadiusLarge}" Background="{DynamicResource FieldBackground}" BorderThickness="1" BorderBrush="{Binding StatusBrush}">
+                    <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontSize="{DynamicResource FontSizeMicro}" FontWeight="{DynamicResource WeightSemiBold}" />
                 </Border>
                 <TextBlock Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource MutedText}"
                            Text="{Binding Endpoint, StringFormat=MCP endpoint: {0}}" />
@@ -60,8 +60,8 @@
         <Border Grid.Row="1" Background="{DynamicResource BadPanel}" BorderBrush="{DynamicResource BadRed}" BorderThickness="0,0,0,2" Padding="18,10"
                 Visibility="{Binding TunnelRunning, Converter={StaticResource BoolToVis}}">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#x25CF;" Foreground="{DynamicResource BadRed}" FontSize="15" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Top" />
-                <TextBlock Text="{Binding TunnelBannerText}" Foreground="{DynamicResource BadText}" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="1100" />
+                <TextBlock Text="&#x25CF;" Foreground="{DynamicResource BadRed}" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="{DynamicResource WeightBold}" Margin="0,0,10,0" VerticalAlignment="Top" />
+                <TextBlock Text="{Binding TunnelBannerText}" Foreground="{DynamicResource BadText}" FontWeight="{DynamicResource WeightSemiBold}" TextWrapping="Wrap" MaxWidth="1100" />
             </StackPanel>
         </Border>
 
@@ -75,7 +75,7 @@
                              a window that reports "cannot reach the bridge" and offers nothing else is a
                              window that sends a person looking for a shortcut he should not need. -->
                         <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BadRed}" BorderThickness="1"
-                                CornerRadius="6" Padding="14,10" Margin="0,0,0,14"
+                                CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,0,0,14"
                                 Visibility="{Binding IsOffline, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
                                 <TextBlock Text="THE BRIDGE IS NOT RUNNING" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
@@ -95,7 +95,7 @@
                              install that has recorded nothing has nothing else to say, and an install that has
                              been used must not be told to start. -->
                         <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource AccentCyan}"
-                                BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,0,14"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,0,0,14"
                                 Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
                                 <TextBlock Text="START HERE" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
@@ -190,7 +190,7 @@
                                 <TextBlock Text="BROWSER CONTROL" Style="{StaticResource CardLabel}" />
                                 <TextBlock Text="{Binding BrowserHint}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="720" />
-                                <TextBlock Text="{Binding BrowserFolder}" FontFamily="Consolas" FontSize="12"
+                                <TextBlock Text="{Binding BrowserFolder}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeSmall}"
                                            Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"
                                            MaxWidth="720" Margin="0,6,0,0" />
                             </StackPanel>
@@ -288,9 +288,9 @@
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                            BorderThickness="1" CornerRadius="6" Padding="14,10">
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10">
                         <StackPanel>
-                            <TextBlock Text="ADMINISTRATOR ACTIONS" Foreground="{DynamicResource AccentCyan}" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="ADMINISTRATOR ACTIONS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
                             <CheckBox Content="Allow tools that need administrator rights"
                                       IsChecked="{Binding ElevationEnabled, Mode=TwoWay}"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,10,0,0" />
@@ -332,9 +332,9 @@
                     </Border>
 
                     <Border Grid.Row="1" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                            BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,10,0,0">
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,10,0,0">
                         <StackPanel>
-                            <TextBlock Text="WAITING FOR YOU" Foreground="{DynamicResource AccentCyan}" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="WAITING FOR YOU" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
                             <CheckBox Content="Ask me before a delete, a file write or a settings change"
                                       IsChecked="{Binding ConfirmationsEnabled, Mode=TwoWay}"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,10,0,0" />
@@ -344,7 +344,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -352,7 +352,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="{Binding Tool}" FontWeight="SemiBold" FontSize="13" />
+                                                    <TextBlock Text="{Binding Tool}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}" />
                                                     <TextBlock Text="{Binding Target}" Style="{StaticResource MutedText}"
                                                                TextWrapping="Wrap" MaxWidth="640" Margin="0,2,0,0" />
                                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -373,8 +373,8 @@
                                        TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
 
                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <TextBlock Text="FILES RECEIVED" Foreground="{DynamicResource AccentCyan}" FontSize="12"
-                                           FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock Text="FILES RECEIVED" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}"
+                                           FontWeight="{DynamicResource WeightSemiBold}" VerticalAlignment="Center" />
                                 <Button Content="Open inbox" Command="{Binding OpenInboxCommand}" Margin="12,0,0,0"
                                         Padding="10,2" />
                             </StackPanel>
@@ -382,7 +382,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -390,7 +390,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="{Binding File}" FontWeight="SemiBold" FontSize="13"
+                                                    <TextBlock Text="{Binding File}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}"
                                                                TextTrimming="CharacterEllipsis" />
                                                     <TextBlock Text="{Binding Peer}" Style="{StaticResource MutedText}"
                                                                Margin="0,2,0,0" />
@@ -410,16 +410,16 @@
                     </Border>
 
                     <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                            BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,10,0,0">
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,10,0,0">
                         <StackPanel>
-                            <TextBlock Text="STANDING GRANTS" Foreground="{DynamicResource AccentCyan}" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="STANDING GRANTS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
                             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0"
                                        Text="A grant lets one tool write to one named place without asking you each time. It stops at the time you set, at most four hours, and every use is written in the log. A grant never covers a delete or a command." />
                             <ItemsControl ItemsSource="{Binding Grants}" Margin="0,10,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
@@ -428,7 +428,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="{Binding Tool}" FontWeight="SemiBold" FontSize="13" />
+                                                    <TextBlock Text="{Binding Tool}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}" />
                                                     <TextBlock Text="{Binding Target}" Style="{StaticResource MutedText}"
                                                                TextWrapping="Wrap" MaxWidth="560" Margin="0,2,0,0" />
                                                 </StackPanel>
@@ -516,13 +516,13 @@
                             <StackPanel>
                                 <TextBlock Text="CURRENT STATE" Style="{StaticResource CardLabel}" />
                                 <TextBlock Text="{Binding TunnelStateText}" Foreground="{Binding TunnelStateBrush}"
-                                           FontSize="18" FontWeight="Bold" Margin="0,6,0,4" />
+                                           FontSize="{DynamicResource FontSizeTitle}" FontWeight="{DynamicResource WeightBold}" Margin="0,6,0,4" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
                                            Text="The tunnel is the way in from outside this network, and it is optional: a phone on the same WiFi reaches the phone page directly. Turning it on starts an outbound client (ngrok) that publishes a public address; turning it off kills that client and then checks whether the bridge still answers there." />
                                 <TextBlock Text="PROVIDER" Style="{StaticResource CardLabel}" Margin="0,12,0,0" />
-                                <TextBlock Text="{Binding TunnelProvider}" FontFamily="Consolas" FontSize="13" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding TunnelProvider}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBody}" Margin="0,4,0,0" />
                                 <TextBlock Text="PUBLIC ADDRESS" Style="{StaticResource CardLabel}" Margin="0,12,0,0" />
-                                <TextBlock Text="{Binding TunnelUrl}" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap"
+                                <TextBlock Text="{Binding TunnelUrl}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBodyLarge}" TextWrapping="Wrap"
                                            Foreground="{DynamicResource AccentCyan}" Margin="0,4,0,0" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,14,0,0">
                                     <Button Content="{Binding TunnelToggleText}" Command="{Binding ToggleTunnelCommand}"
@@ -583,7 +583,7 @@
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="BRIDGE CERTIFICATE THUMBPRINT (SHA-1)" Style="{StaticResource CardLabel}" />
-                                <TextBlock Text="{Binding TunnelThumbprint}" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"
+                                <TextBlock Text="{Binding TunnelThumbprint}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBody}" TextWrapping="Wrap"
                                            Margin="0,6,0,4" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
                                            Text="The tunnel client verifies the bridge certificate against this certificate as its own CA; nothing in this product skips verification. The dashboard pins the same certificate by thumbprint." />
@@ -639,7 +639,7 @@
                                     <DataTemplate>
                                         <StackPanel Margin="0,0,0,10">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Author}" FontWeight="SemiBold"
+                                                <TextBlock Text="{Binding Author}" FontWeight="{DynamicResource WeightSemiBold}"
                                                            Foreground="{DynamicResource TextPrimary}" />
                                                 <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}"
                                                            Margin="8,0,0,0" />
@@ -675,7 +675,7 @@
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left" Margin="0,6,0,14">
                             <StackPanel>
                                 <TextBlock Text="OMNILINK DEVICE FINGERPRINT" Style="{StaticResource CardLabel}" />
-                                <TextBlock Text="{Binding OmniFingerprint}" FontFamily="Consolas" FontSize="13"
+                                <TextBlock Text="{Binding OmniFingerprint}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBody}"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,6,0,4"
                                            TextWrapping="Wrap" MaxWidth="520" />
                                 <TextBlock Text="{Binding OmniState}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="520" />
@@ -692,7 +692,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                    BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -701,8 +701,8 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0">
-                                                        <TextBlock Text="{Binding PeerId}" FontWeight="SemiBold" FontSize="13" />
-                                                        <TextBlock Text="{Binding Fingerprint}" FontFamily="Consolas" FontSize="12"
+                                                        <TextBlock Text="{Binding PeerId}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}" />
+                                                        <TextBlock Text="{Binding Fingerprint}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeSmall}"
                                                                    TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding Code}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
@@ -732,14 +732,14 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                    BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0">
-                                                        <TextBlock Text="{Binding Short}" FontFamily="Consolas" FontSize="13"
+                                                        <TextBlock Text="{Binding Short}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeBody}"
                                                                    Foreground="{DynamicResource TextPrimary}" />
                                                         <TextBlock Text="{Binding Tier}" Style="{StaticResource MutedText}"
                                                                    Margin="0,2,0,0" />
@@ -759,7 +759,7 @@
                         <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" HorizontalAlignment="Left">
                             <StackPanel>
                                 <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource CardLabel}" />
-                                <TextBlock Text="{Binding PairingCode}" FontFamily="Consolas" FontSize="26" FontWeight="Bold"
+                                <TextBlock Text="{Binding PairingCode}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="{DynamicResource WeightBold}"
                                            Foreground="{DynamicResource AccentCyan}" Margin="0,6,0,4" />
                                 <TextBlock Text="{Binding PairingExpiry}" Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="420" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
@@ -778,7 +778,7 @@
                             <StackPanel>
                                 <TextBlock Text="READ-ONLY PAGE FOR A PHONE" Style="{StaticResource CardLabel}" />
                                 <TextBlock Text="{Binding MobileState}" Style="{StaticResource CardValue}" />
-                                <TextBlock Text="{Binding MobileLink}" FontFamily="Consolas" TextWrapping="Wrap" MaxWidth="620"
+                                <TextBlock Text="{Binding MobileLink}" FontFamily="{DynamicResource FontMono}" TextWrapping="Wrap" MaxWidth="620"
                                            Margin="0,6,0,0" />
                                 <TextBlock Text="{Binding MobileHint}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
                                            MaxWidth="620" Margin="0,4,0,0" />
@@ -786,7 +786,7 @@
                                      is read by a camera on a dark card, and a themed QR scans badly. -->
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
                                             Visibility="{Binding HasPairingQr, Converter={StaticResource BoolToVis}}">
-                                    <Border Background="White" Padding="8" CornerRadius="4" VerticalAlignment="Top">
+                                    <Border Background="White" Padding="8" CornerRadius="{DynamicResource RadiusSmall}" VerticalAlignment="Top">
                                         <!-- Two hundred pixels, not the four hundred and ninety it is generated at.
                                              A pairing card is read by a phone camera, and a QR taller than the
                                              window cannot be scanned at all: it was cut by the fold on every
@@ -813,10 +813,10 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
-                                                    CornerRadius="4" Padding="10,8" Margin="0,0,0,6">
+                                                    CornerRadius="{DynamicResource RadiusSmall}" Padding="10,8" Margin="0,0,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold"
+                                                        <TextBlock Text="{Binding Label}" FontWeight="{DynamicResource WeightSemiBold}"
                                                                    Foreground="{DynamicResource TextPrimary}" />
                                                         <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
                                                                    Margin="0,2,0,0" />
@@ -866,15 +866,15 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                    BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                                    BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
-                                                        <TextBlock Text="{Binding Tool}" FontFamily="Consolas" FontSize="12"
+                                                        <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}" />
+                                                        <TextBlock Text="{Binding Tool}" FontFamily="{DynamicResource FontMono}" FontSize="{DynamicResource FontSizeSmall}"
                                                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0" />
                                                         <TextBlock Text="{Binding Arguments}" Style="{StaticResource MutedText}"
                                                                    TextWrapping="Wrap" MaxWidth="520" Margin="0,2,0,0" />
@@ -893,11 +893,11 @@
                                 <TextBlock Text="Tool" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource PanelBorder}"
-                                         FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
+                                         FontFamily="{DynamicResource FontMono}" MaxWidth="520" HorizontalAlignment="Left" />
                                 <TextBlock Text="Arguments (JSON object, optional)" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource PanelBorder}"
-                                         FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
+                                         FontFamily="{DynamicResource FontMono}" MaxWidth="520" HorizontalAlignment="Left" />
                                 <Button Content="Save this task for the phone" Command="{Binding AddSavedTaskCommand}"
                                         HorizontalAlignment="Left" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding SavedTaskHint}" Style="{StaticResource MutedText}"

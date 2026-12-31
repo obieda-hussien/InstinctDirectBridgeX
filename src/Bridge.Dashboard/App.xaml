@@ -8,6 +8,9 @@
              Merged first so the styles below can resolve them at parse time. -->
         <ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="Theme/Dark.xaml" />
+            <!-- The measurements: spacing, type, corners, elevation. Not part of the theme, so the theme
+                 swap never replaces them. -->
+            <ResourceDictionary Source="Theme/Scale.xaml" />
         </ResourceDictionary.MergedDictionaries>
 
         <!-- The permission dropdown: WPF's default ComboBox template draws its own white box and ignores
@@ -16,7 +19,7 @@
              the native box and give it text that is legible on it. -->
         <Style TargetType="ComboBox">
             <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
-            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Padding" Value="{DynamicResource PadControl}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
         </Style>
@@ -24,7 +27,7 @@
         <Style TargetType="ComboBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
             <Setter Property="Background" Value="White" />
-            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Padding" Value="{DynamicResource PadControl}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
         </Style>
@@ -50,7 +53,7 @@
         <Style x:Key="CardValue" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="FontSize" Value="18" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontWeight" Value="{DynamicResource WeightSemiBold}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
@@ -78,8 +81,8 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontWeight" Value="{DynamicResource WeightSemiBold}" />
+            <Setter Property="Padding" Value="{DynamicResource PadHeader}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="0,0,1,1" />
         </Style>
@@ -87,7 +90,7 @@
         <Style TargetType="DataGridCell">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Padding" Value="{DynamicResource PadCell}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         </Style>
 
@@ -95,7 +98,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="Padding" Value="{DynamicResource PadTab}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
@@ -134,7 +137,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Padding" Value="{DynamicResource PadButton}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
@@ -145,7 +148,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="3" SnapsToDevicePixels="True">
+                                CornerRadius="{DynamicResource RadiusButton}" SnapsToDevicePixels="True">
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"
                                               RecognizesAccessKey="True" />

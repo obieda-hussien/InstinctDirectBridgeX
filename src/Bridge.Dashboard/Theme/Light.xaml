@@ -22,4 +22,6 @@
     <SolidColorBrush x:Key="DisabledBackground" Color="#F3F5F8" />
     <SolidColorBrush x:Key="DisabledBorder" Color="#E3E7EC" />
     <SolidColorBrush x:Key="DisabledText" Color="#A6B0BB" />
+    <!-- The tint of a drop shadow. It is a Color, not a Brush: a shadow effect asks for a colour. -->
+    <Color x:Key="ShadowInk">#334155</Color>
 </ResourceDictionary>
