@@ -81,7 +81,7 @@ public static class ChatAttachments
             var attachment = new ChatAttachment(
                 Id: "att-" + hash[..12],
                 MessageId: messageId,
-                Filename: Path.GetFileName(full),
+                Filename: SafeName(Path.GetFileName(full)),
                 MimeType: MimeFor(full),
                 ByteSize: bytes.LongLength,
                 Sha256: hash);
@@ -141,6 +141,32 @@ public static class ChatAttachments
     {
         var path = Path.Combine(DirectoryFor(dataDirectory), attachment.Sha256);
         return File.Exists(path) ? path : "";
+    }
+
+    /// <summary>
+    /// The name a person sees, cleaned to something that is safe to put in a header and on a disk.
+    ///
+    /// The bytes are stored under their hash, so the name is only ever a label - but a label travels: it comes back in
+    /// a Content-Disposition header and becomes a file name when the owner opens it. Control characters, quotes, path
+    /// separators and the Windows device names are the shapes that turn a label into something else, so they are
+    /// removed here rather than trusted because the sender meant well.
+    /// </summary>
+    public static string SafeName(string? name)
+    {
+        var cleaned = new string((name ?? "").Where(c => c >= ' ' && c != '\u007f' && c != '"' && c != '\''
+                                                        && c != '/' && c != ':' && c != '*' && c != '?'
+                                                        && c != '<' && c != '>' && c != '|').ToArray()).Trim().TrimEnd('.');
+        if (cleaned.Length == 0) return "attachment";
+        if (cleaned.Length > 120)
+        {
+            var extension = Path.GetExtension(cleaned);
+            if (extension.Length > 20) extension = "";
+            cleaned = cleaned[..(120 - extension.Length)] + extension;
+        }
+        var stem = Path.GetFileNameWithoutExtension(cleaned);
+        string[] reserved = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+                              "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+        return reserved.Contains(stem, StringComparer.OrdinalIgnoreCase) ? "file-" + cleaned : cleaned;
     }
 
     private static string MimeFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch

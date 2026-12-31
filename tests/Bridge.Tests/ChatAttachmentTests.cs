@@ -102,4 +102,23 @@ public sealed class ChatAttachmentTests : IDisposable
         var refusal = ChatAttachments.Refusal(path);
         Assert.Contains("the limit is 25 MB", refusal);
     }
+
+    [Fact]
+    public void A_name_that_would_travel_badly_is_cleaned_before_it_is_stored()
+    {
+        // The name is a label that comes back in a header and becomes a file when the owner opens it: quotes, control
+        // characters, separators and the Windows device names are the shapes that turn a label into something else.
+        var message = ChatStore.Add(_db, "main", "agent", "here", DateTimeOffset.UtcNow);
+        var odd = Path.Combine(_directory, "we\"ird na:me.txt");
+        File.WriteAllText(odd, "x");
+
+        var (attachment, refusal) = ChatAttachments.Attach(_db, _directory, message.Id, odd, DateTimeOffset.UtcNow);
+        Assert.Equal("", refusal);
+        Assert.Equal("weird name.txt", attachment!.Filename);
+        Assert.DoesNotContain("\"", attachment.Filename);
+
+        Assert.Equal("attachment", ChatAttachments.SafeName(""));
+        Assert.Equal("file-CON.txt", ChatAttachments.SafeName("CON.txt"));
+        Assert.Equal(120, ChatAttachments.SafeName(new string('a', 400) + ".txt").Length);
+    }
 }
