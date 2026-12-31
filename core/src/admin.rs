@@ -72,9 +72,23 @@ pub enum Answer {
     Refused(String),
 }
 
+/// What a route is allowed to look at. One argument rather than six, because every route that needs something new would
+/// otherwise change every caller - and a route that is handed the whole machine tends to use all of it.
+pub struct Context<'a> {
+    pub browser: &'a Browser,
+    pub db: &'a Db,
+    pub tunnel: Option<&'a Supervisor>,
+    pub data_dir: &'a std::path::Path,
+    /// The port the dashboard talks to, so a loopback address in an answer is the real one.
+    pub port: u16,
+}
+
 /// The admin routes this core answers, by name. Anything else is the host's until it is ported, and the door says so
 /// rather than answering an empty success.
-pub fn route(name: &str, browser: &Browser, db: &Db, tunnel: Option<&Supervisor>, query: &str) -> Option<Answer> {
+pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
+    let browser = context.browser;
+    let db = context.db;
+    let tunnel = context.tunnel;
     match name {
         "admin.health" => Some(Answer::Json(match db.schema_version() {
             Some(version) => format!("{{\"status\":\"ok\",\"schema\":{}}}", version),
@@ -97,6 +111,28 @@ pub fn route(name: &str, browser: &Browser, db: &Db, tunnel: Option<&Supervisor>
                 Ok(body) => Answer::Json(body),
                 Err(refusal) => Answer::Refused(refusal),
             })
+        }
+        // The phone page's state: what is paired, which code is live, what is queued, and the address a phone should open.
+        // The tunnel's address comes from the supervisor, which is the only thing that knows whether it is up.
+        "admin.mobile" => {
+            let settings = mobile_settings(context.data_dir);
+            let tunnel_origin = tunnel.and_then(|supervisor| {
+                let state = supervisor.status();
+                if state.contains("\"running\":true") {
+                    json::field(&state, "publicUrl")
+                } else {
+                    None
+                }
+            });
+            let lan = crate::mobile::lan_origin(settings.lan_port);
+            Some(Answer::Json(crate::mobile::status_json(
+                context.data_dir,
+                crate::time::now(),
+                &settings,
+                lan.as_deref(),
+                tunnel_origin.as_deref(),
+                context.port,
+            )))
         }
         // The tunnel. Status is a read; start and stop are the only two routes on this door that change something outside
         // this process, which is why they are named here rather than being reached through a tool.
@@ -129,9 +165,25 @@ pub fn route(name: &str, browser: &Browser, db: &Db, tunnel: Option<&Supervisor>
     }
 }
 
+/// The phone settings out of the host's config file, or the defaults when there is no file.
+fn mobile_settings(data_dir: &std::path::Path) -> crate::mobile::Settings {
+    match std::fs::read_to_string(data_dir.join("bridge.config.json")) {
+        Ok(text) => crate::mobile::settings_from(&text),
+        Err(_) => crate::mobile::Settings::default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A route's context with a folder of its own, so a test never reads the machine's real stores.
+    fn a_context<'a>(browser: &'a Browser, db: &'a Db, tunnel: Option<&'a Supervisor>) -> Context<'a> {
+        let folder = std::env::temp_dir().join(format!("admin-context-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&folder);
+        let leaked: &'static std::path::Path = Box::leak(folder.into_boxed_path());
+        Context { browser, db, tunnel, data_dir: leaked, port: 8787 }
+    }
 
     #[test]
     fn a_token_accepts_only_itself() {
@@ -172,7 +224,7 @@ mod tests {
         connection.execute_batch("PRAGMA user_version = 10;").expect("a version");
         drop(connection);
         let db = crate::db::Db::at(&path);
-        let answer = route("admin.health", &browser, &db, None, "").expect("a route");
+        let answer = route("admin.health", &a_context(&browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"status\":\"ok\""), "{}", body);
@@ -181,7 +233,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         let nowhere = crate::db::Db::at(std::env::temp_dir().join(format!("admin-health-none-{}", std::process::id())).join("bridge.db"));
-        let missing = route("admin.health", &browser, &nowhere, None, "").expect("a route");
+        let missing = route("admin.health", &a_context(&browser, &nowhere, None), "").expect("a route");
         match missing {
             Answer::Json(body) => assert!(body.contains("unavailable"), "{}", body),
             Answer::Refused(reason) => panic!("refused: {}", reason),
@@ -193,7 +245,7 @@ mod tests {
         let browser = Browser::new();
         browser.handle("hello", Some("{\"version\":\"0.1.0\"}"));
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-browser-test").join("bridge.db"));
-        let answer = route("admin.browser.status", &browser, &db, None, "").expect("a route");
+        let answer = route("admin.browser.status", &a_context(&browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"connected\":true"), "{}", body);
@@ -207,7 +259,7 @@ mod tests {
     fn the_tasks_route_reads_the_query_the_host_reads() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tasks-missing").join("bridge.db"));
-        let answer = route("admin.tasks", &browser, &db, None, "limit=5").expect("a route");
+        let answer = route("admin.tasks", &a_context(&browser, &db, None), "limit=5").expect("a route");
         match answer {
             // No database here: the route says so rather than answering an empty list, which would read as "no tasks".
             Answer::Refused(reason) => assert!(reason.contains("no bridge database yet"), "{}", reason),
@@ -216,17 +268,34 @@ mod tests {
     }
 
     #[test]
+    fn the_mobile_route_answers_in_the_shape_the_dashboard_reads() {
+        let browser = Browser::new();
+        let db = crate::db::Db::at(std::env::temp_dir().join("admin-mobile").join("bridge.db"));
+        match route("admin.mobile", &a_context(&browser, &db, None), "").expect("a route") {
+            Answer::Json(body) => {
+                // The page is off by default, and an off page offers no code and no sessions whatever the files say.
+                assert!(body.contains("\"enabled\":false"), "{}", body);
+                assert!(body.contains("\"pairingCode\":null"), "{}", body);
+                assert!(body.contains("\"sessions\":[]"), "{}", body);
+                // The address is always something true: loopback when there is nothing else.
+                assert!(body.contains("\"origin\":\"http://127.0.0.1:8787\""), "{}", body);
+            }
+            Answer::Refused(reason) => panic!("refused: {}", reason),
+        }
+    }
+
+    #[test]
     fn a_route_this_core_does_not_answer_is_not_answered() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-none-test").join("bridge.db"));
-        assert!(route("admin.grants", &browser, &db, None, "").is_none());
+        assert!(route("admin.grants", &a_context(&browser, &db, None), "").is_none());
     }
 
     #[test]
     fn a_machine_with_no_tunnel_client_says_so_rather_than_showing_a_stopped_tunnel() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tunnel-none").join("bridge.db"));
-        match route("admin.tunnel", &browser, &db, None, "").expect("a route") {
+        match route("admin.tunnel", &a_context(&browser, &db, None), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":false"), "{}", body);
                 assert!(body.contains("\"running\":false"), "{}", body);
@@ -234,7 +303,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         // And starting one is refused in words, not answered as if it had started.
-        match route("admin.tunnel.start", &browser, &db, None, "").expect("a route") {
+        match route("admin.tunnel.start", &a_context(&browser, &db, None), "").expect("a route") {
             Answer::Refused(reason) => assert!(reason.contains("cannot be started from here"), "{}", reason),
             Answer::Json(body) => panic!("claimed to start a tunnel it has no client for: {}", body),
         }
@@ -249,7 +318,7 @@ mod tests {
             "a-client-that-is-not-there".to_string(),
             Vec::new(),
         );
-        match route("admin.tunnel", &browser, &db, Some(&supervisor), "").expect("a route") {
+        match route("admin.tunnel", &a_context(&browser, &db, Some(&supervisor)), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":true"), "{}", body);
                 assert!(body.contains("\"provider\":\"ngrok\""), "{}", body);

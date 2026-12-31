@@ -101,6 +101,31 @@ pub fn waiting_commands(data_dir: &std::path::Path) -> (usize, Option<String>) {
     (waiting.len(), oldest)
 }
 
+/// The address to put in front of a phone, or None when this machine has none.
+///
+/// The route the kernel picks for the default gateway is the interface a phone on the same wifi can reach: an adapter that
+/// is up but routes nowhere - a disconnected VPN, a Hyper-V switch - is not the one a packet to the outside world leaves
+/// by, and showing its address would send the owner to a page that never answers. No packets are sent to find it out.
+pub fn lan_origin(lan_port: u16) -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    // A connect on a UDP socket only sets the route; nothing leaves the machine.
+    socket.connect("10.255.255.255:1").ok()?;
+    let address = socket.local_addr().ok()?;
+    let ip = address.ip();
+    if ip.is_loopback() || ip.is_unspecified() {
+        return None;
+    }
+    // Private ranges only, the host's rule: a public address here would be the wrong way round.
+    let private = match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        std::net::IpAddr::V6(_) => false,
+    };
+    if !private {
+        return None;
+    }
+    Some(format!("https://{}:{}", ip, lan_port))
+}
+
 /// The whole answer the dashboard's mobile route reads, in the host's field names, for the parts this core owns. The
 /// addresses are passed in because they are the machine's - the LAN one from the host's network view, the tunnel's from
 /// the supervisor - and this file has no business guessing either.

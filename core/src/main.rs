@@ -94,6 +94,8 @@ fn main() {
         browser: std::sync::Arc::clone(&browser),
         chat: std::sync::Arc::clone(&chat),
         root: root.clone(),
+        data_dir: std::path::PathBuf::from(&data),
+        port,
         supervisor: supervisor.clone(),
     };
     let plain = shared.clone();
@@ -173,6 +175,9 @@ struct Shared {
     browser: std::sync::Arc<Browser>,
     chat: std::sync::Arc<chat::Store>,
     root: std::path::PathBuf,
+    /// Where the machine's own files are, and the port this door answers on: the mobile route names both.
+    data_dir: std::path::PathBuf,
+    port: u16,
     /// The tunnel, when this machine has a client and settings the host would accept. None means the tunnel cannot be
     /// started from here, and the routes say that rather than showing a stopped one.
     supervisor: Option<std::sync::Arc<bridge_core::tunnel::Supervisor>>,
@@ -190,6 +195,8 @@ impl Shared {
             &self.browser,
             &self.chat,
             &self.db,
+            &self.data_dir,
+            self.port,
             self.supervisor.as_deref(),
         )
     }
@@ -205,6 +212,8 @@ fn handle<S: Read + Write>(
     browser: &std::sync::Arc<Browser>,
     chat: &std::sync::Arc<chat::Store>,
     db: &std::sync::Arc<bridge_core::db::Db>,
+    data_dir: &std::path::Path,
+    port: u16,
     supervisor: Option<&bridge_core::tunnel::Supervisor>,
 ) -> std::io::Result<()> {
     // A socket that never sends anything must not hold a thread for ever. The plain listener sets its own read timeout
@@ -316,7 +325,14 @@ fn handle<S: Read + Write>(
             reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
         }
         Some(name) if name.starts_with("admin.") => {
-            match admin::route(name, browser, &db, supervisor.as_deref(), query) {
+            let context = admin::Context {
+                browser,
+                db: &db,
+                tunnel: supervisor,
+                data_dir,
+                port,
+            };
+            match admin::route(name, &context, query) {
                 Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
                 Some(admin::Answer::Refused(reason)) => {
                     reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))
