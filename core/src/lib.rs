@@ -13,6 +13,7 @@ pub mod journal;
 pub mod json;
 pub mod mcp;
 pub mod notes;
+pub mod oauth;
 pub mod mobile;
 pub mod mobilepage;
 pub mod pending;
