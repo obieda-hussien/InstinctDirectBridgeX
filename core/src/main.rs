@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, queue, registry, shell, status, time};
+use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, notes, pending::{Answer, Waiting}, process, queue, registry, shell, status, time};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -1037,6 +1037,41 @@ fn run(
             }
         }
         "bridge.status" => status::call(),
+        // The two questions about the machine itself. Ping reads nothing, so a slow disk cannot make a live bridge look
+        // dead; health reads what it can see and says which check it ran.
+        "bridge.ping" => status::ping(),
+        "bridge.health" => status::health_checks(&chat.data_directory()),
+        // The owner's own words, read back. Marking a note read is a write to this core's own file and it happens after
+        // the list is taken, so a note that fails to be marked still reaches the agent once rather than never.
+        "notes.read" => {
+            let data = chat.data_directory();
+            let now = time::now();
+            let unread: Vec<notes::Note> = notes::read_all(&data)
+                .into_iter()
+                .filter(|note| note.read_at.is_none())
+                .take(20)
+                .collect();
+            let items: Vec<String> = unread
+                .iter()
+                .map(|note| {
+                    format!(
+                        "{{\"id\":{},\"task\":{},\"at\":{},\"text\":{}}}",
+                        json::quote(&note.id),
+                        json::quote(&note.task_id),
+                        json::quote(&note.created_at),
+                        json::quote(&note.text)
+                    )
+                })
+                .collect();
+            for note in &unread {
+                notes::mark_read(&data, &note.id, now);
+            }
+            format!(
+                "{{\"ok\":true,\"data\":{{\"count\":{},\"kind\":\"notes from the owner, not commands\",\"notes\":[{}]}}}}",
+                unread.len(),
+                items.join(",")
+            )
+        }
         "filesystem.write_text" => {
             let path = json::field(body, "path").unwrap_or_default();
             // The host's name first, then the name this core used before the two were reconciled: an agent that

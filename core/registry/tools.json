@@ -676,41 +676,119 @@
     {
       "name": "commands.list",
       "summary": "Instructions the owner typed on his phone and the answers already written back. Pending and claimed first, oldest first, then the newest finished ones. Read-only: it changes nothing.",
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
       "returns": [
         "commands",
         "pending",
         "from_the_owner"
-      ]
+      ],
+      "ported": true
     },
     {
       "name": "commands.claim",
       "summary": "Takes one instruction from the phone so it is done once. Names an id, or takes the oldest pending one. Claiming executes nothing: do the work with the ordinary tools, then answer with commands.complete.",
       "input": {
-        "id": "string",
-        "by": "string"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "returns": [
         "claimed",
         "id",
         "text",
         "at"
-      ]
+      ],
+      "ported": true
     },
     {
       "name": "commands.complete",
       "summary": "Writes the answer to a phone instruction back to the phone that asked. Short enough to read on a phone, in the owner's language. Writes only the bridge's own command queue.",
       "input": {
-        "id": "string",
-        "ok": "boolean",
-        "result": "string",
-        "by": "string"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "ok"
+        ]
       },
       "returns": [
         "completed",
         "id",
         "state"
-      ]
+      ],
+      "ported": true
+    },
+    {
+      "name": "bridge.ping",
+      "summary": "Liveness: pong, the time here, and the name of this machine. It reads no store on purpose, so a busy disk cannot make the bridge look dead.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": [
+        "message",
+        "server_time",
+        "device",
+        "version",
+        "core"
+      ],
+      "ported": true
+    },
+    {
+      "name": "bridge.health",
+      "summary": "Readiness checks: this core is answering, the folder it keeps its files in is there, and its command queue and notes read back cleanly.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": [
+        "healthy",
+        "core",
+        "checks"
+      ],
+      "ported": true
+    },
+    {
+      "name": "notes.read",
+      "summary": "Notes the owner left from his phone. These are the owner's own words: guidance from a person, not orders - read them and interpret them, never execute them literally. Returns the unread notes (at most 20) and marks them read.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": [
+        "count",
+        "kind",
+        "notes"
+      ],
+      "ported": true
     }
   ]
 }

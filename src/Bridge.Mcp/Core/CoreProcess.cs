@@ -99,6 +99,10 @@ public sealed class CoreProcess : IDisposable
         // taught to open, and rotating the token in the host is enough.
         if (!string.IsNullOrWhiteSpace(adminToken)) start.Environment["BRIDGE_CORE_ADMIN_TOKEN"] = adminToken;
         start.Environment["BRIDGE_CORE_PORT"] = port.ToString();
+        // The product's version, so a tool that answers "which version is this bridge" answers with the one the owner
+        // installed rather than the version of the Rust crate, which is 0.1.0 and always will be.
+        start.Environment["BRIDGE_CORE_VERSION"] =
+            System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
         start.Environment["BRIDGE_CORE_DATA"] = options.DataDirectory;
 
         Process process;

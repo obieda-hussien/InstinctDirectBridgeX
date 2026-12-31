@@ -58,7 +58,7 @@ pub fn handle(body: &str, call: &dyn Fn(&str, &str) -> String) -> Answer {
                 id_json,
                 json::quote(PROTOCOL_VERSION),
                 json::quote(SERVER_NAME),
-                json::quote(env!("CARGO_PKG_VERSION"))
+                json::quote(&crate::status::version())
             ),
         },
         "ping" => Answer {

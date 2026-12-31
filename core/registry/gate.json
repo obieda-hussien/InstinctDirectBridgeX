@@ -18,7 +18,10 @@
     "network.firewall",
     "filesystem.read",
     "filesystem.list",
-    "bridge.status"
+    "bridge.status",
+    "bridge.ping",
+    "bridge.health",
+    "notes.read"
   ],
   "destructive_commands": [
     "del", "erase", "rmdir", "rd", "rm", "unlink", "shred", "sdelete", "deltree",

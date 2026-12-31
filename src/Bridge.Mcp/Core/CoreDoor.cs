@@ -89,32 +89,6 @@ public sealed class CoreDoor
         }
     }
 
-    /// <summary>
-    /// Marks a note read, and waits for the answer.
-    ///
-    /// The one blocking call here, and it is here because its caller is a tool that answers in a string rather than a
-    /// handler that can await: a note listed but never marked comes back on every read.
-    /// </summary>
-    public bool MarkNoteRead(string id, CancellationToken cancellationToken = default)
-    {
-        if (!IsConfigured) return false;
-        var body = System.Text.Encoding.UTF8.GetBytes("{\"id\":" + System.Text.Json.JsonSerializer.Serialize(id) + "}");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "core/notes/read") { Content = new ByteArrayContent(body) };
-        request.Headers.Add("X-Bridge-Core-Token", _token);
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var response = _http.Send(request, timeout.Token);
-            var text = new StreamReader(response.Content.ReadAsStream(timeout.Token)).ReadToEnd();
-            return text.Contains("\"read\":true");
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
     /// <summary>One of the core's own pages or files: the status, the type, the headers a phone needs, and the bytes.</summary>
     public sealed record CorePage(int Status, string? ContentType, byte[] Body, IReadOnlyDictionary<string, string> Headers);
 
@@ -156,6 +130,23 @@ public sealed class CoreDoor
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// One tool call on the core, answered as the envelope the host's own tools answer with, so a caller cannot tell
+    /// which core served it. Null when there is no core: the caller then uses its own path.
+    ///
+    /// The data goes back as the object the core sent, not as a string holding JSON. A tool that answered with a quoted
+    /// document inside its data would leave every caller parsing twice, and the first version of the queue port did
+    /// exactly that.
+    /// </summary>
+    public string? CallTool(string tool, JsonObject arguments)
+    {
+        if (!IsConfigured) return null;
+        var answer = CallAsync(tool, arguments).GetAwaiter().GetResult();
+        if (answer.Ok) return "{\"ok\":true,\"data\":" + (answer.Data?.ToJsonString() ?? "{}") + "}";
+        return "{\"ok\":false,\"error\":" +
+               System.Text.Json.JsonSerializer.Serialize(answer.Error ?? "the core refused the call") + "}";
     }
 
     /// <summary>
