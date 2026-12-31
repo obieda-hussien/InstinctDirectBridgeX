@@ -38,6 +38,9 @@ public sealed class ConfirmationGate
     private static readonly string[] AlwaysConfirm =
     {
         "filesystem.write_text", "filesystem.move", "filesystem.copy", "filesystem.create_directory",
+        // The same act as write_text by another name: a base64 body is still a file appearing on the machine, and
+        // a gate that asks about one spelling of a write and not the other is a gate with a door in it.
+        "filesystem.write_base64",
         "system.env_set", "system.env_set_machine",
         "network.port_map_add", "network.port_map_remove", "network.firewall",
         "ngrok.authtoken", "tunnel.start", "tunnel.stop",
