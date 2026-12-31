@@ -315,6 +315,7 @@
                     <StackPanel Grid.Row="0" Margin="0,0,0,10">
                         <TextBlock Text="WHO HAS CALLED THIS BRIDGE" Style="{StaticResource SectionTitle}" />
                         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0"
+                                   HorizontalAlignment="Left"
                                    Text="Newest first. One row per connection: which client, from where, and whether it was let in. The Execution Log has every call those connections made." />
                     </StackPanel>
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Connections}">
