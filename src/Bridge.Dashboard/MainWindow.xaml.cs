@@ -12,8 +12,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // The name lives in one place so a rename is one edit; the window is where people read it first.
-        Title = Bridge.Core.Runtime.BridgeIdentity.DisplayName;
+        // The title comes from the view model, which builds it from the one name and adds the unread count.
         _viewModel = new MainViewModel();
         DataContext = _viewModel;
 

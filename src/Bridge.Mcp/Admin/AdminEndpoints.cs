@@ -109,8 +109,11 @@ public static class AdminEndpoints
                 thread = string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread,
                 threads = Bridge.Core.Data.ChatStore.Threads(db).Select(t => new
                 {
-                    thread = t.Thread, messages = t.Count, at = t.At.ToString("O")
+                    thread = t.Thread, messages = t.Count, at = t.At.ToString("O"),
+                    unread = Bridge.Core.Data.ChatReads.Unread(db, Bridge.Core.Data.ChatReads.Owner, t.Thread)
                 }),
+                unread = Bridge.Core.Data.ChatReads.Unread(db, Bridge.Core.Data.ChatReads.Owner,
+                    string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread!.Trim().ToLowerInvariant()),
                 messages = messages.Select(m => new
                 {
                     id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body, thread = m.Thread,
@@ -145,6 +148,17 @@ public static class AdminEndpoints
                 id = message.Id, thread = message.Thread, at = message.At.ToString("O"),
                 attachment = new { id = attachment.Id, name = attachment.Filename, size = attachment.ByteSize }
             });
+        });
+
+        // The owner has read a thread. Kept in the bridge, not in the window, so the count is still right after the
+        // window is closed and opened again tomorrow.
+        group.MapPost("/chat/read", (ChatRead request) =>
+        {
+            var thread = string.IsNullOrWhiteSpace(request?.Thread)
+                ? Bridge.Core.Data.ChatStore.DefaultThread
+                : request!.Thread!.Trim().ToLowerInvariant();
+            Bridge.Core.Data.ChatReads.MarkRead(db, Bridge.Core.Data.ChatReads.Owner, thread, DateTimeOffset.UtcNow);
+            return Results.Json(new { thread, unread = 0 });
         });
 
         // One attachment, as bytes. The dashboard opens it; nothing on the tunnel origin can, because the phone page's
@@ -889,3 +903,5 @@ public sealed record GroupSwitchRequest(bool? Allowed);
 
 /// <summary>One message the owner is sending into the conversation.</summary>
 public sealed record ChatPost(string? Text, string? Thread, string? Author, string? File = null);
+
+public sealed record ChatRead(string? Thread);

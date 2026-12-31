@@ -194,6 +194,10 @@ public sealed class AdminApiClient : IDisposable
     public Task<ChatPostResultDto?> PostChatAsync(string text, string? thread = null, string? file = null, CancellationToken ct = default)
         => SendAsync<ChatPostResultDto>(HttpMethod.Post, "/chat", JsonContent.Create(new { text, thread, author = "owner", file }), ct);
 
+    /// <summary>Tell the bridge the owner has read a thread.</summary>
+    public Task<ChatReadResultDto?> MarkChatReadAsync(string? thread, CancellationToken ct = default)
+        => SendAsync<ChatReadResultDto>(HttpMethod.Post, "/chat/read", JsonContent.Create(new { thread }), ct);
+
     /// <summary>The bytes of one attachment, written to a file the desktop can open.</summary>
     public async Task<string?> SaveChatAttachmentAsync(string id, CancellationToken ct = default)
     {
@@ -536,8 +540,10 @@ public sealed record ChatMessageDto(string Id, string Author, string At, string 
 
 public sealed record ChatAttachmentDto(string Id, string Name, long Size, string? Mime = null);
 
-public sealed record ChatThreadDto(string Thread, int Messages, string At);
+public sealed record ChatThreadDto(string Thread, int Messages, string At, int Unread = 0);
 
-public sealed record ChatDto(string Thread, ChatThreadDto[] Threads, ChatMessageDto[] Messages);
+public sealed record ChatDto(string Thread, ChatThreadDto[] Threads, ChatMessageDto[] Messages, int Unread = 0);
 
 public sealed record ChatPostResultDto(string Id, string Thread, string At);
+
+public sealed record ChatReadResultDto(string Thread, int Unread);

@@ -41,7 +41,8 @@ public sealed class BridgeIdentityTests
         var root = RepositoryRoot();
         var callers = new[]
         {
-            Path.Combine("src", "Bridge.Dashboard", "MainWindow.xaml.cs"),
+            // The window's title is built in its view model now, because it carries the unread count beside the name.
+            Path.Combine("src", "Bridge.Dashboard", "ViewModels", "MainViewModel.cs"),
             Path.Combine("src", "Bridge.Mcp", "Runtime", "SkillText.cs"),
             Path.Combine("src", "Bridge.Core", "AgentPrompt.cs"),
             Path.Combine("src", "Bridge.Mcp", "Public", "InstallDocument.cs"),

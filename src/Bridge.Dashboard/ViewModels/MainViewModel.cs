@@ -193,6 +193,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Every conversation the bridge knows about, newest first.</summary>
     public ObservableCollection<ChatThreadRow> ChatThreads { get; } = new();
 
+    private int _chatUnread;
+
+    /// <summary>
+    /// How many messages are waiting in the conversation. It comes from the bridge, not from this window, which is
+    /// what makes it survive the window being closed: the count is a fact about the database.
+    /// </summary>
+    public int ChatUnread
+    {
+        get => _chatUnread;
+        private set
+        {
+            if (!Set(ref _chatUnread, value)) return;
+            Raise(nameof(ChatTabHeader));
+            Raise(nameof(WindowTitle));
+        }
+    }
+
+    /// <summary>The Chat tab's own label: a count when there is one, so a closed window is not how a message is missed.</summary>
+    public string ChatTabHeader => ChatUnread > 0 ? "Chat (" + ChatUnread + ")" : "Chat";
+
+    /// <summary>The window title, with the count in it: the taskbar is where a person looks without opening anything.</summary>
+    public string WindowTitle => Bridge.Core.Runtime.BridgeIdentity.DisplayName
+        + (ChatUnread > 0 ? " - " + ChatUnread + (ChatUnread == 1 ? " new message" : " new messages") : "");
+
+    /// <summary>The tab the window is showing, so the conversation is only marked read when it is actually on screen.</summary>
+    public int SelectedTabIndex
+    {
+        get => _selectedTabIndex;
+        set
+        {
+            if (!Set(ref _selectedTabIndex, value)) return;
+            if (value == ChatTabIndex) _ = MarkChatReadAsync();
+        }
+    }
+
+    private int _selectedTabIndex;
+
+    /// <summary>
+    /// Where Chat sits in the tab strip. A number, because WPF hands the window an index; the test in
+    /// DashboardBindingsTests reads the window and fails if the strip is reordered without this moving with it.
+    /// </summary>
+    public const int ChatTabIndex = 6;
+
     private string _selectedThread = Bridge.Core.Data.ChatStore.DefaultThread;
 
     /// <summary>
@@ -951,6 +994,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Chat.Clear();
                 foreach (var row in rows) Chat.Add(row);
             }
+            ChatUnread = chat.Unread;
+            // Reading the conversation counts as reading it: a count that only clears when you leave and come back
+            // would be a count that lies while you are looking at the messages.
+            if (SelectedTabIndex == ChatTabIndex && chat.Unread > 0) await MarkChatReadAsync();
+
             ChatHint = rows.Count == 0
                 ? "Nothing in " + SelectedThread + " yet. Say something and the agent reads it the next time it looks."
                 : "In " + SelectedThread + ". The agent reads this the next time it looks. " + rows.Count
@@ -1033,6 +1081,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception error)
         {
             ChatHint = "The attachment could not be opened: " + error.Message;
+        }
+    }
+
+    /// <summary>Tells the bridge the conversation on screen has been read, and clears the count here at once.</summary>
+    private async Task MarkChatReadAsync()
+    {
+        try
+        {
+            await _api.MarkChatReadAsync(SelectedThread);
+            ChatUnread = 0;
+        }
+        catch (Exception)
+        {
+            // A read receipt that does not go is not worth a sentence on screen: the count stays, which is the
+            // truthful thing for it to do.
         }
     }
 

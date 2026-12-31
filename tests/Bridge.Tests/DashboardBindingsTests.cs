@@ -81,6 +81,24 @@ public sealed class DashboardBindingsTests
         Assert.True(firstTab > 0 && start > firstTab && start < switchAt);
     }
 
+    [Fact]
+    public void The_chat_tab_is_the_one_the_view_model_thinks_it_is()
+    {
+        // The window marks the conversation read when the Chat tab is selected, and WPF hands it an index. If the strip
+        // is reordered without the constant moving with it, the window quietly marks the wrong thread read - or none -
+        // and the only symptom is a count that never clears.
+        var root = RepositoryRoot();
+        var xaml = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml"));
+        var tabs = Regex.Matches(xaml, "<TabItem\\b[^>]*>").Select(match => match.Value).ToList();
+        Assert.True(tabs.Count >= 7, "expected the full tab strip, saw " + tabs.Count);
+
+        var chat = tabs.FindIndex(tab => tab.Contains("ChatTabHeader", StringComparison.Ordinal));
+        Assert.True(chat >= 0, "the Chat tab no longer carries the unread count in its header");
+
+        var viewModel = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "ViewModels", "MainViewModel.cs"));
+        Assert.Contains("public const int ChatTabIndex = " + chat + ";", viewModel);
+    }
+
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
