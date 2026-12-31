@@ -58,8 +58,27 @@ function Find-ByName($root, $name, $timeoutSeconds = 20) {
 # The window: by process first, so a stale window with the same title from an earlier run cannot be photographed.
 $process = Get-Process -Name "InstinctBridgeXDashboard" -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $process) { Check $false "the dashboard is running" "no InstinctBridgeXDashboard process"; exit 1 }
-$window = $automation::FromHandle($process.MainWindowHandle)
-Check ($null -ne $window) "the dashboard window was found" ("handle " + $process.MainWindowHandle)
+
+# A window handle is zero until the window exists, and a process is listed before its window is created. Reading
+# the handle once measured the runner, not the product: on a loaded machine it is still zero a second after the
+# process appears, and FromHandle then throws "hwnd cannot be IntPtr.Zero or null" - a failure that says nothing
+# about the dashboard. Wait for the window instead, and if it never appears say what the process was doing.
+$handle = [IntPtr]::Zero
+$windowDeadline = (Get-Date).AddSeconds(30)
+do {
+  $process.Refresh()
+  $handle = $process.MainWindowHandle
+  if ($handle -ne [IntPtr]::Zero) { break }
+  Start-Sleep -Milliseconds 300
+} while ((Get-Date) -lt $windowDeadline)
+
+if ($handle -eq [IntPtr]::Zero) {
+  $process.Refresh()
+  Check $false "the dashboard window was found" ("no window handle after 30s; process " + $process.Id + " responding=" + $process.Responding + " exited=" + $process.HasExited)
+  exit 1
+}
+$window = $automation::FromHandle($handle)
+Check ($null -ne $window) "the dashboard window was found" ("handle " + $handle)
 
 # Bring it forward: a capture of whatever is on top of it proves nothing about the card.
 try { $window.SetFocus() } catch { }
