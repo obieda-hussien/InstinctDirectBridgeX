@@ -56,6 +56,14 @@ fn main() {
     let chat = std::sync::Arc::new(chat::Store::at(chat::Store::default_path()));
     let db = std::sync::Arc::new(bridge_core::db::Db::at(chat::Store::default_path()));
     println!("bridge-core: the conversation is at {}", chat.path().display());
+    // The tunnel: built here and not started here. A public address is a decision a person makes with a click, every
+    // time - the host learned that when a recorded auto-connect brought a machine back onto the internet with nobody at
+    // the keyboard - so the core reads the settings, finds the client, and waits. Nothing is served about it yet: the
+    // host still owns the tunnel, and a second answer to "is it running" would be worse than no answer.
+    // Held for the routes that will own it, and not served by anything yet: the host is still the one that starts and
+    // stops the tunnel, so a route here would be a second answer to a question the host already answers.
+    let _supervisor = tunnel_at_startup(&data);
+
     // The admin token comes from the host that started this core, in the child's environment: one owner of the secret,
     // and no second reader of the store it is kept in.
     let admin = std::sync::Arc::new(admin::Token::from_environment());
@@ -346,6 +354,64 @@ fn reply<S: Write>(stream: &mut S, code: u16, body: &str) -> std::io::Result<()>
 
 /// Run one tool call through the whole path: the jail pre-check, the gate, the waiting list, the journal, and the tool.
 /// Both doors call this, so a rule added here is a rule on both of them.
+/// The tunnel supervisor as the machine's own settings describe it, or None when there is no client to run.
+///
+/// It is built from the data directory the host passes, so pointing the core at a real install is the whole of the
+/// configuration. A refusal - the origin port equal to the phone page's port, a start timeout outside the range - is
+/// printed and leaves the supervisor unbuilt rather than starting something the host would have refused to start.
+fn tunnel_at_startup(data: &str) -> Option<std::sync::Arc<bridge_core::tunnel::Supervisor>> {
+    use bridge_core::tunnel;
+
+    let directory = std::path::Path::new(data);
+    let config_path = directory.join("bridge.config.json");
+    let settings = match std::fs::read_to_string(&config_path) {
+        Ok(text) => tunnel::settings_from(&text),
+        Err(_) => {
+            println!("bridge-core: no bridge.config.json in {}, so the tunnel settings are the defaults", data);
+            tunnel::Settings::default()
+        }
+    };
+    if let Err(refusal) = settings.validate(None) {
+        eprintln!("bridge-core: the tunnel settings were refused: {}", refusal);
+        return None;
+    }
+
+    let provider = tunnel::Provider::named(Some(&settings.provider));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let path_env = std::env::var("PATH").ok();
+    let local_app_data = std::env::var("LOCALAPPDATA").ok().map(std::path::PathBuf::from);
+
+    let Some(client) = tunnel::resolve_client(
+        &settings,
+        provider,
+        &exe_dir,
+        directory,
+        path_env.as_deref(),
+        local_app_data.as_deref(),
+    ) else {
+        println!(
+            "bridge-core: no {} client was found, so the tunnel cannot be started from here yet",
+            provider.name()
+        );
+        return None;
+    };
+
+    let arguments = provider.argument_list(&settings.origin(), Some(&settings.public_hostname), None, Some(&settings.extra_arguments), None);
+    println!(
+        "bridge-core: the {} client is at {}, and the tunnel is not opened at startup - it needs a press",
+        provider.name(),
+        client.display()
+    );
+    Some(std::sync::Arc::new(tunnel::Supervisor::new(
+        provider,
+        client.to_string_lossy().to_string(),
+        arguments,
+    )))
+}
+
 fn dispatch(
     tool: &str,
     body: &str,
@@ -717,5 +783,56 @@ fn record(journal: &std::sync::Arc<std::sync::Mutex<Journal>>, tool: &str, decis
         if let Err(error) = journal.append(&format!("{}", at), "core", "tools/call", decision, tool, "") {
             eprintln!("bridge-core: the journal could not be written: {}", error);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a_data_directory(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("bridge-core-startup-{}-{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        folder
+    }
+
+    #[test]
+    fn no_config_and_no_client_leaves_the_tunnel_unbuilt() {
+        let folder = a_data_directory("empty");
+        assert!(tunnel_at_startup(&folder.to_string_lossy()).is_none());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_config_and_a_client_beside_the_data_directory_build_one() {
+        let folder = a_data_directory("client");
+        std::fs::create_dir_all(folder.join("agents")).expect("a folder");
+        // The name the host's own installer uses, so the lookup finds it the way it would on a real machine.
+        std::fs::write(folder.join("agents").join("ngrok.exe"), b"not really a client").expect("a client");
+        std::fs::write(
+            folder.join("bridge.config.json"),
+            r#"{"Tunnel":{"Provider":"ngrok","OriginPort":8790,"StartTimeoutSeconds":45}}"#,
+        )
+        .expect("a config");
+        let supervisor = tunnel_at_startup(&folder.to_string_lossy()).expect("a supervisor");
+        assert_eq!(supervisor.provider_name(), "ngrok");
+        // Built, not started: a public address is a decision a person makes with a click.
+        assert!(!supervisor.is_running());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_refused_setting_leaves_the_tunnel_unbuilt_rather_than_starting_something_the_host_would_refuse() {
+        let folder = a_data_directory("refused");
+        std::fs::create_dir_all(folder.join("agents")).expect("a folder");
+        std::fs::write(folder.join("agents").join("ngrok.exe"), b"not really a client").expect("a client");
+        std::fs::write(
+            folder.join("bridge.config.json"),
+            r#"{"Tunnel":{"Provider":"ngrok","StartTimeoutSeconds":1}}"#,
+        )
+        .expect("a config");
+        assert!(tunnel_at_startup(&folder.to_string_lossy()).is_none());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

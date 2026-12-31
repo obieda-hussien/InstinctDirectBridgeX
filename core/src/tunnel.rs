@@ -1341,7 +1341,6 @@ mod tests {
     ) -> (u16, rustls::pki_types::CertificateDer<'static>) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::sync::Arc;
 
         let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("a certificate");
         let identity = crate::tls::Identity::from_pem(certified.cert.pem().as_bytes(), certified.key_pair.serialize_pem().as_bytes())
@@ -1432,7 +1431,6 @@ mod tests {
     fn a_persistent_server(body: &'static str) -> (u16, rustls::pki_types::CertificateDer<'static>) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::sync::Arc;
 
         let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("a certificate");
         let identity = crate::tls::Identity::from_pem(
