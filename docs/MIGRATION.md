@@ -71,6 +71,25 @@ Every number below is a release build with this project's profile (`opt-level = 
 For scale: the .NET host's folder is 40.8 MB. TLS plus a UI toolkit is about 6 MB of the 40.8, and the rest of the
 savings come from not shipping a runtime at all.
 
+## Where the port stands
+
+Written down here because the order stopped matching the list once the routes were read closely.
+
+In the core, serving or ready to: TLS on the doors a phone and the tunnel reach (certificate and key from the host,
+about 0.8 MB on the crate), the routing table with a 404 that names the routes it has, the admin door with its own
+token and its own key, the database module, and the tasks store read side behind `/admin/tasks`.
+
+What the rest of the admin surface actually needs, and why it is not next in list order: most of those 53 routes
+read state the host owns rather than a store of their own. The mobile status route is the clearest case - it composes
+the enabled switch, the LAN address, the tunnel's public URL, the live pairing code, the waiting commands and the
+paired sessions, and every one of those is host state. Porting that route before the tunnel supervisor exists would
+mean either a route that answers half a picture or a second copy of the tunnel state, and the second copy is exactly
+what "one writer per store" forbids.
+
+So the order inside phase 1 is: the tunnel supervisor and its state (the job object included), then the mobile status
+route and the rest of the phone's routes on top of it, then the pairing and OAuth routes, then the full tool catalog.
+The route count in SERVER-SURFACE.md still says what has to move; this section says what has to exist first.
+
 ## Rules this plan keeps
 
 - The gate and the journal stay in front of every door. A route added in Rust goes through the same `dispatch` the
