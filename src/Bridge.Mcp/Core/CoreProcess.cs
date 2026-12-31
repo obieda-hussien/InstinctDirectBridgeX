@@ -21,6 +21,7 @@ namespace Bridge.Mcp.Core;
 public sealed class CoreProcess : IDisposable
 {
     private readonly Process? _process;
+    private readonly Bridge.Mcp.Runtime.ChildProcessGuard? _guard;
     private readonly ILogger _logger;
     private int _stopped;
 
@@ -32,9 +33,11 @@ public sealed class CoreProcess : IDisposable
     /// <summary>Why the core is not running, when it is not. Empty when it is.</summary>
     public string NotStarted { get; }
 
-    private CoreProcess(Process? process, CoreOptions options, bool running, string notStarted, ILogger logger)
+    private CoreProcess(Process? process, CoreOptions options, bool running, string notStarted, ILogger logger,
+        Bridge.Mcp.Runtime.ChildProcessGuard? guard = null)
     {
         _process = process;
+        _guard = guard;
         Options = options;
         IsRunning = running;
         NotStarted = notStarted;
@@ -108,6 +111,13 @@ public sealed class CoreProcess : IDisposable
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
+        // The kernel owns the child's lifetime, not this code: a host that is killed from Task Manager, or crashes, never
+        // runs a shutdown, and a core left behind holds a port and the conversation's database open. The same guard the
+        // tunnel client uses, for the same reason. The installer's own test found this: it kills the host and asserts
+        // nothing from the install directory survives.
+        var guard = Bridge.Mcp.Runtime.ChildProcessGuard.Create();
+        guard.Attach(process);
+
         var url = "http://127.0.0.1:" + port;
         if (Healthy(url, token, process, healthSeconds))
         {
@@ -115,13 +125,14 @@ public sealed class CoreProcess : IDisposable
             return new CoreProcess(process, new CoreOptions
             {
                 Enabled = true, Url = url, Token = token, Port = port
-            }, true, "", logger);
+            }, true, "", logger, guard);
         }
 
         var exit = process.HasExited ? " (it exited with code " + process.ExitCode + ")" : "";
         var reason = "the Rust core did not answer on " + url + " within " + healthSeconds + " seconds" + exit;
         logger.LogWarning("{Reason}: the host is serving the conversation itself", reason);
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* it is already gone */ }
+        guard.Dispose();
         return new CoreProcess(process, disabled, false, reason, logger);
     }
 
@@ -160,6 +171,11 @@ public sealed class CoreProcess : IDisposable
             }
         }
         catch (Exception) { /* the host is going away; a core that is already gone is the outcome wanted */ }
-        finally { _process.Dispose(); }
+        finally
+        {
+            // Closing the job is the second half: anything the core started goes with it.
+            _guard?.Dispose();
+            _process.Dispose();
+        }
     }
 }
