@@ -748,7 +748,11 @@ public static class AdminEndpoints
                 TokenConfigured = TokenConfigured(options),
                 ConfigurationHint = TokenConfigured(options) ? null : "No ngrok authtoken is stored. Paste one from your ngrok account (dashboard.ngrok.com, Your Authtoken) into the Internet Access tab. Without it the tunnel cannot start.",
                 CertificateThumbprint = thumbprint,
-                ReachableFromInternet = running && publicUrl is not null,
+                // Earned, not assumed. A tunnel process that is alive says nothing about whether the address it
+                // reports answers: an agent that failed to open a session still prints a URL, and a screen that
+                // reads "reachable from the internet" beside an address nobody answers is worse than no screen.
+                // The core's own probe is the only thing that can say yes.
+                ReachableFromInternet = running && publicUrl is not null && answering,
                 CrashGuardActive = crashGuard,
                 AddressAnswering = answering
             });

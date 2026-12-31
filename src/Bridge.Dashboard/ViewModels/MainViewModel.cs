@@ -554,6 +554,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     // The ngrok agent is not bundled with the installer, so on a fresh install this is false and the tab
     // has to offer the download next to the connect button rather than only naming it further down.
+    /// <summary>Whether the address the tunnel reported has answered the bridge's own probe. Set by every poll
+    /// from the bridge's answer; false until something proves otherwise.</summary>
+    private bool _tunnelAnswering = true;
+    public bool TunnelAnswering
+    {
+        get => _tunnelAnswering;
+        private set
+        {
+            if (!Set(ref _tunnelAnswering, value)) return;
+            Raise(nameof(TunnelStateText));
+            Raise(nameof(TunnelBannerText));
+        }
+    }
+
     private bool _tunnelClientFound = true;
     public bool TunnelClientFound
     {
@@ -661,12 +675,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// fail on press. Disconnecting always stays available.</summary>
     public bool CanToggleTunnel => TunnelRunning || TunnelClientFound;
 
-    public string TunnelStateText => TunnelRunning ? "REACHABLE FROM THE INTERNET" : "LOCAL ONLY";
+    // Three states, not two. "Running" is a process; "reachable" is an address that answers. The screen used to
+    // say REACHABLE as soon as the agent process existed, and an agent that had failed to open a session still
+    // printed a URL - ngrok's own signup page - so the tab told the owner the opposite of the truth.
+    public string TunnelStateText => !TunnelRunning
+        ? "LOCAL ONLY"
+        : TunnelAnswering ? "REACHABLE FROM THE INTERNET" : "TUNNEL UP, ADDRESS NOT ANSWERING";
     public System.Windows.Media.Brush TunnelStateBrush => Bridge.Dashboard.Theme.ThemeBrushes.Get(TunnelRunning ? "BadRed" : "OkGreen");
     public string TunnelToggleText => TunnelRunning ? "Disconnect from the internet" : "Connect to the internet";
-    public string TunnelBannerText => TunnelRunning
-        ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press \"Disconnect from the internet\" to close it."
-        : "";
+    public string TunnelBannerText => !TunnelRunning
+        ? ""
+        : TunnelAnswering
+            ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press \"Disconnect from the internet\" to close it."
+            : "The tunnel client is running, but the address it reported is not answering this bridge, so this machine may not be reachable at all. Do not hand out the address above. Press \"Disconnect from the internet\", then Connect again.";
 
     private string _tunnelUrl = "-";
     public string TunnelUrl
@@ -949,6 +970,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TunnelThumbprint = string.IsNullOrWhiteSpace(tunnel.CertificateThumbprint)
             ? "not available (HTTPS is off)"
             : tunnel.CertificateThumbprint!;
+        TunnelAnswering = !tunnel.Running || tunnel.AddressAnswering;
         if (!string.IsNullOrWhiteSpace(tunnel.LastError)) TunnelDetail = tunnel.LastError!;
         else if (tunnel.Running) TunnelDetail = "Up since " + ShortTime(tunnel.StartedAt) + "."
             + (tunnel.CrashGuardActive ? "" : "  WARNING: the tunnel client could not be placed in a kill-on-close job, so a crash of the bridge would leave it running. Disconnect before closing the bridge by any other means.")
@@ -1969,7 +1991,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // The tunnel first, because an agent may be anywhere; the local network second, because an agent
         // running on this machine or on the same WiFi does not need a public address at all - and with the
         // tunnel never connected there was nothing to copy, which reads as "the bridge cannot do this".
-        var origin = !string.IsNullOrWhiteSpace(TunnelOrigin) ? TunnelOrigin : MobileLanOrigin;
+        // An address the probe has not answered from is never handed to an agent: a prompt that copies a URL nobody
+        // answers spends the pairing code in it. The tunnel's address is used only while the bridge's own probe says
+        // it answers; otherwise the local-network address, and otherwise a sentence.
+        var origin = TunnelAnswering && !string.IsNullOrWhiteSpace(TunnelOrigin) ? TunnelOrigin : MobileLanOrigin;
         if (string.IsNullOrWhiteSpace(origin))
         {
             PairingExpiry = "No prompt was copied: this machine has no address for an agent to fetch. Press Connect "
