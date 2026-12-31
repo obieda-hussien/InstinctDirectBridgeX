@@ -1307,6 +1307,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 await RefreshClientsAsync();
                 Replace(Permissions, await _api.GetPermissionsAsync());
                 Replace(Tasks, await _api.GetTasksAsync());
+                Raise(nameof(NoTasks));
                 await RefreshChatAsync();
                 Replace(Log, await _api.GetLogAsync());
             }
@@ -2062,6 +2063,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public bool NoClients => Clients.Count == 0;
+
+    /// <summary>True when nothing has run yet, so the Tasks tab can say so instead of showing a bare header row.</summary>
+    public bool NoTasks => Tasks.Count == 0;
 
     private async Task RevokeClientAsync(ClientRow row)
     {

@@ -600,29 +600,63 @@
             </TabItem>
 
             <TabItem Header="Tasks">
-                <DataGrid ItemsSource="{Binding Tasks}" Margin="4,10,4,4">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="TASK" Binding="{Binding Id}" Width="220" />
-                        <DataGridTextColumn Header="STATE" Binding="{Binding State}" Width="140" />
-                        <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="220" />
-                        <DataGridTextColumn Header="ATTEMPTS" Binding="{Binding Attempts}" Width="90" />
-                        <DataGridTextColumn Header="CREATED" Binding="{Binding CreatedAt}" Width="150" />
-                        <DataGridTextColumn Header="ERROR" Binding="{Binding Error}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                <Grid Margin="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="WORK THIS BRIDGE HAS RUN" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0"
+                                   HorizontalAlignment="Left"
+                                   Text="Newest first, one row per tool call that became a task: what was asked, what state it reached, how many attempts, and the error if it failed. A long call keeps its row while it runs, so a row stuck in running is a call that has not come back." />
+                    </StackPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Tasks}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="TASK" Binding="{Binding Id}" Width="220" />
+                            <DataGridTextColumn Header="STATE" Binding="{Binding State}" Width="140" />
+                            <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="220" />
+                            <DataGridTextColumn Header="ATTEMPTS" Binding="{Binding Attempts}" Width="90" />
+                            <DataGridTextColumn Header="CREATED" Binding="{Binding CreatedAt}" Width="150" />
+                            <DataGridTextColumn Header="ERROR" Binding="{Binding Error}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <Border Grid.Row="1" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource AccentCyan}"
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10"
+                            VerticalAlignment="Top" Margin="0,0,0,10"
+                            Visibility="{Binding NoTasks, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="NOTHING HAS RUN YET" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                       Text="A row appears the first time an agent asks this bridge to do something. Until then there is nothing to show, and nothing is wrong." />
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Execution Log">
-                <DataGrid ItemsSource="{Binding Log}" Margin="4,10,4,4">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="TIME" Binding="{Binding Ts}" Width="150" />
-                        <DataGridTextColumn Header="ACTOR" Binding="{Binding Actor}" Width="150" />
-                        <DataGridTextColumn Header="ACTION" Binding="{Binding Action}" Width="140" />
-                        <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="220" />
-                        <DataGridTextColumn Header="DECISION" Binding="{Binding Decision}" Width="110" />
-                        <DataGridTextColumn Header="DETAIL" Binding="{Binding Detail}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                <Grid Margin="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="EVERY CALL, IN ORDER" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0"
+                                   HorizontalAlignment="Left"
+                                   Text="Newest first. Each row is one decision the bridge made about one call - let in, refused, held for you, approved, run - with the actor that asked for it. A refusal is here with its reason, which is the point of the log." />
+                    </StackPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Log}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="TIME" Binding="{Binding Ts}" Width="150" />
+                            <DataGridTextColumn Header="ACTOR" Binding="{Binding Actor}" Width="150" />
+                            <DataGridTextColumn Header="ACTION" Binding="{Binding Action}" Width="140" />
+                            <DataGridTextColumn Header="TOOL" Binding="{Binding ToolName}" Width="220" />
+                            <DataGridTextColumn Header="DECISION" Binding="{Binding Decision}" Width="110" />
+                            <DataGridTextColumn Header="DETAIL" Binding="{Binding Detail}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Internet Access">
