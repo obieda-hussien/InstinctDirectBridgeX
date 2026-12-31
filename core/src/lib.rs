@@ -21,5 +21,6 @@ pub mod registry;
 pub mod router;
 pub mod status;
 pub mod tasks;
+pub mod time;
 pub mod tunnel;
 pub mod tls;
