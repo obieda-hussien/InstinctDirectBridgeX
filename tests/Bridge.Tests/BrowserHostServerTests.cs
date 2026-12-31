@@ -62,7 +62,19 @@ public sealed class BrowserHostServerTests
         server.Start();
         await Task.Delay(100);
 
-        await BrowserPipe.CallAsync("hello", JsonDocument.Parse("{\"version\":\"0.1.0\"}").RootElement.Clone(), pipeName: server.Name);
+        // The listener is started, but on a loaded runner the first instance is not always connectable yet, and a hello
+        // that failed to connect is not a browser that is absent. Waiting for the hello to land is the difference
+        // between a test about presence and a test about how busy the machine was: this one failed on Windows exactly
+        // once, and the failure was read as the second call's verdict.
+        var hello = BrowserReply.Fail("the bridge is not running");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (hello.Error is not null && DateTime.UtcNow < deadline)
+        {
+            hello = await BrowserPipe.CallAsync("hello", JsonDocument.Parse("{\"version\":\"0.1.0\"}").RootElement.Clone(), pipeName: server.Name);
+            if (hello.Error is not null) await Task.Delay(50);
+        }
+        Assert.Null(hello.Error);
+
         var status = await BrowserPipe.CallAsync("status", null, pipeName: server.Name);
 
         Assert.Null(status.Error);
