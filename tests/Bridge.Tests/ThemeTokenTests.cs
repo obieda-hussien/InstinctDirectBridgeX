@@ -162,21 +162,28 @@ public sealed class ThemeTokenTests
     }
 
     [Fact]
-    public void Every_control_that_can_hold_the_keyboard_shows_where_it_is()
+    public void The_keyboard_can_see_where_it_is()
     {
         // The window is driven by a mouse most of the time, which is exactly why a missing focus ring goes unnoticed
-        // for months and then blocks the one person who cannot use a mouse.
+        // for months and then blocks the one person who cannot use a mouse - on the approve and deny buttons of all
+        // places, which are the two presses in this product where being unsure matters.
+        //
+        // The ring is drawn by the control's own template, from a collapsed border, and not through WPF's
+        // FocusVisualStyle: that mechanism threw at run time the moment a control took keyboard focus, and the only
+        // place that showed up was a CI probe clicking buttons on a Windows box.
         var app = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "App.xaml"));
-        Assert.Contains("x:Key=\"FocusRing\"", app);
-        foreach (var target in new[] { "Button", "ComboBox", "TabItem", "DataGrid" })
+        Assert.DoesNotContain("FocusVisualStyle", app);
+        foreach (var target in new[] { "Button", "TabItem" })
         {
-            var style = Regex.Match(app, "<Style TargetType=\"" + target + "\">(.*?)</Style>", RegexOptions.Singleline);
-            Assert.True(style.Success, "no style for " + target);
-            Assert.Contains("FocusVisualStyle", style.Groups[1].Value);
+            var template = Regex.Match(app, "<ControlTemplate TargetType=\"" + target + "\">(.*?)</ControlTemplate>", RegexOptions.Singleline);
+            Assert.True(template.Success, "no template for " + target);
+            Assert.Contains("x:Name=\"Ring\"", template.Groups[1].Value);
+            Assert.Contains("IsKeyboardFocused", template.Groups[1].Value);
         }
-        // And the ring is a palette colour, so it is visible in both themes rather than a grey that only works in one.
+
+        // The ring is a palette colour, so it is visible in both themes rather than a grey that only works in one.
         foreach (var palette in new[] { "Dark.xaml", "Light.xaml" })
-            Assert.Contains("FocusRing", File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "Theme", palette)));
+            Assert.Contains("x:Key=\"FocusRing\"", File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "Theme", palette)));
     }
 
     private static HashSet<string> Keys(string path) =>

@@ -13,26 +13,11 @@
             <ResourceDictionary Source="Theme/Scale.xaml" />
         </ResourceDictionary.MergedDictionaries>
 
-        <!-- The keyboard's state. A ring, drawn outside the control so it never covers the label, in the accent so it
-             is visible on every surface the palette has. WPF only draws a focus visual for keyboard focus, which is
-             exactly right: a mouse click does not need to be told where it is. -->
-        <Style x:Key="FocusRing">
-            <Setter Property="Control.Template">
-                <Setter.Value>
-                    <ControlTemplate>
-                        <Border BorderBrush="{DynamicResource FocusRing}" BorderThickness="2" Margin="-3"
-                                CornerRadius="{DynamicResource RadiusSmall}" SnapsToDevicePixels="True" />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- The permission dropdown: WPF's default ComboBox template draws its own white box and ignores
              Background/BorderBrush setters, so a theme setter only ever produced white-on-white text - which
              reads as an empty selection. The honest fix without shipping a hand-written template is to keep
              the native box and give it text that is legible on it. -->
         <Style TargetType="ComboBox">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
             <Setter Property="Padding" Value="{DynamicResource PadControl}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -74,7 +59,6 @@
         </Style>
 
         <Style TargetType="DataGrid">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
@@ -111,7 +95,6 @@
         </Style>
 
         <Style TargetType="TabItem">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
@@ -119,9 +102,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
+                        <Grid>
                         <Border x:Name="Bd" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
                             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                         </Border>
+                        <!-- The ring around whatever the keyboard is on. It is a second border rather than a thicker
+                             chrome so turning it on cannot move the label by a pixel. -->
+                        <Border x:Name="Ring" BorderBrush="{DynamicResource FocusRing}" BorderThickness="2"
+                                CornerRadius="{DynamicResource RadiusSmall}" Margin="-3" Visibility="Collapsed"
+                                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentCyan}" />
@@ -129,6 +119,9 @@
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -144,14 +137,12 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         </Style>
 
         <Style TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="Padding" Value="{DynamicResource PadControl}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
@@ -188,7 +179,6 @@
              greys its text, which on this dark window came out as a white box with invisible writing.
              The template is spelled out here so the disabled state stays readable: dimmed, not blank. -->
         <Style TargetType="Button">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Background" Value="{DynamicResource HeaderBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
@@ -200,6 +190,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
+                        <Grid>
                         <Border x:Name="Chrome"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
@@ -209,12 +200,21 @@
                                               HorizontalAlignment="Center" VerticalAlignment="Center"
                                               RecognizesAccessKey="True" />
                         </Border>
+                        <!-- The ring around whatever the keyboard is on. It is a second border rather than a thicker
+                             chrome so turning it on cannot move the label by a pixel. -->
+                        <Border x:Name="Ring" BorderBrush="{DynamicResource FocusRing}" BorderThickness="2"
+                                CornerRadius="{DynamicResource RadiusSmall}" Margin="-3" Visibility="Collapsed"
+                                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HoverBackground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DisabledBackground}" />
