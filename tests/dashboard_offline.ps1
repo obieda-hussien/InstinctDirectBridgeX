@@ -11,7 +11,7 @@ param(
   [string]$Title = "Instinct Direct Bridge X",
   # first-run: the journal is empty, so the START HERE card is on the Status tab.
   # offline:   the host has been stopped, so the launcher card is on the Status tab.
-  [ValidateSet("first-run", "offline")][string]$Expect = "offline"
+  [ValidateSet("first-run", "offline", "light")][string]$Expect = "offline"
 )
 
 $ErrorActionPreference = "Stop"
@@ -104,7 +104,30 @@ if ($refresh) {
 }
 }
 
-if ($Expect -eq "first-run") {
+if ($Expect -eq "light") {
+  # The light palette, on a real screen. Its colours were chosen by contrast rather than by looking at them, and a
+  # palette nobody has seen is a palette with a surprise in it.
+  $switch = Find-ByName $window "Light" 15
+  Check ($null -ne $switch) "the theme switch is in the header, offering Light"
+  if ($switch) {
+    try {
+      $invoke = $switch.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+      $invoke.Invoke()
+      Check $true "the switch was pressed"
+    } catch {
+      Check $false "the switch was pressed" $_.Exception.Message
+    }
+    Start-Sleep -Seconds 2
+    $dark = Find-ByName $window "Dark" 10
+    Check ($null -ne $dark) "the button now offers Dark, which is what pressing it again gives you"
+    # The Status tab, where the cards and the tokens are most visible.
+    $statusTabLight = $window.FindFirst($scope::Descendants, (New-Object System.Windows.Automation.AndCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, "Status")),
+      (New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)))))
+    if ($statusTabLight) { try { $statusTabLight.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch { } }
+    Start-Sleep -Milliseconds 900
+  }
+} elseif ($Expect -eq "first-run") {
   # A fresh install says where to start and nothing else. The journal is empty in this state, which is the whole
   # signal: the first tool call ends it.
   $start = Find-ByName $window "START HERE" 25
@@ -166,6 +189,14 @@ if ($window) {
   $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bitmap.Dispose()
   Check (Test-Path $path) "the window was photographed" $path
+}
+
+if ($Expect -eq "light") {
+  # Back to dark: the captures that follow this one are the committed pictures, and a window left in the light
+  # palette would change every one of them for a reason nobody asked for.
+  $back = Find-ByName $window "Dark" 10
+  if ($back) { try { $back.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+  Start-Sleep -Seconds 1
 }
 
 if ($failures -gt 0) { Write-Host ("dashboard offline probe: " + $failures + " check(s) failed"); exit 1 }
