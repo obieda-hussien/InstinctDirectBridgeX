@@ -54,3 +54,13 @@ pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
     }
     None
 }
+
+/// The value of a top-level number field, or None. Used by the journal to read back its own sequence numbers.
+pub fn number_field(body: &str, name: &str) -> Option<u64> {
+    let key = format!("\"{}\"", name);
+    let at = body.find(&key)? + key.len();
+    let rest = body[at..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}

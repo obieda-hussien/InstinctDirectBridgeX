@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{json, registry, status};
+use bridge_core::{journal::Journal, json, registry, status};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -34,14 +34,30 @@ fn main() {
             std::process::exit(1);
         }
     };
-    println!("bridge-core: listening on http://{} with {} tool(s)", address, registry::Tool::all().len());
+    let data = std::env::var("BRIDGE_CORE_DATA").unwrap_or_else(|_| "core-data".to_string());
+    let journal = match Journal::open(std::path::Path::new(&data).join("audit.jsonl")) {
+        Ok(journal) => journal,
+        Err(error) => {
+            eprintln!("bridge-core: cannot open the journal in {}: {}", data, error);
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "bridge-core: listening on http://{} with {} tool(s), journal {} entries at {}",
+        address,
+        registry::Tool::all().len(),
+        journal.len(),
+        journal.path().display()
+    );
+    let journal = std::sync::Arc::new(std::sync::Mutex::new(journal));
 
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
                 let token = token.clone();
+                let journal = std::sync::Arc::clone(&journal);
                 std::thread::spawn(move || {
-                    if let Err(error) = handle(stream, &token) {
+                    if let Err(error) = handle(stream, &token, &journal) {
                         eprintln!("bridge-core: {}", error);
                     }
                 });
@@ -51,7 +67,7 @@ fn main() {
     }
 }
 
-fn handle(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
+fn handle(mut stream: TcpStream, token: &str, journal: &std::sync::Arc<std::sync::Mutex<Journal>>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
     let mut buffer = [0u8; 8192];
     let read = stream.read(&mut buffer)?;
@@ -93,6 +109,7 @@ fn handle(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
         ("GET", "/core/tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
         ("POST", "/core/tools/call") => {
             let tool = json::field(&body, "tool").unwrap_or_default();
+            record(journal, &tool, if registry::Tool::find(&tool).is_some() { "allowed" } else { "not-in-this-core" });
             match registry::Tool::find(&tool) {
                 None => reply(&mut stream, 404, &format!(
                     "{{\"error\":\"not in this core\",\"tool\":{}}}", json::quote(&tool))),
@@ -124,4 +141,18 @@ fn reply(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     stream.write_all(head.as_bytes())?;
     stream.write_all(body.as_bytes())?;
     stream.flush()
+}
+
+/// One journal line per call. The entry says which tool, what the core decided, and nothing about the arguments: an audit
+/// line that quotes what an agent was doing becomes a copy of the owner's data in a second place.
+fn record(journal: &std::sync::Arc<std::sync::Mutex<Journal>>, tool: &str, decision: &str) {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut journal) = journal.lock() {
+        if let Err(error) = journal.append(&format!("{}", at), "core", "tools/call", decision, tool, "") {
+            eprintln!("bridge-core: the journal could not be written: {}", error);
+        }
+    }
 }
