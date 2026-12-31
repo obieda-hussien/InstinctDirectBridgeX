@@ -271,6 +271,48 @@ jobs:
             ${{ runner.temp }}/host.err.log
           if-no-files-found: warn
 
+  core:
+    # The Rust core, as its own crate. It is built and tested on both platforms it has to run on, and the numbers the
+    # release notes quote are measured here rather than estimated: idle memory, binary size and time to listening,
+    # with the .NET host beside them.
+    name: the rust core builds and its registry holds (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: the registry and the shape rule
+        run: cargo test --manifest-path core/Cargo.toml --locked
+      - name: the release binary
+        run: cargo build --release --manifest-path core/Cargo.toml --locked
+      - name: the numbers, measured
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="core/target/release/bridge-core"
+          if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
+          size=$(wc -c < "$exe" | tr -d ' ')
+          echo "binary bytes: $size"
+          start=$(date +%s%N)
+          BRIDGE_CORE_TOKEN=measure BRIDGE_CORE_PORT=8801 "$exe" > core.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 600); do
+            if grep -q listening core.log 2>/dev/null; then break; fi
+            sleep 0.01
+          done
+          end=$(date +%s%N)
+          echo "startup ms: $(( (end - start) / 1000000 ))"
+          sleep 2
+          if [ -r "/proc/$pid/status" ]; then
+            grep VmRSS "/proc/$pid/status" || true
+          else
+            tasklist //FI "PID eq $pid" //FO LIST 2>/dev/null || true
+          fi
+          kill "$pid" 2>/dev/null || true
+
   tunnel:
     # The name carries the state on purpose: this job cannot obtain a public address without the
     # secret, and a green tick called "real tunnel" would read as evidence it never produced.

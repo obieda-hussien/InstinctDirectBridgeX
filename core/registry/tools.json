@@ -1,0 +1,17 @@
+{
+  "comment": "The registry is the source of truth for a ported tool: name, description, input schema, and the shape it returns. Both cores read this file - the Rust core serves it, and the .NET host cross-checks its own tool list against it - so a tool cannot exist in two shapes at once.",
+  "version": 1,
+  "tools": [
+    {
+      "name": "bridge.status",
+      "summary": "What this machine is, and whether the bridge is answering.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": ["core", "version", "device", "os", "uptime_seconds", "tools"],
+      "ported": true
+    }
+  ]
+}

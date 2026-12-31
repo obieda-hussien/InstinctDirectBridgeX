@@ -1,0 +1,26 @@
+[package]
+name = "bridge-core"
+version = "0.1.0"
+edition = "2021"
+description = "The Rust core of Instinct Direct Bridge X: the tool registry, the door it serves, and the tools ported so far."
+license = "MIT"
+
+# No dependencies on purpose for the first slice. The surface a door has to serve is small - a health line, the
+# registry, and one call route - and every crate added here is a crate the installer has to carry and the owner has to
+# trust. JSON is written and read by hand in this crate; when the tool set grows past what a hand parser can carry
+# honestly, the dependency arrives with a reason in the same commit.
+
+[lib]
+name = "bridge_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bridge-core"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

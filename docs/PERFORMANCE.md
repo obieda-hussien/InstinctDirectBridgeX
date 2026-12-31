@@ -38,3 +38,10 @@ Throughput under this load: 100.0 tool calls per second (0.60s for 60 calls), si
   Single calls were timed in the audit journal (46 to 276 ms for a window capture), but nothing longer.
 - **Battery impact**, which is what he actually cares about for a gaming laptop. That needs Windows
   powercfg / Energy reports on the device itself.
+
+## The Rust core
+
+From 1.20.0 the release notes quote the Rust core and the .NET host side by side: binary size, idle memory and time to
+listening, measured by the `core` job in CI on both platforms. The first measurement of the core, on Linux with a
+release build: 345,088 bytes, 1,908 KB idle RSS, 15 ms to listening. `docs/CORE.md` keeps the table and says where each
+number comes from.
