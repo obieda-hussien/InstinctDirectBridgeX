@@ -333,6 +333,15 @@ public sealed class AdminApiClient : IDisposable
         => SendAsync<GrantCreatedDto>(HttpMethod.Post, "/grants",
             JsonContent.Create(new { tool, target, minutes }), ct);
 
+    public async Task<IReadOnlyList<ClientRowDto>> GetClientsAsync(CancellationToken ct = default)
+    {
+        var response = await GetAsync<ClientListDto>("/clients", ct);
+        return response?.Clients ?? new List<ClientRowDto>();
+    }
+
+    public Task<ClientChangedDto?> RevokeClientAsync(string id, CancellationToken ct = default)
+        => SendAsync<ClientChangedDto>(HttpMethod.Post, "/clients/" + Uri.EscapeDataString(id) + "/revoke", null, ct);
+
     public Task<GrantRevokedDto?> RevokeGrantAsync(string id, CancellationToken ct = default)
         => SendAsync<GrantRevokedDto>(HttpMethod.Post, "/grants/" + Uri.EscapeDataString(id) + "/revoke", null, ct);
 

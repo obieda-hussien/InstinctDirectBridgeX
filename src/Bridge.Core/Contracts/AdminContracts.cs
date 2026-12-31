@@ -94,3 +94,19 @@ public sealed record NetworkSummaryDto(
 
 /// <summary>One file that arrived from a peer, as the dashboard shows it: what, how big, and from which device.</summary>
 public sealed record FileTransferRowDto(string Ts, string Peer, string File, long Bytes, string Path);
+
+/// <summary>One client, as the dashboard's card shows it.</summary>
+public sealed record ClientRowDto(
+    string Id,
+    string Name,
+    string Kind,
+    string Access,
+    bool Revoked,
+    string? RevokedAt,
+    string CreatedAt,
+    string? LastSeenAt,
+    int LiveTokens);
+
+public sealed record ClientListDto(IReadOnlyList<ClientRowDto> Clients);
+
+public sealed record ClientChangedDto(string Id, string Name, string? Access, bool Revoked, int? StoppedCalls, int? ClosedRequests);

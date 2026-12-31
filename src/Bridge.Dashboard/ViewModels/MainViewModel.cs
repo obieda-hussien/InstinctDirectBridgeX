@@ -32,6 +32,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The permissions that let a change through without asking, and their end times.</summary>
     public ObservableCollection<StandingGrantRow> Grants { get; } = new();
 
+    /// <summary>Who may act through this bridge. The card that names the client on a waiting request names it here too.</summary>
+    public ObservableCollection<ClientRow> Clients { get; } = new();
+
+    private string _clientsHint = "";
+    /// <summary>What the last revoke did, said in words: how many calls were in flight, and that the write did not finish.</summary>
+    public string ClientsHint { get => _clientsHint; private set => Set(ref _clientsHint, value); }
+
     private string _grantTool = "";
     public string GrantTool { get => _grantTool; set => Set(ref _grantTool, value); }
 
@@ -1297,6 +1304,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 Replace(Connections, await _api.GetConnectionsAsync());
                 Raise(nameof(NoConnections));
+                await RefreshClientsAsync();
                 Replace(Permissions, await _api.GetPermissionsAsync());
                 Replace(Tasks, await _api.GetTasksAsync());
                 await RefreshChatAsync();
@@ -2040,6 +2048,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         ErrorText = "";
         Profile = result.Active;
+    }
+
+    /// <summary>
+    /// The client list, and what to do when one is revoked. The answer says how much was stopped - a client with a call
+    /// already inside a tool is not stopped by deleting its token - so the status line can report it instead of leaving
+    /// the owner to wonder whether the write landed.
+    /// </summary>
+    private async Task RefreshClientsAsync()
+    {
+        Replace(Clients, (await _api.GetClientsAsync()).Select(c => new ClientRow(c, RevokeClientAsync)));
+        Raise(nameof(NoClients));
+    }
+
+    public bool NoClients => Clients.Count == 0;
+
+    private async Task RevokeClientAsync(ClientRow row)
+    {
+        var result = await _api.RevokeClientAsync(row.Id);
+        if (result is null)
+        {
+            ClientsHint = "That client could not be revoked: the bridge did not answer.";
+            return;
+        }
+        var stopped = result.StoppedCalls ?? 0;
+        ClientsHint = "Revoked " + row.Name + ". "
+                 + (stopped > 0
+                     ? stopped + (stopped == 1 ? " call was" : " calls were") + " in flight and stopped; that write did not finish."
+                     : "No call was running.")
+                 + (result.ClosedRequests is > 0 ? " " + result.ClosedRequests + " waiting request(s) were closed." : "");
+        await RefreshClientsAsync();
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T>? items)
