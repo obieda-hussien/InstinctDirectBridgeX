@@ -46,7 +46,15 @@ async function keyStateOf(page, timeout) {
     const app = ((await page.textContent('#app').catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300);
     const sw = await page.evaluate(() => window.__swError || '').catch(() => '');
     const state = ((await page.textContent('#key-state').catch(() => '')) || '');
-    return { ok: false, text: state, why: 'no #key-state; #app says: ' + (app || '(empty)') + (sw ? ' sw=' + sw : '') };
+    // What the line actually said, and what the page's own console said while it waited: a redraw puts the
+    // payload's copy of this line back, so "no #key-state" is usually "the line says something else".
+    const said = ((await page.evaluate(() => (window.__said || []).slice(-5).join(' | ')).catch(() => '')) || '');
+    return {
+      ok: false,
+      text: state,
+      why: 'no #key-state matching the key it should hold; the line says: ' + (state || '(nothing)')
+        + '; #app says: ' + (app || '(empty)') + (sw ? ' sw=' + sw : '') + (said ? ' console=' + said : '')
+    };
   }
 }
 
@@ -111,6 +119,21 @@ const browser = await chromium.launch({ args: ['--ignore-certificate-errors', '-
 // A phone, not a desktop: 360 CSS pixels wide is the screen this page is designed for.
 const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
 const page = await context.newPage();
+// The page's own console, kept where a failed check can quote it: a script that throws between two draws
+// leaves a line that never changes, and the sentence it threw is the only thing that explains why.
+await page.addInitScript(() => {
+  window.__said = [];
+  const keep = (level) => (message) => {
+    try { window.__said.push(level + ': ' + (message && message.message ? message.message : String(message))); }
+    catch (error) { /* nothing to record */ }
+  };
+  const original = console.error;
+  console.error = function () { keep('error').apply(null, arguments); original.apply(console, arguments); };
+  window.addEventListener('error', (event) => { window.__said.push('thrown: ' + (event.message || '')); });
+  window.addEventListener('unhandledrejection', (event) => {
+    window.__said.push('rejected: ' + ((event.reason && event.reason.message) || String(event.reason)));
+  });
+});
 
 try {
   // The pairing link the dashboard shows: one code, one use, exchanged for a cookie.
