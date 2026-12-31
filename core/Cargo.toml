@@ -19,11 +19,28 @@ license = "MIT"
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
 
+# The roots a client needs to ask the public address a question and know who answered. Without a store the reachability
+# check would either refuse every address or accept any certificate, and a check that cannot tell an impostor from the
+# bridge is not a check. Measured: about 975 KB on a hello-world with the client beside it (docs/MIGRATION.md).
+webpki-roots = "0.26"
+
+
 # TLS for the doors a phone and the tunnel reach. `ring` rather than the default provider on purpose: the default one
 # builds a C library with cmake and nasm, and a Windows runner that has to install a toolchain to build a Rust binary is a
 # dependency on the runner as well as on the code. Measured cost of this line: about 1.6 MB in the release binary.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-pemfile = "2"
+
+# Windows only: the job object that kills the tunnel client when this process dies. A hard crash must not leave a
+# machine reachable from the internet, and that cannot be built from the standard library. Measured on the Windows
+# runner at about 95 KB (docs/MIGRATION.md).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 # Test-only: a certificate the tests can make for themselves, so the handshake is exercised rather than described.

@@ -261,6 +261,321 @@ pub fn find_edge_code(body: &str) -> Option<String> {
     }
 }
 
+/// What the public address answered: the status code and the first part of the body, which is all a verdict needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u16,
+    pub body: String,
+}
+
+/// One request to the public address, over TLS, against the roots the machine trusts.
+///
+/// Hand-rolled on purpose: the core already links rustls for its own doors, and an HTTP client crate for a single GET
+/// would be a second TLS stack and a dependency nobody measured. What it does not do is redirect, retry or parse
+/// anything beyond the status line - the question is only whether our own health payload came back.
+pub fn get(url: &str, timeout: std::time::Duration) -> Result<Answer, String> {
+    let mut store = rustls::RootCertStore::empty();
+    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    get_with_store(url, timeout, &store)
+}
+
+/// The same request against a given set of roots, so a test can trust one certificate and nothing else.
+fn get_with_store(
+    url: &str,
+    timeout: std::time::Duration,
+    store: &rustls::RootCertStore,
+) -> Result<Answer, String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::sync::Arc;
+
+    let (host, port, path) = split(url)?;
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    #[allow(deprecated)]
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("the client's protocol versions: {}", error))?
+        .with_root_certificates(store.clone())
+        .with_no_client_auth();
+
+    let name = host
+        .clone()
+        .try_into()
+        .map_err(|_| format!("{} is not a name a certificate can be checked against", host))?;
+    let connection = rustls::ClientConnection::new(Arc::new(config), name)
+        .map_err(|error| format!("the client could not be made: {}", error))?;
+    let socket = TcpStream::connect((host.as_str(), port))
+        .map_err(|error| format!("nothing answered on {}:{}: {}", host, port, error))?;
+    let _ = socket.set_read_timeout(Some(timeout));
+    let _ = socket.set_write_timeout(Some(timeout));
+
+    let mut stream = rustls::StreamOwned::new(connection, socket);
+    let request = format!("GET {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", path, host);
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| format!("the request could not be sent: {}", error))?;
+
+    // The verdict needs the status line and enough of the body to recognise a payload or an edge code, not a page.
+    let mut answer = Vec::new();
+    let mut chunk = [0u8; 2048];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                answer.extend_from_slice(&chunk[..read]);
+                if answer.len() >= 8192 {
+                    break;
+                }
+            }
+            Err(error) => {
+                if answer.is_empty() {
+                    return Err(format!("the answer could not be read: {}", error));
+                }
+                break;
+            }
+        }
+    }
+
+    let text = String::from_utf8_lossy(&answer).to_string();
+    let status = text
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| "the answer did not begin with a status line".to_string())?;
+    let body = match text.find("\r\n\r\n") {
+        Some(at) => text[at + 4..].to_string(),
+        None => String::new(),
+    };
+    Ok(Answer { status, body })
+}
+
+/// The host, port and path a request needs, from an https URL.
+fn split(url: &str) -> Result<(String, u16, String), String> {
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| format!("{} is not an https address", url))?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (
+            host.to_string(),
+            port.parse::<u16>()
+                .map_err(|_| format!("{} is not a port", port))?,
+        ),
+        None => (authority.to_string(), 443),
+    };
+    if host.is_empty() {
+        return Err(format!("{} has no host in it", url));
+    }
+    Ok((host, port, path.to_string()))
+}
+
+/// Ask the public address for the bridge's health payload and read the answer into a verdict.
+pub fn probe_health(public_url: &str, timeout: std::time::Duration) -> ProbeResult {
+    let mut store = rustls::RootCertStore::empty();
+    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    probe_health_with(public_url, timeout, &store)
+}
+
+/// The same question against a given set of roots, which is how a test can trust one certificate and nothing else.
+pub fn probe_health_with(
+    public_url: &str,
+    timeout: std::time::Duration,
+    store: &rustls::RootCertStore,
+) -> ProbeResult {
+    let url = format!("{}/health", public_url.trim_end_matches('/'));
+    match get_with_store(&url, timeout, store) {
+        Ok(answer) => classify(answer.status, &answer.body),
+        Err(error) => ProbeResult {
+            outcome: ProbeOutcome::Unreachable,
+            edge_code: None,
+            detail: error,
+        },
+    }
+}
+
+/// Stop the client, then ask the public address whether anything of ours still answers there.
+///
+/// The order matters: the client is killed first, because asking while it is up would only prove it was up. One request
+/// is made rather than a series - the host does the same, and a stop that waits politely is a stop the owner believes
+/// while the machine is still reachable.
+pub fn stop(mut running: Running, timeout: std::time::Duration) -> Result<(), String> {
+    let url = running.url.clone();
+    running.kill()?;
+    let verdict = probe_health(&url, timeout);
+    confirm_stopped(&verdict)
+}
+
+/// The kill-on-close guard, where the platform has one.
+///
+/// On Windows the client is placed in a job object the kernel destroys when this process dies, so a hard crash cannot
+/// leave a machine reachable from the internet. Elsewhere there is no equivalent that costs nothing, and the guard is
+/// inactive: the caller is told so rather than being left to assume it is covered.
+pub mod guard {
+    #[cfg(windows)]
+    pub fn attach(child: &std::process::Child) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return false;
+            }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if set == 0 {
+                return false;
+            }
+            // The handle is deliberately never closed: it has to outlive this call and die with the process, which is
+            // exactly what kill-on-close needs.
+            AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) != 0
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn attach(_child: &std::process::Child) -> bool {
+        false
+    }
+}
+
+/// The tunnel as one thing: the client it runs, the state the window reads, and the two answers - start and stop.
+///
+/// It owns the child. Everything that could leave a machine reachable lives behind this: a start that fails kills what
+/// it started, a stop is confirmed only when the bridge stops answering at the public address, and the guard is attached
+/// before anything waits on the client.
+pub struct Supervisor {
+    provider: Provider,
+    client: String,
+    arguments: Vec<String>,
+    state: std::sync::Mutex<State>,
+    running: std::sync::Mutex<Option<Running>>,
+    /// The roots the reachability question is asked against. The machine's own, unless a test says otherwise.
+    roots: rustls::RootCertStore,
+}
+
+impl Supervisor {
+    pub fn new(provider: Provider, client: String, arguments: Vec<String>) -> Supervisor {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        Supervisor::with_roots(provider, client, arguments, roots)
+    }
+
+    /// The same, trusting only what it is given. A test's own certificate, or a private address the machine reaches
+    /// through a certificate of its own.
+    pub fn with_roots(
+        provider: Provider,
+        client: String,
+        arguments: Vec<String>,
+        roots: rustls::RootCertStore,
+    ) -> Supervisor {
+        Supervisor {
+            provider,
+            client,
+            arguments,
+            state: std::sync::Mutex::new(State::default()),
+            running: std::sync::Mutex::new(None),
+            roots,
+        }
+    }
+
+    pub fn provider_name(&self) -> &'static str {
+        self.provider.name()
+    }
+
+    /// What the window shows and the journal records, in the host's field names.
+    pub fn status(&self) -> String {
+        self.state.lock().expect("the tunnel state").to_json()
+    }
+
+    /// Start the client, unless it is already running. The address it reported is the answer.
+    pub fn start(&self, timeout: std::time::Duration, now: &str) -> Result<String, String> {
+        let mut slot = self.running.lock().expect("the tunnel");
+        if let Some(existing) = slot.as_ref() {
+            return Ok(existing.url.clone());
+        }
+        let started = start(self.provider, &self.client, &self.arguments, timeout, now)?;
+        let url = started.url.clone();
+        let guard = started.crash_guard;
+        *slot = Some(started);
+        let mut state = self.state.lock().expect("the tunnel state");
+        state.mark_started(&url, now);
+        state.set_crash_guard(guard);
+        Ok(url)
+    }
+
+    /// Stop the client and confirm the public address is gone. A stop that cannot be confirmed is reported as a failure
+    /// with the reason, because "stopped" that still answers is the one thing this must never say.
+    pub fn stop(&self, timeout: std::time::Duration) -> Result<(), String> {
+        let taken = self.running.lock().expect("the tunnel").take();
+        let Some(mut running) = taken else {
+            return Ok(());
+        };
+        let url = running.url.clone();
+        let killed = running.kill();
+        let verdict = probe_health_with(&url, timeout, &self.roots);
+        let answer = match killed {
+            Err(error) => Err(error),
+            Ok(()) => confirm_stopped(&verdict),
+        };
+        let mut state = self.state.lock().expect("the tunnel state");
+        match &answer {
+            Ok(()) => state.mark_stopped(None),
+            Err(error) => state.mark_stopped(Some(error)),
+        }
+        answer
+    }
+
+    /// One look at the public address while the tunnel is up, recorded where the window reads it.
+    pub fn watch(&self, timeout: std::time::Duration) -> Option<ProbeResult> {
+        let url = self
+            .running
+            .lock()
+            .expect("the tunnel")
+            .as_ref()
+            .map(|running| running.url.clone())?;
+        let verdict = probe_health_with(&url, timeout, &self.roots);
+        let mut state = self.state.lock().expect("the tunnel state");
+        if verdict.still_up() {
+            state.mark_reachable();
+        } else {
+            state.mark_unreachable(&describe(&verdict));
+        }
+        Some(verdict)
+    }
+
+    /// True while a client is held, which is what the process' own lifetime depends on.
+    pub fn is_running(&self) -> bool {
+        self.running.lock().expect("the tunnel").is_some()
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        // Dropping the supervisor must not drop a public address with it: the client is killed and reaped here, even
+        // though the confirmation that the address is gone cannot be made from a destructor.
+        if let Ok(mut slot) = self.running.lock() {
+            if let Some(mut running) = slot.take() {
+                let _ = running.kill();
+            }
+        }
+    }
+}
+
 /// Whether a stop may be called confirmed, given what the public address answered afterwards.
 ///
 /// The rule is one sentence and it is the reason this is a function with tests rather than an `if` in the supervisor: a
@@ -295,6 +610,9 @@ pub struct Running {
     pub child: std::process::Child,
     pub url: String,
     pub started_at: String,
+    /// True when the client is in a job object the kernel destroys with this process. False is reported rather than
+    /// assumed: an owner told "guarded" when it is not is worse off than one told the truth.
+    pub crash_guard: bool,
 }
 
 impl Running {
@@ -337,6 +655,10 @@ pub fn start(
         .spawn()
         .map_err(|error| format!("the {} client could not be started: {}", provider.name(), error))?;
 
+    // Before anything else waits on the client: a start that fails must not leave an unguarded process behind, and a
+    // crash between here and the return must not leave one reachable.
+    let crash_guard = guard::attach(&child);
+
     let (sender, receiver) = channel::<Line>();
     for stream in [child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
                    child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>)]
@@ -376,7 +698,7 @@ pub fn start(
         match receiver.recv_timeout(remaining) {
             Ok(Line::Text(text)) => {
                 if let Some(url) = provider.parse_public_url(&text) {
-                    return Ok(Running { child, url, started_at: now.to_string() });
+                    return Ok(Running { child, url, started_at: now.to_string(), crash_guard });
                 }
                 if let Some(error) = provider.parse_error(&text) {
                     // Kept rather than acted on: an agent can print a rejection and keep running, and the answer the
@@ -746,6 +1068,203 @@ mod tests {
 
         let silent = classify(502, "bad gateway");
         assert!(describe(&silent).contains("stopped answering"), "{}", describe(&silent));
+    }
+
+    #[test]
+    fn an_address_splits_into_what_a_request_needs() {
+        assert_eq!(
+            split("https://abc.ngrok-free.app/health").expect("an address"),
+            ("abc.ngrok-free.app".to_string(), 443, "/health".to_string())
+        );
+        assert_eq!(
+            split("https://127.0.0.1:8790").expect("an address"),
+            ("127.0.0.1".to_string(), 8790, "/".to_string())
+        );
+        // Anything that is not https is refused rather than quietly downgraded: the question is whether the public
+        // address answers, and a plaintext answer says nothing about that.
+        assert!(split("http://abc.ngrok-free.app").is_err());
+        assert!(split("https://").is_err());
+    }
+
+    /// One TLS server, serving one answer, with the certificate the test trusts. The client path is the real one: the
+    /// same handshake, the same request, the same status-line reading - only the roots are the test's own.
+    fn a_local_server(
+        status_line: &'static str,
+        body: &'static str,
+    ) -> (u16, rustls::pki_types::CertificateDer<'static>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+
+        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("a certificate");
+        let identity = crate::tls::Identity::from_pem(certified.cert.pem().as_bytes(), certified.key_pair.serialize_pem().as_bytes())
+            .expect("an identity");
+        let config = identity.server_config().expect("a server config");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a listener");
+        let port = listener.local_addr().expect("an address").port();
+        std::thread::spawn(move || {
+            if let Ok((socket, _)) = listener.accept() {
+                let mut connection = rustls::ServerConnection::new(config).expect("a connection");
+                let mut socket = socket;
+                let mut stream = rustls::Stream::new(&mut connection, &mut socket);
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let answer = format!("{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status_line, body.len(), body);
+                let _ = stream.write_all(answer.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (port, certified.cert.der().clone())
+    }
+
+    #[test]
+    fn a_request_over_tls_reads_the_status_line_and_the_body() {
+        let (port, certificate) = a_local_server("HTTP/1.1 200 OK", "{\"status\":\"ok\"}");
+        let mut store = rustls::RootCertStore::empty();
+        store.add(certificate).expect("the test root");
+        let answer = get_with_store(
+            &format!("https://localhost:{}/health", port),
+            std::time::Duration::from_secs(5),
+            &store,
+        )
+        .expect("an answer");
+        assert_eq!(answer.status, 200);
+        assert!(answer.body.contains("\"status\":\"ok\""), "{}", answer.body);
+        assert!(classify(answer.status, &answer.body).still_up());
+    }
+
+    #[test]
+    fn a_certificate_the_roots_do_not_know_is_refused() {
+        let (port, _certificate) = a_local_server("HTTP/1.1 200 OK", "{\"status\":\"ok\"}");
+        // The same server, trusted by nobody: an unknown certificate must fail rather than be accepted, which is the
+        // whole reason the roots are a dependency.
+        let error = get_with_store(
+            &format!("https://localhost:{}/health", port),
+            std::time::Duration::from_secs(5),
+            &rustls::RootCertStore::empty(),
+        )
+        .expect_err("a refused certificate");
+        assert!(!error.is_empty());
+    }
+
+    #[test]
+    fn nothing_listening_is_an_unreachable_verdict_rather_than_an_error() {
+        // A port nothing listens on: the verdict has to be a verdict, because the supervisor asks for one.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        drop(listener);
+        let verdict = probe_health(&format!("https://127.0.0.1:{}", port), std::time::Duration::from_millis(700));
+        assert_eq!(verdict.outcome, ProbeOutcome::Unreachable);
+        assert!(!verdict.still_up());
+        assert!(confirm_stopped(&verdict).is_ok());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_guard_says_it_is_inactive_where_there_is_no_job_object() {
+        let mut child = std::process::Command::new("sleep").arg("2").spawn().expect("a child");
+        // False is the answer, and the caller is told: a stop elsewhere is the client's lifetime, not the kernel's.
+        assert!(!guard::attach(&child));
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_job_object_holds_a_child_on_windows() {
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "ping -n 10 127.0.0.1"])
+            .spawn()
+            .expect("a child");
+        assert!(guard::attach(&child), "the job object could not take the child");
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// A server that keeps answering, for the case where a stop must not be called confirmed.
+    fn a_persistent_server(body: &'static str) -> (u16, rustls::pki_types::CertificateDer<'static>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+
+        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("a certificate");
+        let identity = crate::tls::Identity::from_pem(
+            certified.cert.pem().as_bytes(),
+            certified.key_pair.serialize_pem().as_bytes(),
+        )
+        .expect("an identity");
+        let config = identity.server_config().expect("a server config");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a listener");
+        let port = listener.local_addr().expect("an address").port();
+        std::thread::spawn(move || {
+            for socket in listener.incoming() {
+                let Ok(socket) = socket else { continue };
+                let config = config.clone();
+                std::thread::spawn(move || {
+                    let mut connection = rustls::ServerConnection::new(config).expect("a connection");
+                    let mut socket = socket;
+                    let mut stream = rustls::Stream::new(&mut connection, &mut socket);
+                    let mut buffer = [0u8; 1024];
+                    let _ = stream.read(&mut buffer);
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(answer.as_bytes());
+                    let _ = stream.flush();
+                });
+            }
+        });
+        (port, certified.cert.der().clone())
+    }
+
+    #[test]
+    fn a_supervisor_starts_reads_and_confirms_a_stop() {
+        // One connection, then the port is closed: the watch asks and is answered, and by the time the stop asks, the
+        // address is silent - which is exactly what a confirmed stop looks like from here.
+        let (port, certificate) = a_local_server("HTTP/1.1 200 OK", "{\"status\":\"ok\"}");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(certificate).expect("the test root");
+        let url = format!("https://localhost:{}", port);
+        let (client, arguments) = a_stand_in(Some(&format!("{{\"msg\":\"started tunnel\",\"url\":\"{}\"}}", url)), true);
+        let supervisor = Supervisor::with_roots(Provider::Ngrok, client, arguments, roots);
+
+        let started = supervisor
+            .start(std::time::Duration::from_secs(10), "2026-12-31T09:00:00Z")
+            .expect("a started tunnel");
+        assert_eq!(started, url);
+        assert!(supervisor.is_running());
+        let status = supervisor.status();
+        assert!(status.contains("\"running\":true"), "{}", status);
+        assert!(status.contains(&format!("\"publicUrl\":\"{}\"", url)), "{}", status);
+
+        let verdict = supervisor.watch(std::time::Duration::from_secs(5)).expect("a verdict");
+        assert!(verdict.still_up(), "{:?}", verdict);
+
+        supervisor.stop(std::time::Duration::from_secs(5)).expect("a confirmed stop");
+        assert!(!supervisor.is_running());
+        assert!(supervisor.status().contains("\"running\":false"), "{}", supervisor.status());
+    }
+
+    #[test]
+    fn a_stop_that_cannot_be_confirmed_is_a_failure_and_says_so() {
+        let (port, certificate) = a_persistent_server("{\"status\":\"ok\"}");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(certificate).expect("the test root");
+        let url = format!("https://localhost:{}", port);
+        let (client, arguments) = a_stand_in(Some(&format!("{{\"msg\":\"started tunnel\",\"url\":\"{}\"}}", url)), true);
+        let supervisor = Supervisor::with_roots(Provider::Ngrok, client, arguments, roots);
+        supervisor
+            .start(std::time::Duration::from_secs(10), "2026-12-31T09:00:00Z")
+            .expect("a started tunnel");
+
+        let error = supervisor
+            .stop(std::time::Duration::from_secs(5))
+            .expect_err("a stop that still answers");
+        assert!(error.contains("still answers"), "{}", error);
+        // The state says the same thing the answer did, so the window cannot disagree with the caller.
+        assert!(supervisor.status().contains("still answers"), "{}", supervisor.status());
     }
 
     #[test]
