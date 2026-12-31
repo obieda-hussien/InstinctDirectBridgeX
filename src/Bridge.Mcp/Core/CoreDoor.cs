@@ -6,7 +6,7 @@ using Bridge.Core.Configuration;
 namespace Bridge.Mcp.Core;
 
 /// <summary>What one call to the core came back as: its answer, or the sentence saying why there is none.</summary>
-public sealed record CoreAnswer(bool Ok, JsonNode? Data, string? Error)
+public sealed record CoreAnswer(bool Ok, JsonNode? Data, string? Error, string? Code = null)
 {
     public static CoreAnswer Fail(string error) => new(false, null, error);
 }

@@ -62,7 +62,7 @@ public sealed class OAuthWrites
         }
         var created = await _core!.CreateCodeAsync(clientId, redirectUri, challenge, method, scope, ct);
         return created is null
-            ? (null, await _core.RefusalAsync("core/oauth/code", new[]
+            ? (null, await _core.RefusalCodeAsync("core/oauth/code", new[]
             {
                 ("client", clientId), ("redirect", redirectUri), ("challenge", challenge), ("method", method),
                 ("scope", scope ?? "")
@@ -80,7 +80,7 @@ public sealed class OAuthWrites
         }
         var issued = await _core!.ExchangeCodeAsync(code, clientId, redirectUri, verifier, ct);
         if (issued is not null) return (ToTokens(issued), null);
-        return (null, await _core.RefusalAsync("core/oauth/token", new[]
+        return (null, await _core.RefusalCodeAsync("core/oauth/token", new[]
         {
             ("grant", "authorization_code"), ("code", code), ("client", clientId), ("redirect", redirectUri),
             ("verifier", verifier)
@@ -97,7 +97,7 @@ public sealed class OAuthWrites
         }
         var issued = await _core!.RefreshAsync(refreshToken, clientId, ct);
         if (issued is not null) return (ToTokens(issued), null);
-        return (null, await _core.RefusalAsync("core/oauth/token", new[]
+        return (null, await _core.RefusalCodeAsync("core/oauth/token", new[]
         {
             ("grant", "refresh_token"), ("refresh", refreshToken), ("client", clientId)
         }, ct) ?? "invalid_grant");
@@ -133,7 +133,7 @@ public sealed class OAuthWrites
         }
         var issued = await _core!.RedeemPairingAsync(code, name, ct);
         if (issued is not null) return (ToTokens(issued), null);
-        return (null, await _core.RefusalAsync("core/oauth/pairing/redeem", new[]
+        return (null, await _core.RefusalCodeAsync("core/oauth/pairing/redeem", new[]
         {
             ("code", code), ("name", name ?? "")
         }, ct) ?? "invalid_pairing_code");
@@ -155,7 +155,7 @@ public sealed class OAuthWrites
                 ? (_local.GetClient(clientId) is null ? (null, false, "no such client") : (null, true, "a client is either read-only or reads and asks"))
                 : (updated.Access, true, null);
         }
-        var refusal = await _core!.RefusalAsync("core/oauth/client/access", new[]
+        var refusal = await _core!.RefusalCodeAsync("core/oauth/client/access", new[]
         {
             ("client", clientId), ("access", access)
         }, ct);

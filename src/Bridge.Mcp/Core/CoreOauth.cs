@@ -73,10 +73,13 @@ public sealed class CoreOauth
     public async Task<bool> RevokeClientAsync(string clientId, CancellationToken ct = default)
         => await PostAsync("core/oauth/client/revoke", Body(("client", clientId)), ct) is { Ok: true };
 
-    /// <summary>The sentence the core gave for a refusal, when it gave one.</summary>
-    public async Task<string?> RefusalAsync(string route, IEnumerable<(string Key, string Value)> fields,
+    /// <summary>
+    /// The machine code the core gave for a refusal - the protocol's word, not the sentence a person reads. The endpoints
+    /// answer clients with these codes, so a sentence here would break every client that matches on `error`.
+    /// </summary>
+    public async Task<string?> RefusalCodeAsync(string route, IEnumerable<(string Key, string Value)> fields,
         CancellationToken ct = default)
-        => (await PostAsync(route, Body(fields.ToArray()), ct))?.Error;
+        => (await PostAsync(route, Body(fields.ToArray()), ct))?.Code;
 
     private static Issued? FromAnswer(CoreAnswer? answer)
     {
@@ -99,7 +102,8 @@ public sealed class CoreOauth
             if (parsed is null) return null;
             var ok = parsed["ok"]?.GetValue<bool>() == true;
             var error = parsed["error"]?.GetValue<string>();
-            return new CoreAnswer(ok, parsed, error ?? (ok ? null : "the core refused without a reason"));
+            var code = parsed["code"]?.GetValue<string>();
+            return new CoreAnswer(ok, parsed, error ?? (ok ? null : "the core refused without a reason"), code);
         }
         catch (Exception)
         {
