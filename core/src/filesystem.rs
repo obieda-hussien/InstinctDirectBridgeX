@@ -269,3 +269,165 @@ mod more_tests {
         assert!(create_directory(&root(), "../escape").is_err());
     }
 }
+
+/// What a path is, without following it into anything.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Stat {
+    pub kind: String,
+    pub bytes: u64,
+    pub modified: u64,
+}
+
+/// Describe a path inside the root.
+pub fn stat(root: &Path, requested: &str) -> Result<Stat, String> {
+    let path = resolve(root, requested)?;
+    let meta = std::fs::metadata(&path).map_err(|error| format!("nothing could be read at that path: {}", error))?;
+    Ok(Stat {
+        kind: if meta.is_dir() { "directory".to_string() } else { "file".to_string() },
+        bytes: if meta.is_dir() { 0 } else { meta.len() },
+        modified: meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    })
+}
+
+/// The last `lines` lines of a text file, read from the end rather than the whole file.
+pub fn tail(root: &Path, requested: &str, lines: usize) -> Result<String, String> {
+    let path = resolve(root, requested)?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("the file could not be read: {}", error))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let all: Vec<&str> = text.lines().collect();
+    let start = all.len().saturating_sub(lines.max(1));
+    Ok(all[start..].join("\n"))
+}
+
+/// The SHA-256 of a file, as lowercase hex. Other algorithms are refused rather than quietly answered with this one:
+/// a hash that is not the one somebody asked for is worse than a refusal.
+pub fn hash(root: &Path, requested: &str, algorithm: &str) -> Result<String, String> {
+    if !algorithm.is_empty() && !algorithm.eq_ignore_ascii_case("sha256") {
+        return Err(format!("this core hashes with sha256; it cannot answer for {}", algorithm));
+    }
+    let path = resolve(root, requested)?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("the file could not be read: {}", error))?;
+    Ok(crate::sha256::hex(&bytes))
+}
+
+/// Find files by name under the root. `*` matches anything, `?` one character; the match is on the file's own name,
+/// not the whole path, and the walk stops at the cap.
+pub fn search(root: &Path, pattern: &str, cap: usize) -> Result<Vec<String>, String> {
+    if pattern.trim().is_empty() {
+        return Err("no pattern was named".to_string());
+    }
+    let mut found = Vec::new();
+    find_in(&root.canonicalize().unwrap_or_else(|_| root.to_path_buf()), pattern, cap, &mut found)?;
+    found.sort();
+    Ok(found)
+}
+
+fn find_in(directory: &Path, pattern: &str, cap: usize, found: &mut Vec<String>) -> Result<(), String> {
+    if found.len() >= cap {
+        return Ok(());
+    }
+    let listing = match std::fs::read_dir(directory) {
+        Ok(listing) => listing,
+        Err(_) => return Ok(()),
+    };
+    for item in listing.flatten() {
+        if found.len() >= cap {
+            return Ok(());
+        }
+        let name = item.file_name().to_string_lossy().to_string();
+        if matches_pattern(&name, pattern) {
+            found.push(item.path().to_string_lossy().to_string());
+        }
+        if item.path().is_dir() {
+            find_in(&item.path(), pattern, cap, found)?;
+        }
+    }
+    Ok(())
+}
+
+/// A wildcard match on one name: `*` is any run of characters, `?` is one. No regular expressions, no surprises.
+fn matches_pattern(name: &str, pattern: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    let pattern: Vec<char> = pattern.chars().collect();
+    let (mut n, mut p) = (0usize, 0usize);
+    let (mut star, mut resume) = (usize::MAX, 0usize);
+    while n < name.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
+            n += 1;
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = p;
+            resume = n;
+            p += 1;
+        } else if star != usize::MAX {
+            p = star + 1;
+            resume += 1;
+            n = resume;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("bridge-core-fs3-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&path);
+        path
+    }
+
+    #[test]
+    fn stat_says_what_a_path_is() {
+        write_text(&root(), "s.txt", "abc", false).unwrap();
+        let info = stat(&root(), "s.txt").unwrap();
+        assert_eq!(info.kind, "file");
+        assert_eq!(info.bytes, 3);
+        assert!(stat(&root(), "missing.txt").is_err());
+        assert!(stat(&root(), "../outside").is_err());
+    }
+
+    #[test]
+    fn tail_returns_the_end_of_the_file() {
+        write_text(&root(), "t.txt", "one\ntwo\nthree\nfour\n", false).unwrap();
+        assert_eq!(tail(&root(), "t.txt", 2).unwrap(), "three\nfour");
+    }
+
+    #[test]
+    fn hash_is_sha256_and_refuses_to_pretend() {
+        write_text(&root(), "h.txt", "abc", false).unwrap();
+        assert_eq!(hash(&root(), "h.txt", "").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert!(hash(&root(), "h.txt", "md5").is_err(), "a hash that is not the one asked for is worse than a refusal");
+    }
+
+    #[test]
+    fn search_matches_names_with_wildcards() {
+        write_text(&root(), "find/one.log", "x", false).unwrap();
+        write_text(&root(), "find/two.txt", "x", false).unwrap();
+        let found = search(&root(), "*.log", 100).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ends_with("one.log"));
+        assert_eq!(search(&root(), "*.log", 0).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn the_wildcard_match_is_a_match_and_not_a_guess() {
+        assert!(matches_pattern("report.txt", "*.txt"));
+        assert!(matches_pattern("report.txt", "report.?xt"));
+        assert!(matches_pattern("report.txt", "*"));
+        assert!(!matches_pattern("report.txt", "*.log"));
+        assert!(!matches_pattern("report.txt", "report"));
+    }
+}

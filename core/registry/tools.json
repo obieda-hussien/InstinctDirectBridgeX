@@ -79,6 +79,54 @@
       },
       "returns": ["path", "deleted"],
       "ported": true
-    }
+    },
+    {
+      "name": "filesystem.stat",
+      "summary": "What a path is: file or folder, how big, when it last changed.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["kind", "bytes", "modified"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.tail",
+      "summary": "The last lines of a text file.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" }, "lines": { "type": "integer" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["text"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.hash",
+      "summary": "The SHA-256 of a file. Other algorithms are refused rather than answered with the wrong one.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" }, "algorithm": { "type": "string" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["sha256"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.search",
+      "summary": "Find files by name under the root, with * and ? wildcards.",
+      "input": {
+        "type": "object",
+        "properties": { "pattern": { "type": "string" }, "cap": { "type": "integer" } },
+        "required": ["pattern"],
+        "additionalProperties": false
+      },
+      "returns": ["paths"],
+      "ported": true
+    },
   ]
 }

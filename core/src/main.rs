@@ -134,7 +134,7 @@ fn handle(
             // A path that cannot be written is refused before the owner is asked about it: a question about something
             // that cannot happen spends his attention for nothing, and that is how the questions that matter get
             // clicked through.
-            if tool.starts_with("filesystem.") {
+            if takes_a_path(&tool) {
                 let path = json::field(&body, "path").unwrap_or_default();
                 // Listing the root is the one call that has no path of its own; everything else has to name one that
                 // stays inside.
@@ -241,6 +241,22 @@ fn reply(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     stream.flush()
 }
 
+/// True for the tools whose arguments name a path. `filesystem.search` takes a pattern, not a path, and a pre-flight
+/// check that looked for one would refuse it for not having what it never takes.
+fn takes_a_path(tool: &str) -> bool {
+    matches!(
+        tool,
+        "filesystem.write_text"
+            | "filesystem.read_text"
+            | "filesystem.list_directory"
+            | "filesystem.create_directory"
+            | "filesystem.delete"
+            | "filesystem.stat"
+            | "filesystem.tail"
+            | "filesystem.hash"
+    )
+}
+
 /// Run a tool this core carries.
 fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
     match tool {
@@ -307,6 +323,45 @@ fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"deleted\":true}}}}",
                     json::quote(&gone)
                 ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.stat" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            match filesystem::stat(root, &path) {
+                Ok(info) => format!(
+                    "{{\"ok\":true,\"data\":{{\"kind\":{},\"bytes\":{},\"modified\":{}}}}}",
+                    json::quote(&info.kind),
+                    info.bytes,
+                    info.modified
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.tail" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let lines = json::number_field(body, "lines").unwrap_or(40) as usize;
+            match filesystem::tail(root, &path, lines) {
+                Ok(text) => format!("{{\"ok\":true,\"data\":{{\"text\":{}}}}}", json::quote(&text)),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.hash" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let algorithm = json::field(body, "algorithm").unwrap_or_default();
+            match filesystem::hash(root, &path, &algorithm) {
+                Ok(digest) => format!("{{\"ok\":true,\"data\":{{\"sha256\":{}}}}}", json::quote(&digest)),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.search" => {
+            let pattern = json::field(body, "pattern").unwrap_or_default();
+            let cap = json::number_field(body, "cap").unwrap_or(200) as usize;
+            match filesystem::search(root, &pattern, cap) {
+                Ok(paths) => {
+                    let items: Vec<String> = paths.iter().map(|path| json::quote(path)).collect();
+                    format!("{{\"ok\":true,\"data\":{{\"paths\":[{}]}}}}", items.join(","))
+                }
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }
         }
