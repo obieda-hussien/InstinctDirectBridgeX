@@ -68,11 +68,20 @@ Start-Sleep -Milliseconds 600
 # The card lives on the Status tab, and the probe above walks tabs - it finished on Internet Access. Selecting
 # the tab is part of looking at the card: a window that is offline and showing another tab is not showing what a
 # person would see when he opens it.
+# Looked for on a clock rather than once. The host has just been stopped, and the window rebuilds around that: the
+# automation tree can be empty for a moment, and a single look at that moment fails a run that would have passed a
+# second later (run 52941237921, where the tab and the Refresh button were both "not found" after the main probe had
+# finished cleanly). A probe that reads once measures the runner, not the product.
 $statusTab = $null
 $tabCondition = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, "Status")
 $tabType = New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
 $tabBoth = New-Object System.Windows.Automation.AndCondition($tabCondition, $tabType)
-$statusTab = $window.FindFirst($scope::Descendants, $tabBoth)
+$tabDeadline = (Get-Date).AddSeconds(15)
+do {
+  $statusTab = $window.FindFirst($scope::Descendants, $tabBoth)
+  if ($statusTab) { break }
+  Start-Sleep -Milliseconds 400
+} while ((Get-Date) -lt $tabDeadline)
 if ($statusTab) {
   try {
     $select = $statusTab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
