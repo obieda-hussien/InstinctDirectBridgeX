@@ -258,13 +258,51 @@ public sealed class OAuthService
         return Issue(conn, clientId, record.Scope, record.Family);
     }
 
-    private TokenResult Issue(Microsoft.Data.Sqlite.SqliteConnection conn, string clientId, string scope, string? familyId)
+    /// <summary>
+    /// The one client that belongs to this machine: created once, named, and never reachable from anywhere but loopback.
+    /// A local tool should not have to walk a browser round trip every month to talk to the bridge it is installed with.
+    /// </summary>
+    public OAuthClient EnsureLocalClient(string name)
+    {
+        var existing = ListClients(500).FirstOrDefault(c => string.Equals(c.Kind, KindLocal, StringComparison.Ordinal));
+        if (existing is not null) return existing;
+        var now = DateTimeOffset.UtcNow;
+        var clientId = "bridge-local-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+        using var conn = _db.Open();
+        Sql.Exec(conn, """
+            INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at, kind, access)
+            VALUES ($id, $name, '', $ts, $kind, $access)
+            """,
+            ("$id", clientId),
+            ("$name", string.IsNullOrWhiteSpace(name) ? "this machine" : name.Trim()),
+            ("$ts", now.ToString("O")),
+            ("$kind", KindLocal),
+            ("$access", AccessAsk));
+        return GetClient(clientId)!;
+    }
+
+    /// <summary>
+    /// A long-lived pair for the local client. Issued here rather than through a code exchange because the caller is
+    /// already the owner on this machine's loopback, and it is refused for any other kind of client - a remote client
+    /// asking for a long life is exactly what the authorization-code flow exists to decide.
+    /// </summary>
+    public TokenResult? IssueLocalToken(string clientId, int accessLifetimeSeconds, int refreshLifetimeSeconds)
+    {
+        var client = GetClient(clientId);
+        if (client is null || !string.Equals(client.Kind, KindLocal, StringComparison.Ordinal) || client.IsRevoked) return null;
+        using var conn = _db.Open();
+        return Issue(conn, clientId, DefaultScope, familyId: "local-" + clientId,
+            accessLifetimeSeconds: accessLifetimeSeconds, refreshLifetimeSeconds: refreshLifetimeSeconds);
+    }
+
+    private TokenResult Issue(Microsoft.Data.Sqlite.SqliteConnection conn, string clientId, string scope, string? familyId,
+        int? accessLifetimeSeconds = null, int? refreshLifetimeSeconds = null)
     {
         var access = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var refresh = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var now = DateTimeOffset.UtcNow;
-        var accessLifetime = Math.Clamp(_options.AccessTokenLifetimeSeconds, 60, 86_400);
-        var refreshLifetime = Math.Clamp(_options.RefreshTokenLifetimeSeconds, accessLifetime, 31_536_000);
+        var accessLifetime = Math.Clamp(accessLifetimeSeconds ?? _options.AccessTokenLifetimeSeconds, 60, 31_536_000);
+        var refreshLifetime = Math.Clamp(refreshLifetimeSeconds ?? _options.RefreshTokenLifetimeSeconds, accessLifetime, 31_536_000);
 
         Sql.Exec(conn, """
             INSERT INTO oauth_token (token_hash, kind, client_id, scope, issued_at, expires_at, family_id)

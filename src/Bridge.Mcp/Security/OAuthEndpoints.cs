@@ -484,6 +484,28 @@ public static class BearerAuth
             return;
         }
 
+        // The local client belongs to this machine and only works on it: its token lives in a file on disk, so a copy of
+        // that file taken off the machine must be worthless. Loopback is the boundary, checked on every call rather than
+        // at issue time, because where a token is used is not where it was made.
+        if (oauth.GetClient(validation.ClientId!) is { Kind: OAuthService.KindLocal } localClient)
+        {
+            var remote = context.Connection.RemoteIpAddress;
+            if (remote is not null && !System.Net.IPAddress.IsLoopback(remote))
+            {
+                audit.Record("oauth", "bearer_auth", "denied", target: localClient.ClientId,
+                    detail: "the local client was used from " + remote + ", which is not this machine");
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "invalid_token",
+                    error_description = "the client \"" + localClient.ClientName
+                        + "\" only works on the machine it is installed on. Use a paired client from anywhere else.",
+                    reason = "local_client_off_machine"
+                });
+                return;
+            }
+        }
+
         // Who is acting, for the audit journal: the client this token was issued to, and a short
         // fingerprint of the token itself, so two clients of the same kind are distinguishable without
         // ever writing a usable token into a log.

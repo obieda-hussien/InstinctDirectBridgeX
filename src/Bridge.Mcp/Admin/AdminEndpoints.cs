@@ -373,6 +373,54 @@ public static class AdminEndpoints
             });
         });
 
+        // The bridge's own machine gets one client that does not have to walk a browser round trip every month. The token
+        // is written to a file only this account can read and never into a response body or a log: the dashboard shows
+        // where it is, not what it says.
+        group.MapPost("/clients/local", () =>
+        {
+            var oauth = app.Services.GetRequiredService<OAuthService>();
+            var client = oauth.EnsureLocalClient("this machine");
+            var issued = oauth.IssueLocalToken(client.ClientId, accessLifetimeSeconds: 30 * 24 * 3600,
+                refreshLifetimeSeconds: 365 * 24 * 3600);
+            if (issued is null) return Results.Json(new { error = "the local client could not be issued a token" }, statusCode: 409);
+
+            var path = Path.Combine(options.DataDirectory, "local-client.json");
+            Directory.CreateDirectory(options.DataDirectory);
+            var expiresAt = DateTimeOffset.UtcNow.AddSeconds(issued.ExpiresIn);
+            var body = JsonSerializer.Serialize(new
+            {
+                client_id = client.ClientId,
+                client_name = client.ClientName,
+                access_token = issued.AccessToken,
+                refresh_token = issued.RefreshToken,
+                expires_at = expiresAt.ToString("O"),
+                note = "the bridge's own client on this machine; loopback only. Treat this file as a password."
+            });
+            File.WriteAllText(path, body);
+            try
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            catch (Exception)
+            {
+                // The mode is a second lock, not the lock: the file lives in the data directory the account already owns.
+            }
+
+            audit.Record("clients", "client.local", "issued", target: client.ClientId,
+                detail: "a long-lived token for this machine's own client was written to " + Path.GetFileName(path)
+                        + ", valid until " + expiresAt.ToString("O"));
+            return Results.Json(new
+            {
+                id = client.ClientId,
+                name = client.ClientName,
+                kind = client.Kind,
+                access = client.Access,
+                file = path,
+                expiresAt = expiresAt.ToString("O")
+            });
+        });
+
         // Revoking a client is revoking one client: its record is marked, its tokens are revoked with it, and every other
         // client keeps working. The journal records the name so the owner can read back who was cut off.
         group.MapPost("/clients/{id}/revoke", (string id) =>
