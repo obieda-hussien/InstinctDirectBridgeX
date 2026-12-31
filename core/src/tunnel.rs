@@ -678,6 +678,64 @@ impl Supervisor {
     }
 }
 
+/// What one turn of the watch decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tick {
+    /// Nothing is running, so there is nothing to ask.
+    Idle,
+    /// The public address was asked and the answer recorded.
+    Probed(ProbeResult),
+    /// The tunnel had been open longer than the cap and was closed. The reason is the stop's own answer.
+    Closed(Result<(), String>),
+}
+
+impl Supervisor {
+    /// One turn of the watch: close the tunnel if it has been open longer than the cap, otherwise ask the public
+    /// address whether the bridge is still there.
+    ///
+    /// The cap exists because leaving a machine on the internet by accident is the failure this product can least
+    /// afford, and forgetting to press Disconnect is not a decision - it is an oversight with a public address attached
+    /// to it. It is checked on the same clock as the health check because both are "while it is up" questions.
+    pub fn tick(&self, auto_close: Option<std::time::Duration>, probe_timeout: std::time::Duration) -> Tick {
+        let open_for = {
+            let slot = self.running.lock().expect("the tunnel");
+            match slot.as_ref() {
+                Some(running) => running.started.elapsed(),
+                None => return Tick::Idle,
+            }
+        };
+        if let Some(cap) = auto_close {
+            if !cap.is_zero() && open_for >= cap {
+                return Tick::Closed(self.stop(probe_timeout));
+            }
+        }
+        match self.watch(probe_timeout) {
+            Some(verdict) => Tick::Probed(verdict),
+            None => Tick::Idle,
+        }
+    }
+
+    /// The loop the core runs while a tunnel is up: one tick every `every`, until nothing is running.
+    ///
+    /// It is a thread rather than a timer because the core has no scheduler and does not need one for this: the only
+    /// thing on the clock is a question every few minutes and a cap measured in hours.
+    pub fn spawn_watch(
+        self: &std::sync::Arc<Supervisor>,
+        every: std::time::Duration,
+        auto_close: Option<std::time::Duration>,
+        probe_timeout: std::time::Duration,
+    ) -> std::thread::JoinHandle<()> {
+        let supervisor = std::sync::Arc::clone(self);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(every);
+            match supervisor.tick(auto_close, probe_timeout) {
+                Tick::Idle => return,
+                Tick::Probed(_) | Tick::Closed(_) => {}
+            }
+        })
+    }
+}
+
 impl Drop for Supervisor {
     fn drop(&mut self) {
         // Dropping the supervisor must not drop a public address with it: the client is killed and reaped here, even
@@ -724,6 +782,9 @@ pub struct Running {
     pub child: std::process::Child,
     pub url: String,
     pub started_at: String,
+    /// The same moment as `started_at`, in the form a clock can subtract. The string is what the window shows; this is
+    /// what decides whether the tunnel has been open longer than the cap.
+    pub started: std::time::Instant,
     /// True when the client is in a job object the kernel destroys with this process. False is reported rather than
     /// assumed: an owner told "guarded" when it is not is worse off than one told the truth.
     pub crash_guard: bool,
@@ -812,7 +873,13 @@ pub fn start(
         match receiver.recv_timeout(remaining) {
             Ok(Line::Text(text)) => {
                 if let Some(url) = provider.parse_public_url(&text) {
-                    return Ok(Running { child, url, started_at: now.to_string(), crash_guard });
+                    return Ok(Running {
+                        child,
+                        url,
+                        started_at: now.to_string(),
+                        started: std::time::Instant::now(),
+                        crash_guard,
+                    });
                 }
                 if let Some(error) = provider.parse_error(&text) {
                     // Kept rather than acted on: an agent can print a rejection and keep running, and the answer the
@@ -1421,6 +1488,34 @@ mod tests {
         settings.origin_port = 1234;
         settings.start_timeout_seconds = 2;
         assert!(settings.validate(None).is_err());
+    }
+
+    #[test]
+    fn a_turn_of_the_watch_closes_a_tunnel_that_has_been_open_too_long() {
+        let (port, certificate) = a_persistent_server("{\"status\":\"ok\"}");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(certificate).expect("the test root");
+        let url = format!("https://localhost:{}", port);
+        let (client, arguments) = a_stand_in(Some(&format!("{{\"msg\":\"started tunnel\",\"url\":\"{}\"}}", url)), true);
+        let supervisor = Supervisor::with_roots(Provider::Ngrok, client, arguments, roots);
+        supervisor
+            .start(std::time::Duration::from_secs(10), "2026-12-31T09:00:00Z")
+            .expect("a started tunnel");
+
+        // Nothing running means nothing to ask.
+        let idle = Supervisor::new(Provider::Ngrok, String::new(), Vec::new());
+        assert_eq!(idle.tick(None, std::time::Duration::from_millis(100)), Tick::Idle);
+
+        // Long enough for a one-millisecond cap to have passed: the clock is the tunnel's own.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // A cap already passed: the turn closes the tunnel, and says how that went. The stop cannot be confirmed here
+        // because the address keeps answering, which is exactly the failure the caller must be able to see.
+        let closed = supervisor.tick(Some(std::time::Duration::from_millis(1)), std::time::Duration::from_secs(5));
+        match closed {
+            Tick::Closed(Err(error)) => assert!(error.contains("still answers"), "{}", error),
+            other => panic!("expected a closed tunnel, got {:?}", other),
+        }
+        assert!(!supervisor.is_running());
     }
 
     #[test]
