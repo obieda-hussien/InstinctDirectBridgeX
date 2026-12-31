@@ -95,8 +95,74 @@ impl Provider {
         }
     }
 
-    /// The arguments the client is started with. The origin is the loopback URL of the tunnel-origin listener, which
-    /// refuses the admin API outright: a public visitor cannot reach the dashboard's token surface at all.
+    /// The arguments the client is started with, one element each.
+    ///
+    /// A list rather than a line on purpose: this process is started without a shell, so a quoted string would have to be
+    /// split again by something, and the thing that splits it is the thing that gets a path with a space in it wrong. The
+    /// origin is the loopback URL of the tunnel-origin listener, which refuses the admin API outright: a public visitor
+    /// cannot reach the dashboard's token surface at all.
+    pub fn argument_list(
+        &self,
+        origin: &str,
+        public_hostname: Option<&str>,
+        config_path: Option<&str>,
+        extra: Option<&str>,
+        ca_pem: Option<&str>,
+    ) -> Vec<String> {
+        let mut arguments: Vec<String> = match self {
+            Provider::Ngrok => {
+                // --upstream-tls-verify with the bridge's own CA is the point of the hop being verified rather than
+                // accepted blindly; ngrok does not verify its upstream by default, and that flag is what stops the
+                // origin being the weak link.
+                let mut list: Vec<String> = [
+                    "http",
+                    origin,
+                    "--log",
+                    "stdout",
+                    "--log-format",
+                    "json",
+                    "--log-level",
+                    "info",
+                    "--upstream-tls-verify",
+                ]
+                .iter()
+                .map(|part| part.to_string())
+                .collect();
+                if let Some(pem) = ca_pem {
+                    list.push("--upstream-tls-verify-cas".to_string());
+                    list.push(pem.to_string());
+                }
+                list
+            }
+            // Funnel only listens on 443, 8443 or 10000, so it targets the origin port rather than the URL.
+            Provider::Tailscale => vec![
+                "funnel".to_string(),
+                "--bg".to_string(),
+                origin.trim_end_matches('/').to_string(),
+            ],
+        };
+        if let Some(host) = public_hostname {
+            let host = host.trim().trim_end_matches('/');
+            if !host.is_empty() && matches!(self, Provider::Ngrok) {
+                arguments.push("--url".to_string());
+                arguments.push(format!("https://{}", host));
+            }
+        }
+        if let Some(path) = config_path {
+            if !path.trim().is_empty() {
+                arguments.push("--config".to_string());
+                arguments.push(path.to_string());
+            }
+        }
+        if let Some(extra) = extra {
+            // The extra arguments are the owner's own words in the config file, and they are split on whitespace here
+            // because that is the only reading a single config value can have.
+            arguments.extend(extra.split_whitespace().map(|part| part.to_string()));
+        }
+        arguments
+    }
+
+    /// The same list as one line, for the journal and for a log nobody has to re-join by eye.
     pub fn arguments(
         &self,
         origin: &str,
@@ -105,39 +171,124 @@ impl Provider {
         extra: Option<&str>,
         ca_pem: Option<&str>,
     ) -> String {
-        let mut arguments = match self {
-            Provider::Ngrok => {
-                // --upstream-tls-verify with the bridge's own CA is the point of the hop being verified rather than
-                // accepted blindly; ngrok does not verify its upstream by default, and that flag is what stops the
-                // origin being the weak link.
-                let mut text = format!("http {} --log stdout --log-format json --log-level info", origin);
-                text.push_str(" --upstream-tls-verify");
-                if let Some(pem) = ca_pem {
-                    text.push_str(&format!(" --upstream-tls-verify-cas \"{}\"", pem));
+        self.argument_list(origin, public_hostname, config_path, extra, ca_pem).join(" ")
+    }
+}
+
+/// A client that reported a public address and is still running.
+///
+/// Holding the child here is the point: whoever owns this owns the tunnel, and dropping it without stopping it would
+/// leave a machine reachable with nothing watching it.
+#[derive(Debug)]
+pub struct Running {
+    pub child: std::process::Child,
+    pub url: String,
+    pub started_at: String,
+}
+
+impl Running {
+    /// Stop the client and reap it. The confirmation that the public address no longer answers is the supervisor's
+    /// step, because it needs a request to the internet and this file has no client for one yet.
+    pub fn kill(&mut self) -> Result<(), String> {
+        let _ = self.child.kill();
+        self.child
+            .wait()
+            .map(|_| ())
+            .map_err(|error| format!("the tunnel client could not be reaped: {}", error))
+    }
+}
+
+enum Line {
+    Text(String),
+    Closed,
+}
+
+/// Start the client, read both of its streams, and answer with the public address it announced.
+///
+/// The wait is bounded: a client that starts and says nothing is a start that failed, and a caller left waiting on one
+/// is a dashboard that never answers. A client that exits first is told apart from one that is merely slow, and the
+/// rejection it printed is carried into the message rather than left in a log the owner will not read.
+pub fn start(
+    provider: Provider,
+    client: &str,
+    arguments: &[String],
+    timeout: std::time::Duration,
+    now: &str,
+) -> Result<Running, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+
+    let mut child = Command::new(client)
+        .args(arguments)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("the {} client could not be started: {}", provider.name(), error))?;
+
+    let (sender, receiver) = channel::<Line>();
+    for stream in [child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+                   child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>)]
+        .into_iter()
+        .flatten()
+    {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream).lines() {
+                match line {
+                    Ok(text) => {
+                        if sender.send(Line::Text(text)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => break,
                 }
-                text
             }
-            // Funnel only listens on 443, 8443 or 10000, so it targets the origin port rather than the URL.
-            Provider::Tailscale => format!("funnel --bg {}", origin.trim_end_matches('/')),
-        };
-        if let Some(host) = public_hostname {
-            let host = host.trim().trim_end_matches('/');
-            if !host.is_empty() && matches!(self, Provider::Ngrok) {
-                arguments.push_str(&format!(" --url https://{}", host));
+            let _ = sender.send(Line::Closed);
+        });
+    }
+    drop(sender);
+
+    let deadline = std::time::Instant::now() + timeout;
+    let mut closed = 0;
+    let mut rejection: Option<String> = None;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(match rejection {
+                Some(error) => format!("the tunnel client did not report a public address within {}s: {}", timeout.as_secs(), error),
+                None => format!("the tunnel client did not report a public address within {}s", timeout.as_secs()),
+            });
+        }
+        match receiver.recv_timeout(remaining) {
+            Ok(Line::Text(text)) => {
+                if let Some(url) = provider.parse_public_url(&text) {
+                    return Ok(Running { child, url, started_at: now.to_string() });
+                }
+                if let Some(error) = provider.parse_error(&text) {
+                    // Kept rather than acted on: an agent can print a rejection and keep running, and the answer the
+                    // owner needs is the one that says the tunnel did not open, not the first line that looked bad.
+                    rejection = Some(error);
+                }
+            }
+            Ok(Line::Closed) => {
+                closed += 1;
+                if closed >= 2 {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(match rejection {
+                        Some(error) => format!("the tunnel client exited before it reported a public address: {}", error),
+                        None => "the tunnel client exited before it reported a public address".to_string(),
+                    });
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                closed = 2;
             }
         }
-        if let Some(path) = config_path {
-            if !path.trim().is_empty() {
-                arguments.push_str(&format!(" --config \"{}\"", path));
-            }
-        }
-        if let Some(extra) = extra {
-            if !extra.trim().is_empty() {
-                arguments.push(' ');
-                arguments.push_str(extra.trim());
-            }
-        }
-        arguments
     }
 }
 
@@ -314,18 +465,25 @@ mod tests {
 
     #[test]
     fn the_origin_hop_is_verified_and_a_reserved_name_is_pinned() {
-        let arguments = Provider::Ngrok.arguments(
+        let list = Provider::Ngrok.argument_list(
             "https://127.0.0.1:8790",
             Some("owner.ngrok.app"),
             Some("/data/tunnel/ngrok.yml"),
             Some("--region eu"),
             Some("/data/certs/ca.pem"),
         );
-        assert!(arguments.contains("--upstream-tls-verify"), "{}", arguments);
-        assert!(arguments.contains("--upstream-tls-verify-cas \"/data/certs/ca.pem\""), "{}", arguments);
-        assert!(arguments.contains("--url https://owner.ngrok.app"), "{}", arguments);
-        assert!(arguments.contains("--config \"/data/tunnel/ngrok.yml\""), "{}", arguments);
-        assert!(arguments.ends_with("--region eu"), "{}", arguments);
+        // Each of these is one argument, so a path with a space in it is still one argument when the client gets it.
+        let pairs: Vec<(&str, &str)> = list
+            .windows(2)
+            .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+            .collect();
+        assert!(pairs.contains(&("--upstream-tls-verify-cas", "/data/certs/ca.pem")), "{:?}", list);
+        assert!(pairs.contains(&("--url", "https://owner.ngrok.app")), "{:?}", list);
+        assert!(pairs.contains(&("--config", "/data/tunnel/ngrok.yml")), "{:?}", list);
+        assert!(list.iter().any(|part| part == "--upstream-tls-verify"), "{:?}", list);
+        assert_eq!(list.last().map(String::as_str), Some("eu"), "{:?}", list);
+        assert_eq!(list[0], "http");
+        assert_eq!(list[1], "https://127.0.0.1:8790");
     }
 
     #[test]
@@ -338,6 +496,85 @@ mod tests {
     #[test]
     fn the_config_file_quotes_the_token_and_drops_stray_quotes() {
         assert_eq!(ngrok_config("abc\"def"), "version: 3\nagent:\n  authtoken: \"abcdef\"\n");
+    }
+
+    /// A stand-in client: it prints one line and then waits, the way the real one announces an address and stays up.
+    /// Windows has no shebang, so the stand-in there is cmd's own echo with a ping to keep the process alive.
+    fn a_stand_in(line: Option<&str>, keep_running: bool) -> (String, Vec<String>) {
+        #[cfg(windows)]
+        {
+            let mut script = String::from("@echo off\r\n");
+            if let Some(text) = line {
+                script.push_str(&format!("echo {}\r\n", text));
+            }
+            if keep_running {
+                script.push_str("ping -n 20 127.0.0.1 >nul\r\n");
+            }
+            let path = std::env::temp_dir().join(format!(
+                "bridge-tunnel-standin-{}-{}.cmd",
+                std::process::id(),
+                line.map(|text| text.len()).unwrap_or(0)
+            ));
+            std::fs::write(&path, script).expect("a stand-in script");
+            (path.to_string_lossy().to_string(), vec![])
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut script = String::from("#!/bin/sh\n");
+            if let Some(text) = line {
+                script.push_str(&format!("echo '{}'\n", text));
+            }
+            if keep_running {
+                script.push_str("sleep 20\n");
+            }
+            let path = std::env::temp_dir().join(format!(
+                "bridge-tunnel-standin-{}-{}-{}.sh",
+                std::process::id(),
+                line.map(|text| text.len()).unwrap_or(0),
+                keep_running
+            ));
+            std::fs::write(&path, script).expect("a stand-in script");
+            let mut permissions = std::fs::metadata(&path).expect("the script").permissions();
+            permissions.set_mode(0o700);
+            std::fs::set_permissions(&path, permissions).expect("an executable script");
+            (path.to_string_lossy().to_string(), vec![])
+        }
+    }
+
+    #[test]
+    fn a_client_that_announces_an_address_is_a_running_tunnel() {
+        let (client, arguments) = a_stand_in(Some(r#"{"msg":"started tunnel","url":"https://stand-in.ngrok-free.app"}"#), true);
+        let mut running = start(
+            Provider::Ngrok,
+            &client,
+            &arguments,
+            std::time::Duration::from_secs(10),
+            "2026-12-31T09:00:00Z",
+        )
+        .expect("a running tunnel");
+        assert_eq!(running.url, "https://stand-in.ngrok-free.app");
+        assert_eq!(running.started_at, "2026-12-31T09:00:00Z");
+        // Nothing is left running: the tunnel is a public address, and a test that leaks one is a test that leaves a
+        // machine reachable.
+        running.kill().expect("the stand-in is stopped");
+    }
+
+    #[test]
+    fn a_client_that_says_nothing_and_exits_is_a_failure_with_its_own_words() {
+        let (client, arguments) = a_stand_in(Some(r#"{"err":"authentication failed: invalid authtoken"}"#), false);
+        let error = start(Provider::Ngrok, &client, &arguments, std::time::Duration::from_secs(10), "now")
+            .expect_err("a failed start");
+        assert!(error.contains("exited before it reported a public address"), "{}", error);
+        assert!(error.contains("invalid authtoken"), "{}", error);
+    }
+
+    #[test]
+    fn a_client_that_never_speaks_times_out_instead_of_hanging_the_caller() {
+        let (client, arguments) = a_stand_in(None, true);
+        let error = start(Provider::Ngrok, &client, &arguments, std::time::Duration::from_millis(700), "now")
+            .expect_err("a failed start");
+        assert!(error.contains("did not report a public address within"), "{}", error);
     }
 
     #[test]
