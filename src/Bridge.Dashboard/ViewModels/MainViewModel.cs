@@ -1982,7 +1982,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             System.Windows.Clipboard.SetText(prompt);
             PairingExpiry = "Agent prompt copied, with a fresh code valid for five minutes and the address "
-                + origin + ". Paste it into the agent you want to connect.";
+                + origin + ". Paste it into the agent you want to connect."
+                // A free tunnel answers a non-browser client with its own warning page. The prompt already tells the
+                // agent to send the header; this is the same fact said to the person, so a failed first try reads
+                // as the tunnel's warning rather than as a broken bridge.
+                + (string.Equals(origin, TunnelOrigin, StringComparison.OrdinalIgnoreCase)
+                    ? " This is the tunnel address, so the agent must send the ngrok-skip-browser-warning header - "
+                      + "a free tunnel otherwise answers with its own warning page instead of the document."
+                    : "");
         }
         catch (Exception error)
         {

@@ -16,6 +16,10 @@ public static class AgentPrompt
             "Fetch " + root + "/install.md and follow it exactly. It states the origin, how to pair,\n" +
             "the config for the client you are running, and what to do if something fails.\n" +
             "\n" +
+            "Send the header `ngrok-skip-browser-warning: true` on that fetch and on every call after it. A\n" +
+            "free tunnel answers a request without it with its own warning page instead of the bridge's\n" +
+            "answer. If what you got back is HTML, that is what happened: send the header and fetch again.\n" +
+            "\n" +
             "My one-time pairing code: " + code + "\n" +
             "\n" +
             "Rules: pair first, then configure yourself, then prove it by calling one tool and showing me the\n" +
