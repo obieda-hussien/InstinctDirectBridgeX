@@ -103,12 +103,12 @@ pub struct Attachment {
 /// The conversation's file. One path, opened per call: a long-lived connection would hold the file open across a
 /// restart of the other core, and SQLite is quicker to open than to explain.
 pub struct Store {
-    path: PathBuf,
+    db: crate::db::Db,
 }
 
 impl Store {
     pub fn at(path: impl Into<PathBuf>) -> Store {
-        Store { path: path.into() }
+        Store { db: crate::db::Db::at(path) }
     }
 
     /// Where the conversation is unless something says otherwise: `BRIDGE_CORE_CHAT_DB`, or `bridge.db` inside the
@@ -127,18 +127,17 @@ impl Store {
     /// The database's schema version, which is the host's own number: both processes read the same file, so "which
     /// schema is this" has one answer and it is not the core's opinion.
     pub fn schema_version(&self) -> Option<i64> {
-        let connection = self.open(false).ok()?;
-        connection.query_row("PRAGMA user_version;", [], |row| row.get::<_, i64>(0)).ok()
+        self.db.schema_version()
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        self.db.path()
     }
 
     /// The folder the conversation lives in, which is also where the files that came with it live. The store names the
     /// file, not the sender, so an attachment cannot be a way to write wherever it likes.
     pub fn data_directory(&self) -> PathBuf {
-        self.path.parent().map(|folder| folder.to_path_buf()).unwrap_or_else(std::env::temp_dir)
+        self.path().parent().map(|folder| folder.to_path_buf()).unwrap_or_else(std::env::temp_dir)
     }
 
     pub fn attachment_folder(&self) -> PathBuf {
@@ -256,35 +255,7 @@ impl Store {
     /// A connection with the host's own settings: WAL, a busy timeout long enough to wait out the other writer, and
     /// foreign keys on. Read-only when this is only a read, so a read cannot be the thing that creates the file.
     fn open(&self, write: bool) -> Result<Connection, String> {
-        if !write && !self.path.exists() {
-            return Err(format!(
-                "there is no conversation on this machine yet: {} does not exist",
-                self.path.display()
-            ));
-        }
-        if write {
-            if let Some(folder) = self.path.parent() {
-                if !folder.as_os_str().is_empty() {
-                    std::fs::create_dir_all(folder)
-                        .map_err(|error| format!("the folder for the conversation could not be made: {}", error))?;
-                }
-            }
-        }
-        let connection = Connection::open_with_flags(
-            &self.path,
-            if write {
-                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_URI
-            } else {
-                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI
-            },
-        )
-        .map_err(|error| format!("the conversation at {} could not be opened: {}", self.path.display(), error))?;
-        connection
-            .busy_timeout(std::time::Duration::from_secs(10))
-            .map_err(|error| format!("the conversation could not be prepared: {}", error))?;
-        connection
-            .pragma_update(None, "journal_mode", "WAL")
-            .map_err(|error| format!("the conversation could not be put in WAL mode: {}", error))?;
+        let connection = self.db.open(write)?;
         if write {
             connection
                 .execute_batch(SCHEMA)
@@ -292,6 +263,7 @@ impl Store {
         }
         Ok(connection)
     }
+
 
     /// Posts one message. One transaction: the row lands whole or the call says why and nothing was written.
     pub fn post(&self, thread: Option<&str>, author: &str, text: &str) -> Result<Message, String> {
@@ -616,7 +588,7 @@ mod tests {
         let path = temporary("missing");
         let store = Store::at(path);
         let refusal = store.read(None, 10).err().expect("there is no conversation");
-        assert!(refusal.contains("no conversation on this machine yet"), "{}", refusal);
+        assert!(refusal.contains("no bridge database yet"), "{}", refusal);
     }
 
     #[test]

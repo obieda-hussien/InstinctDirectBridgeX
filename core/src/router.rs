@@ -40,6 +40,7 @@ pub const ROUTES: &[Route] = &[
     // core at start, and nothing else it does not already have.
     Route { method: "GET", pattern: "/admin/health", name: "admin.health" },
     Route { method: "GET", pattern: "/admin/browser/status", name: "admin.browser.status" },
+    Route { method: "GET", pattern: "/admin/tasks", name: "admin.tasks" },
 ];
 
 /// Matches a request against the table. A path segment that starts with `{` in the pattern captures the request's
@@ -67,6 +68,18 @@ pub fn match_route(method: &str, path: &str) -> Option<Matched> {
         }
         if fits {
             return Some(Matched { name: route.name, parameters });
+        }
+    }
+    None
+}
+
+/// One value out of a query string, which is all this router needs: the host's routes take their arguments in the query
+/// (`?limit=50`), and a router that ignored them would answer every page of a list with the same page.
+pub fn query_value(query: &str, name: &str) -> Option<String> {
+    for pair in query.split('&') {
+        let (key, value) = pair.split_once('=')?;
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value.replace("%20", " ").replace('+', " "));
         }
     }
     None
@@ -113,6 +126,13 @@ mod tests {
         let captured = Matched { name: "x", parameters: vec![("id".to_string(), "abc".to_string())] };
         assert_eq!(captured.parameter("id"), Some("abc"));
         assert_eq!(captured.parameter("other"), None);
+    }
+
+    #[test]
+    fn a_query_value_is_read_or_missing() {
+        assert_eq!(query_value("limit=50&thread=work", "limit").as_deref(), Some("50"));
+        assert_eq!(query_value("thread=work&limit=5", "LIMIT").as_deref(), Some("5"));
+        assert_eq!(query_value("thread=work", "limit"), None);
     }
 
     #[test]

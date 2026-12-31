@@ -54,6 +54,7 @@ fn main() {
     // The conversation. One file, the host's own name for it, so pointing the core at the host's data directory is the
     // whole cutover.
     let chat = std::sync::Arc::new(chat::Store::at(chat::Store::default_path()));
+    let db = std::sync::Arc::new(bridge_core::db::Db::at(chat::Store::default_path()));
     println!("bridge-core: the conversation is at {}", chat.path().display());
     // The admin token comes from the host that started this core, in the child's environment: one owner of the secret,
     // and no second reader of the store it is kept in.
@@ -79,6 +80,7 @@ fn main() {
     let shared = Shared {
         token: token.clone(),
         admin: std::sync::Arc::clone(&admin),
+        db: std::sync::Arc::clone(&db),
         journal: std::sync::Arc::clone(&journal),
         waiting: std::sync::Arc::clone(&waiting),
         browser: std::sync::Arc::clone(&browser),
@@ -156,6 +158,7 @@ fn main() {
 struct Shared {
     token: String,
     admin: std::sync::Arc<admin::Token>,
+    db: std::sync::Arc<bridge_core::db::Db>,
     journal: std::sync::Arc<std::sync::Mutex<Journal>>,
     waiting: std::sync::Arc<std::sync::Mutex<Waiting>>,
     browser: std::sync::Arc<Browser>,
@@ -174,6 +177,7 @@ impl Shared {
             &self.root,
             &self.browser,
             &self.chat,
+            &self.db,
         )
     }
 }
@@ -187,6 +191,7 @@ fn handle<S: Read + Write>(
     root: &std::path::Path,
     browser: &std::sync::Arc<Browser>,
     chat: &std::sync::Arc<chat::Store>,
+    db: &std::sync::Arc<bridge_core::db::Db>,
 ) -> std::io::Result<()> {
     // A socket that never sends anything must not hold a thread for ever. The plain listener sets its own read timeout
     // where it accepts; a TLS stream gets the same protection from the handshake's own deadline, so this is not here.
@@ -227,7 +232,8 @@ fn handle<S: Read + Write>(
 
     // The route table is the door's own: a path this core answers is a line in `router::ROUTES`, and one it does not
     // answer is a 404 that says which ones it does. Phase 1 fills that table with the host's 63 routes.
-    let route = router::match_route(method, path).map(|matched| matched.name);
+    let (path_only, query) = path.split_once('?').unwrap_or((path, ""));
+    let route = router::match_route(method, path_only).map(|matched| matched.name);
 
     // Two doors, two keys. The admin door is the dashboard's and takes the dashboard's token; everything else is the
     // host's own door and takes the core token. One request never needs both, because the dashboard does not have both.
@@ -284,8 +290,7 @@ fn handle<S: Read + Write>(
             reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
         }
         Some(name) if name.starts_with("admin.") => {
-            let schema = chat.schema_version();
-            match admin::route(name, browser, || schema) {
+            match admin::route(name, browser, &db, query) {
                 Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
                 Some(admin::Answer::Refused(reason)) => {
                     reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))

@@ -6,7 +6,9 @@
 //! the machine's own processes asking and being answered, which is not what that door is for.
 
 use crate::browser::Browser;
+use crate::db::Db;
 use crate::json;
+use crate::router;
 
 /// The token the dashboard sends in `X-Bridge-Admin-Token`.
 pub struct Token(String);
@@ -48,9 +50,9 @@ pub enum Answer {
 
 /// The admin routes this core answers, by name. Anything else is the host's until it is ported, and the door says so
 /// rather than answering an empty success.
-pub fn route(name: &str, browser: &Browser, schema: impl Fn() -> Option<i64>) -> Option<Answer> {
+pub fn route(name: &str, browser: &Browser, db: &Db, query: &str) -> Option<Answer> {
     match name {
-        "admin.health" => Some(Answer::Json(match schema() {
+        "admin.health" => Some(Answer::Json(match db.schema_version() {
             Some(version) => format!("{{\"status\":\"ok\",\"schema\":{}}}", version),
             // The host answers this route by asking the database whether it is there. A core that cannot reach the store
             // says so in the same shape, because a dashboard reading `status` needs one field, not an exception.
@@ -64,6 +66,13 @@ pub fn route(name: &str, browser: &Browser, schema: impl Fn() -> Option<i64>) ->
                 names.join(","),
                 browser.requests()
             )))
+        }
+        "admin.tasks" => {
+            let limit = router::query_value(query, "limit").and_then(|value| value.parse::<i64>().ok()).unwrap_or(100);
+            Some(match crate::tasks::listing(db, limit) {
+                Ok(body) => Answer::Json(body),
+                Err(refusal) => Answer::Refused(refusal),
+            })
         }
         _ => None,
     }
@@ -93,7 +102,15 @@ mod tests {
     #[test]
     fn the_health_route_answers_in_the_shape_the_dashboard_reads() {
         let browser = Browser::new();
-        let answer = route("admin.health", &browser, || Some(10)).expect("a route");
+        // A database of its own, with a schema version in it, because the route's whole job is to report that number.
+        let folder = std::env::temp_dir().join(format!("admin-health-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let path = folder.join("bridge.db");
+        let connection = rusqlite::Connection::open(&path).expect("a database");
+        connection.execute_batch("PRAGMA user_version = 10;").expect("a version");
+        drop(connection);
+        let db = crate::db::Db::at(&path);
+        let answer = route("admin.health", &browser, &db, "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"status\":\"ok\""), "{}", body);
@@ -101,7 +118,8 @@ mod tests {
             }
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
-        let missing = route("admin.health", &browser, || None).expect("a route");
+        let nowhere = crate::db::Db::at(std::env::temp_dir().join(format!("admin-health-none-{}", std::process::id())).join("bridge.db"));
+        let missing = route("admin.health", &browser, &nowhere, "").expect("a route");
         match missing {
             Answer::Json(body) => assert!(body.contains("unavailable"), "{}", body),
             Answer::Refused(reason) => panic!("refused: {}", reason),
@@ -112,7 +130,8 @@ mod tests {
     fn the_browser_route_says_what_the_browser_controller_knows() {
         let browser = Browser::new();
         browser.handle("hello", Some("{\"version\":\"0.1.0\"}"));
-        let answer = route("admin.browser.status", &browser, || None).expect("a route");
+        let db = crate::db::Db::at(std::env::temp_dir().join("admin-browser-test").join("bridge.db"));
+        let answer = route("admin.browser.status", &browser, &db, "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"connected\":true"), "{}", body);
@@ -123,8 +142,21 @@ mod tests {
     }
 
     #[test]
+    fn the_tasks_route_reads_the_query_the_host_reads() {
+        let browser = Browser::new();
+        let db = crate::db::Db::at(std::env::temp_dir().join("admin-tasks-missing").join("bridge.db"));
+        let answer = route("admin.tasks", &browser, &db, "limit=5").expect("a route");
+        match answer {
+            // No database here: the route says so rather than answering an empty list, which would read as "no tasks".
+            Answer::Refused(reason) => assert!(reason.contains("no bridge database yet"), "{}", reason),
+            Answer::Json(body) => panic!("answered with a list it could not have read: {}", body),
+        }
+    }
+
+    #[test]
     fn a_route_this_core_does_not_answer_is_not_answered() {
         let browser = Browser::new();
-        assert!(route("admin.tunnel.start", &browser, || None).is_none());
+        let db = crate::db::Db::at(std::env::temp_dir().join("admin-none-test").join("bridge.db"));
+        assert!(route("admin.tunnel.start", &browser, &db, "").is_none());
     }
 }
