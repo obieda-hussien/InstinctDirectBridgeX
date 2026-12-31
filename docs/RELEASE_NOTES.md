@@ -1,3 +1,37 @@
+# Release notes - v1.21.5
+
+Published 2027-01-01 as tag `v1.21.5`, cut from `main`. Supersedes v1.21.4, which stays published as it was.
+
+## What this one is for
+
+The phone's queue and the notes it leaves are the core's tools now, three more questions about the machine are answered
+by the core, and a version number that was wrong is right.
+
+- **The queue became tools.** `commands.list`, `commands.claim` and `commands.complete` are on the core's registry, which
+  is 34 tools. The core owns the queue file, the claim lock and the completion record; the host's tools ask it instead of
+  reading and writing their own copy.
+- **The delegation that was not delegating.** The first version of that port looked right and was not: it read the core's
+  answer one level too deep, found nothing, and quietly served the host's own copy - invisible, because both sides read
+  the same folder and answered the same thing. It also nested the core's envelope inside the host's, so the data arrived
+  as a quoted document instead of an object. Both are fixed, and four tests name a value only the core could have
+  produced, so a fallback that pretends to be a port fails instead of hiding.
+- **The registry's queue entries were not schemas.** They were written as `{"id":"string"}`, and the core served that as
+  the tool's input in `tools/list`, leaving a client with nothing to go on. They are proper object schemas now, and a
+  test fails if any tool's input stops being one.
+- **Three more tools on the core.** `bridge.ping` answers from the process alone, so a busy disk cannot make a live
+  bridge look dead. `bridge.health` makes the checks it can and names each one: that the core is answering, that its data
+  folder is there, and that the queue and the notes read back cleanly - a file that stopped parsing is the failure that
+  looks healthy from outside, so both are read rather than assumed. `notes.read` lists the owner's notes and marks them
+  read in one call, because the file is the core's; the door's single-note call had no caller left and is gone.
+- **The version the core reported was the crate's.** It said `0.1.0` while the installer said `1.21.4`, because
+  `CARGO_PKG_VERSION` is the version of the Rust crate and not of the product. The host now hands its own version to the
+  core in the environment it starts it with, so a tool asked which version this bridge is answers with the one the owner
+  installed. The crate's version is the answer only when there is no host at all, which is exactly when it is honest.
+
+186 core tests and 760 host tests pass, and the core's new tools were proved against a running core before the release:
+`bridge.status` answering `1.21.5` when the host hands the version in, a note listed once and gone the second time, and
+the health checks reading the queue and the notes they name.
+
 # Release notes - v1.21.4
 
 Published 2027-01-01 as tag `v1.21.4`, cut from `main`. Supersedes v1.21.3, which stays published as it was.
