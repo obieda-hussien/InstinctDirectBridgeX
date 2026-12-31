@@ -96,8 +96,11 @@ fn platform_list() -> Result<Vec<Process>, String> {
 
 #[cfg(windows)]
 fn platform_kill(pid: u32) -> Result<(), String> {
+    // /F on Windows: taskkill without it asks a console process to close, and a console process that is not listening
+    // for that never closes. The tool's contract is "stop it", so the force is the honest flag - the .NET host's
+    // process tool kills outright too.
     let status = Command::new("taskkill")
-        .args(["/PID", &pid.to_string()])
+        .args(["/PID", &pid.to_string(), "/F"])
         .status()
         .map_err(|error| format!("the process could not be stopped: {}", error))?;
     if status.success() {
