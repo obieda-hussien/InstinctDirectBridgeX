@@ -31,11 +31,14 @@ pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, String> {
             Component::Normal(name) => resolved.push(name),
         }
     }
-    let full = root.join(resolved);
-    // Canonicalise what exists, so a symlink inside the root that points outside is caught here rather than trusted.
-    let parent = full.parent().unwrap_or(root);
-    let real_parent = parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf());
+    // Canonicalise the root first and build everything from that answer. On Windows a canonical path carries the
+    // extended-length prefix (\?\) that a plain join does not, so comparing a canonical root against a non-canonical
+    // parent refuses every path on that platform - which is exactly what the Windows runner found.
     let real_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let full = real_root.join(resolved);
+    // Canonicalise what exists, so a symlink inside the root that points outside is caught here rather than trusted.
+    let parent = full.parent().unwrap_or(&real_root);
+    let real_parent = parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf());
     if !real_parent.starts_with(&real_root) {
         return Err("that path is outside the root this core writes in".to_string());
     }
