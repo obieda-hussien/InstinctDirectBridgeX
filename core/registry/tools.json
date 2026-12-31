@@ -28,6 +28,57 @@
       },
       "returns": ["path", "bytes_written"],
       "ported": true
+    },
+    {
+      "name": "filesystem.read_text",
+      "summary": "Reads a text file inside the core's root, up to a byte limit, and says whether it was cut.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" }, "limit": { "type": "integer" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["path", "text", "truncated"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.list_directory",
+      "summary": "Lists what is in a folder inside the core's root, optionally walking into it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "recursive": { "type": "boolean" },
+          "cap": { "type": "integer" }
+        },
+        "additionalProperties": false
+      },
+      "returns": ["entries"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.create_directory",
+      "summary": "Makes a folder inside the core's root, with any missing parents.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["path"],
+      "ported": true
+    },
+    {
+      "name": "filesystem.delete",
+      "summary": "Deletes a file, or a folder when it is empty, inside the core's root.",
+      "input": {
+        "type": "object",
+        "properties": { "path": { "type": "string" }, "recursive": { "type": "boolean" } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "returns": ["path", "deleted"],
+      "ported": true
     }
   ]
 }

@@ -13,6 +13,11 @@ can tell what is ported from what is planned without reading a diff.
 - **The registry.** `core/registry/tools.json` is the source of truth for a ported tool: name, summary, input schema,
   and the list of keys it returns. The Rust core reads it at compile time and serves it; the .NET host is checked
   against it. A tool cannot exist in two shapes.
+- **The filesystem group, mostly.** `write_text`, `read_text` (with a byte limit and a truncated flag),
+  `list_directory` (optional recursion, a cap), `create_directory`, and `delete` (file, empty folder, or a whole tree
+  when asked). All of them inside one root: the core writes in `<data>/files` and has no way out of it. That is a
+  narrower jail than the .NET host's, on purpose, until the core takes the host's place and the roots become the owner's
+  policy rather than the core's.
 - **Two tools.** `bridge.status` - what this machine is, and whether the bridge is answering - and
   `filesystem.write_text`, which writes inside one root and has no way out of it: `..`, an absolute path, a drive letter
   or a symlink pointing outside all end at the same refusal, and a path that cannot be written is refused *before* the

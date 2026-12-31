@@ -52,6 +52,12 @@ fn main() {
     let journal = std::sync::Arc::new(std::sync::Mutex::new(journal));
     let waiting = std::sync::Arc::new(std::sync::Mutex::new(Waiting::new()));
     let root = std::path::Path::new(&data).join("files");
+    // The root exists from the first moment: a core that has a root is a core that can list it, and a listing of a
+    // folder that is not there yet reads as a broken tool rather than an empty one.
+    if let Err(error) = std::fs::create_dir_all(&root) {
+        eprintln!("bridge-core: cannot make the folder it writes in, {}: {}", root.display(), error);
+        std::process::exit(1);
+    }
 
     for stream in listener.incoming() {
         match stream {
@@ -128,9 +134,16 @@ fn handle(
             // A path that cannot be written is refused before the owner is asked about it: a question about something
             // that cannot happen spends his attention for nothing, and that is how the questions that matter get
             // clicked through.
-            if tool == "filesystem.write_text" {
+            if tool.starts_with("filesystem.") {
                 let path = json::field(&body, "path").unwrap_or_default();
-                if let Err(refusal) = filesystem::resolve(root, &path) {
+                // Listing the root is the one call that has no path of its own; everything else has to name one that
+                // stays inside.
+                let checked = if tool == "filesystem.list_directory" && path.trim().is_empty() {
+                    Ok(())
+                } else {
+                    filesystem::resolve(root, &path).map(|_| ())
+                };
+                if let Err(refusal) = checked {
                     record(journal, &tool, "refused");
                     return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
                 }
@@ -241,6 +254,58 @@ fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"bytes_written\":{}}}}}",
                     json::quote(&written.path),
                     written.bytes
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.read_text" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let limit = json::number_field(body, "limit").unwrap_or(64 * 1024) as usize;
+            match filesystem::read_text(root, &path, limit) {
+                Ok((text, truncated)) => format!(
+                    "{{\"ok\":true,\"data\":{{\"path\":{},\"text\":{},\"truncated\":{}}}}}",
+                    json::quote(&path),
+                    json::quote(&text),
+                    truncated
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.list_directory" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let recursive = json::bool_field(body, "recursive").unwrap_or(false);
+            let cap = json::number_field(body, "cap").unwrap_or(500) as usize;
+            match filesystem::list_directory(root, &path, recursive, cap) {
+                Ok(entries) => {
+                    let items: Vec<String> = entries
+                        .iter()
+                        .map(|entry| format!(
+                            "{{\"name\":{},\"kind\":{},\"bytes\":{},\"modified\":{}}}",
+                            json::quote(&entry.name),
+                            json::quote(&entry.kind),
+                            entry.bytes,
+                            entry.modified
+                        ))
+                        .collect();
+                    format!("{{\"ok\":true,\"data\":{{\"entries\":[{}]}}}}", items.join(","))
+                }
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.create_directory" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            match filesystem::create_directory(root, &path) {
+                Ok(made) => format!("{{\"ok\":true,\"data\":{{\"path\":{}}}}}", json::quote(&made)),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.delete" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let recursive = json::bool_field(body, "recursive").unwrap_or(false);
+            match filesystem::delete(root, &path, recursive) {
+                Ok(gone) => format!(
+                    "{{\"ok\":true,\"data\":{{\"path\":{},\"deleted\":true}}}}",
+                    json::quote(&gone)
                 ),
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }
