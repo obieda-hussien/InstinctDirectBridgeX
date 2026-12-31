@@ -9,5 +9,6 @@ pub mod journal;
 pub mod json;
 pub mod pending;
 pub mod sha256;
+pub mod shell;
 pub mod registry;
 pub mod status;

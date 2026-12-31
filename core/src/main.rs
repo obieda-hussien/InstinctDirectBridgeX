@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, registry, status};
+use bridge_core::{filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, registry, shell, status};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -388,6 +388,22 @@ fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"bytes_written\":{}}}}}",
                     json::quote(&written.path),
                     written.bytes
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "shell.run" => {
+            let command = json::field(body, "command").unwrap_or_default();
+            let timeout_ms = json::number_field(body, "timeout_ms").unwrap_or(60_000);
+            let cap = json::number_field(body, "cap").unwrap_or(256 * 1024) as usize;
+            match shell::run(&command, timeout_ms, cap) {
+                Ok(output) => format!(
+                    "{{\"ok\":true,\"data\":{{\"exit_code\":{},\"stdout\":{},\"stderr\":{},\"truncated\":{},\"timed_out\":{}}}}}",
+                    output.exit_code,
+                    json::quote(&output.stdout),
+                    json::quote(&output.stderr),
+                    output.truncated,
+                    output.timed_out
                 ),
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }

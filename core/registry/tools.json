@@ -280,6 +280,36 @@
         "bytes_written"
       ],
       "ported": true
+    },
+    {
+      "name": "shell.run",
+      "summary": "Runs one command line on this machine, with a deadline and a ceiling on what it may answer with.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer"
+          },
+          "cap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "returns": [
+        "exit_code",
+        "stdout",
+        "stderr",
+        "truncated",
+        "timed_out"
+      ],
+      "ported": true
     }
   ]
 }
