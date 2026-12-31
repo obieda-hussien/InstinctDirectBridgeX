@@ -21,6 +21,7 @@ namespace Bridge.Mcp.Core;
 public sealed class CoreAdmin
 {
     private readonly HttpClient _http;
+    private readonly BridgeOptions _options;
     private readonly string _coreToken;
     private readonly AdminTokenRing _tokens;
     private readonly TimeSpan _readTimeout;
@@ -29,6 +30,7 @@ public sealed class CoreAdmin
     public CoreAdmin(BridgeOptions options, AdminTokenRing tokens, HttpMessageHandler? handler = null)
     {
         _tokens = tokens;
+        _options = options;
         _coreToken = options.Core.Token;
         _readTimeout = TimeSpan.FromSeconds(Math.Max(3, options.Core.TimeoutSeconds));
         // A start waits for the client to report an address - forty-five seconds by the machine's own setting - and a stop
@@ -51,11 +53,19 @@ public sealed class CoreAdmin
     /// <summary>The phone page's state: what is paired, which code is live, what is queued, and the address a phone
     /// should open. The core owns it because it reads the same stores and mints the code.</summary>
     public Task<CoreAnswer> MobileStatusAsync(CancellationToken cancellationToken = default)
-        => SendAsync(HttpMethod.Get, "admin/mobile", null, _readTimeout, cancellationToken);
+        => SendAsync(HttpMethod.Get, "admin/mobile" + Switch, null, _readTimeout, cancellationToken);
+
+    /// <summary>
+    /// The phone page's switch, in the one direction it has to travel: the host holds it in memory, because the dashboard
+    /// turns the page on without a restart, and the core would otherwise read it out of a config file the host had not
+    /// written yet. That read is how a pairing code was minted and then reported as null - the page was on, the file said
+    /// off, and the phone's own test caught it.
+    /// </summary>
+    private string Switch => "?enabled=" + (_options.Mobile.Enabled ? "true" : "false");
 
     /// <summary>Mint a one-time pairing code. The core mints it because the core is what reads it back.</summary>
     public Task<CoreAnswer> MintPairingCodeAsync(CancellationToken cancellationToken = default)
-        => SendAsync(HttpMethod.Post, "admin/mobile/pairing", null, _readTimeout, cancellationToken);
+        => SendAsync(HttpMethod.Post, "admin/mobile/pairing" + Switch, null, _readTimeout, cancellationToken);
 
     public Task<CoreAnswer> StatusAsync(CancellationToken cancellationToken = default)
         => SendAsync(HttpMethod.Get, "admin/tunnel", null, _readTimeout, cancellationToken);

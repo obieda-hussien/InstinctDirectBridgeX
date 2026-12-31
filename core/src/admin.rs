@@ -114,11 +114,11 @@ pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
         }
         // The phone page's state: what is paired, which code is live, what is queued, and the address a phone should open.
         // The tunnel's address comes from the supervisor, which is the only thing that knows whether it is up.
-        "admin.mobile" => Some(Answer::Json(mobile_status(context, tunnel))),
+        "admin.mobile" => Some(Answer::Json(mobile_status(context, tunnel, query))),
         // The one-time code that turns a phone into a session. It is minted here because it is the core that will read it
         // back when the phone types it: a code two processes could mint is a code with two owners.
         "admin.mobile.pairing" => match crate::mobile::mint_pairing_code(context.data_dir, 10) {
-            Ok(_) => Some(Answer::Json(mobile_status(context, tunnel))),
+            Ok(_) => Some(Answer::Json(mobile_status(context, tunnel, query))),
             Err(refusal) => Some(Answer::Refused(refusal)),
         },
         // The tunnel. Status is a read; start and stop are the only two routes on this door that change something outside
@@ -153,8 +153,15 @@ pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
 }
 
 /// The phone page's state in the host's shape, for the routes that read it and the one that mints a code into it.
-fn mobile_status(context: &Context, tunnel: Option<&Supervisor>) -> String {
-    let settings = mobile_settings(context.data_dir);
+fn mobile_status(context: &Context, tunnel: Option<&Supervisor>, query: &str) -> String {
+    let mut settings = mobile_settings(context.data_dir);
+    // The switch is the host's: it is the thing that turns the page on, and it holds that in memory rather than only in
+    // the file. A core that read it from the file answered "the page is off" while the host was serving it - which is how
+    // a pairing code was minted here and reported as null, and how the phone's e2e found it. When the host says, the host
+    // is right.
+    if let Some(said) = router::query_value(query, "enabled") {
+        settings.enabled = said.eq_ignore_ascii_case("true") || said == "1";
+    }
     let tunnel_origin = tunnel.and_then(|supervisor| {
         let state = supervisor.status();
         if state.contains("\"running\":true") {
@@ -196,6 +203,26 @@ mod tests {
         let _ = std::fs::create_dir_all(&folder);
         let leaked: &'static std::path::Path = Box::leak(folder.into_boxed_path());
         Context { browser, db, tunnel, data_dir: leaked, port: 8787 }
+    }
+
+    /// The switch is the host's, and the host says so on the call. A core that read it out of the config file answered
+    /// "the page is off" while the host was serving it: a pairing code was minted here and reported as null, and the
+    /// phone's own end-to-end test found it on the runner, where the switch is an environment variable and the file has no
+    /// Mobile section at all.
+    #[test]
+    fn the_host_says_whether_the_page_is_on_and_its_word_wins_over_the_file() {
+        let browser = Browser::new();
+        let db = Db::at(std::path::Path::new(":memory:"));
+        let context = a_context("switch", &browser, &db, None);
+        // The file says nothing about the phone page, which is the state the runner is in.
+        std::fs::write(context.data_dir.join("bridge.config.json"), "{\"Server\":{\"Port\":8787}}").unwrap();
+
+        let off = mobile_status(&context, None, "");
+        assert!(off.contains("\"enabled\":false"), "the file has no switch, so it is off: {}", off);
+
+        let on = mobile_status(&context, None, "enabled=true");
+        assert!(on.contains("\"enabled\":true"), "the host says on: {}", on);
+        assert!(mobile_status(&context, None, "enabled=false").contains("\"enabled\":false"));
     }
 
     #[test]
