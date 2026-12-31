@@ -704,6 +704,13 @@ impl Supervisor {
         self.provider.name()
     }
 
+    /// Where the client this supervisor would run is. A supervisor only exists when one was found, so this is the answer
+    /// to "which client" and `true` is the answer to "was one found" - the host reads both from here rather than looking
+    /// again in its own order, which would be two answers to one question.
+    pub fn client_path(&self) -> &str {
+        &self.client
+    }
+
     /// What the window shows and the journal records, in the host's field names.
     pub fn status(&self) -> String {
         self.state.lock().expect("the tunnel state").to_json()

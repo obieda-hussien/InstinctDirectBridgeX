@@ -101,7 +101,12 @@ pub fn route(name: &str, browser: &Browser, db: &Db, tunnel: Option<&Supervisor>
         // The tunnel. Status is a read; start and stop are the only two routes on this door that change something outside
         // this process, which is why they are named here rather than being reached through a tool.
         "admin.tunnel" => Some(Answer::Json(match tunnel {
-            Some(supervisor) => format!("{{\"configured\":true,\"provider\":{},\"state\":{}}}", json::quote(supervisor.provider_name()), supervisor.status()),
+            Some(supervisor) => format!(
+                "{{\"configured\":true,\"provider\":{},\"clientPath\":{},\"clientFound\":true,\"state\":{}}}",
+                json::quote(supervisor.provider_name()),
+                json::quote(supervisor.client_path()),
+                supervisor.status()
+            ),
             // No client on this machine, or settings the host would have refused: the answer says the tunnel cannot be
             // started from here rather than showing a stopped tunnel as if one could be.
             None => "{\"configured\":false,\"state\":{\"running\":false}}".to_string(),
@@ -248,6 +253,8 @@ mod tests {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":true"), "{}", body);
                 assert!(body.contains("\"provider\":\"ngrok\""), "{}", body);
+                assert!(body.contains("\"clientFound\":true"), "{}", body);
+                assert!(body.contains("a-client-that-is-not-there"), "{}", body);
                 // Built and not started: nothing opens a public address by itself.
                 assert!(body.contains("\"running\":false"), "{}", body);
             }

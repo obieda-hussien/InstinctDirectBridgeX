@@ -642,9 +642,19 @@ public static class AdminEndpoints
             string? lastError = state.LastError;
             bool crashGuard = state.CrashGuardActive;
             bool answering = state.Reachable;
+            // Which client, and where: the core resolves it now, so the host reads its answer rather than looking again in
+            // its own order - two lookups is two answers to one question, and the one the tunnel actually starts is the
+            // core's.
+            bool clientFound = tunnel.ClientAvailable;
+            string? agentPath = tunnel.ClientPath;
             if (coreTunnel is { IsConfigured: true })
             {
                 var answer = await coreTunnel.StatusAsync();
+                if (answer.Ok && answer.Data is JsonObject envelope)
+                {
+                    clientFound = envelope["clientFound"]?.GetValue<bool>() ?? false;
+                    agentPath = envelope["clientPath"]?.GetValue<string>();
+                }
                 if (answer.Ok && answer.Data?["state"] is JsonObject tunnelState)
                 {
                     running = tunnelState["running"]?.GetValue<bool>() ?? false;
@@ -653,6 +663,13 @@ public static class AdminEndpoints
                     lastError = tunnelState["lastError"]?.GetValue<string>();
                     crashGuard = tunnelState["crashGuard"]?.GetValue<bool>() ?? false;
                     answering = tunnelState["reachable"]?.GetValue<bool>() ?? false;
+                    // The phone page offers the tunnel's address while the tunnel is up, so the host's cached view follows
+                    // the core's answer here: this route is polled, and a cache that only moved on start and stop would
+                    // be wrong after a restart of the host with the tunnel still running.
+                    if (running && publicUrl is not null && (!state.IsRunning || state.PublicUrl != publicUrl))
+                        state.MarkStarted(publicUrl!);
+                    else if (!running && state.IsRunning)
+                        state.MarkStopped();
                 }
                 else
                 {
@@ -674,8 +691,8 @@ public static class AdminEndpoints
                 CoreStateError = stateError,
                 EnabledInConfig = options.Tunnel.Enabled,
                 OriginPort = options.Tunnel.OriginPort,
-                ClientFound = tunnel.ClientAvailable,
-                AgentPath = tunnel.ClientPath,
+                ClientFound = clientFound,
+                AgentPath = agentPath,
                 AutoConnect = TunnelAutoConnect.Read(options.DataDirectory),
                 Provider = tunnel.ProviderName,
                 ConfiguredHostname = string.IsNullOrWhiteSpace(options.Tunnel.PublicHostname) ? null : options.Tunnel.PublicHostname,
