@@ -187,9 +187,12 @@ fn mobile_settings(data_dir: &std::path::Path) -> crate::mobile::Settings {
 mod tests {
     use super::*;
 
-    /// A route's context with a folder of its own, so a test never reads the machine's real stores.
-    fn a_context<'a>(browser: &'a Browser, db: &'a Db, tunnel: Option<&'a Supervisor>) -> Context<'a> {
-        let folder = std::env::temp_dir().join(format!("admin-context-{}", std::process::id()));
+    /// A route's context with a folder of its own. The name is per test on purpose: tests run in parallel in one process,
+    /// and two of them sharing a folder means one writes a config the other then reads - which is exactly how the mobile
+    /// route's test started seeing a page it had not enabled.
+    fn a_context<'a>(name: &str, browser: &'a Browser, db: &'a Db, tunnel: Option<&'a Supervisor>) -> Context<'a> {
+        let folder = std::env::temp_dir().join(format!("admin-context-{}-{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&folder);
         let _ = std::fs::create_dir_all(&folder);
         let leaked: &'static std::path::Path = Box::leak(folder.into_boxed_path());
         Context { browser, db, tunnel, data_dir: leaked, port: 8787 }
@@ -234,7 +237,7 @@ mod tests {
         connection.execute_batch("PRAGMA user_version = 10;").expect("a version");
         drop(connection);
         let db = crate::db::Db::at(&path);
-        let answer = route("admin.health", &a_context(&browser, &db, None), "").expect("a route");
+        let answer = route("admin.health", &a_context("health", &browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"status\":\"ok\""), "{}", body);
@@ -243,7 +246,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         let nowhere = crate::db::Db::at(std::env::temp_dir().join(format!("admin-health-none-{}", std::process::id())).join("bridge.db"));
-        let missing = route("admin.health", &a_context(&browser, &nowhere, None), "").expect("a route");
+        let missing = route("admin.health", &a_context("health-missing", &browser, &nowhere, None), "").expect("a route");
         match missing {
             Answer::Json(body) => assert!(body.contains("unavailable"), "{}", body),
             Answer::Refused(reason) => panic!("refused: {}", reason),
@@ -255,7 +258,7 @@ mod tests {
         let browser = Browser::new();
         browser.handle("hello", Some("{\"version\":\"0.1.0\"}"));
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-browser-test").join("bridge.db"));
-        let answer = route("admin.browser.status", &a_context(&browser, &db, None), "").expect("a route");
+        let answer = route("admin.browser.status", &a_context("browser", &browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"connected\":true"), "{}", body);
@@ -269,7 +272,7 @@ mod tests {
     fn the_tasks_route_reads_the_query_the_host_reads() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tasks-missing").join("bridge.db"));
-        let answer = route("admin.tasks", &a_context(&browser, &db, None), "limit=5").expect("a route");
+        let answer = route("admin.tasks", &a_context("tasks", &browser, &db, None), "limit=5").expect("a route");
         match answer {
             // No database here: the route says so rather than answering an empty list, which would read as "no tasks".
             Answer::Refused(reason) => assert!(reason.contains("no bridge database yet"), "{}", reason),
@@ -281,7 +284,7 @@ mod tests {
     fn the_mobile_route_answers_in_the_shape_the_dashboard_reads() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-mobile").join("bridge.db"));
-        match route("admin.mobile", &a_context(&browser, &db, None), "").expect("a route") {
+        match route("admin.mobile", &a_context("mobile", &browser, &db, None), "").expect("a route") {
             Answer::Json(body) => {
                 // The page is off by default, and an off page offers no code and no sessions whatever the files say.
                 assert!(body.contains("\"enabled\":false"), "{}", body);
@@ -298,7 +301,7 @@ mod tests {
     fn minting_a_code_answers_with_the_state_that_carries_it() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-mobile-mint").join("bridge.db"));
-        let context = a_context(&browser, &db, None);
+        let context = a_context("mobile-mint", &browser, &db, None);
         // The page has to be on for a code to mean anything; the config file is the machine's, so this test writes one.
         std::fs::write(
             context.data_dir.join("bridge.config.json"),
@@ -324,14 +327,14 @@ mod tests {
     fn a_route_this_core_does_not_answer_is_not_answered() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-none-test").join("bridge.db"));
-        assert!(route("admin.grants", &a_context(&browser, &db, None), "").is_none());
+        assert!(route("admin.grants", &a_context("grants", &browser, &db, None), "").is_none());
     }
 
     #[test]
     fn a_machine_with_no_tunnel_client_says_so_rather_than_showing_a_stopped_tunnel() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tunnel-none").join("bridge.db"));
-        match route("admin.tunnel", &a_context(&browser, &db, None), "").expect("a route") {
+        match route("admin.tunnel", &a_context("tunnel", &browser, &db, None), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":false"), "{}", body);
                 assert!(body.contains("\"running\":false"), "{}", body);
@@ -339,7 +342,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         // And starting one is refused in words, not answered as if it had started.
-        match route("admin.tunnel.start", &a_context(&browser, &db, None), "").expect("a route") {
+        match route("admin.tunnel.start", &a_context("tunnel-start", &browser, &db, None), "").expect("a route") {
             Answer::Refused(reason) => assert!(reason.contains("cannot be started from here"), "{}", reason),
             Answer::Json(body) => panic!("claimed to start a tunnel it has no client for: {}", body),
         }
@@ -354,7 +357,7 @@ mod tests {
             "a-client-that-is-not-there".to_string(),
             Vec::new(),
         );
-        match route("admin.tunnel", &a_context(&browser, &db, Some(&supervisor)), "").expect("a route") {
+        match route("admin.tunnel", &a_context("tunnel-some", &browser, &db, Some(&supervisor)), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":true"), "{}", body);
                 assert!(body.contains("\"provider\":\"ngrok\""), "{}", body);
