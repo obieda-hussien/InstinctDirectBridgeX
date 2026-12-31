@@ -99,7 +99,43 @@
                                 BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,0,0,14"
                                 Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
-                                <TextBlock Text="START HERE" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                                <!-- The control surface: what the bridge is running, in one card, before anything that needs
+                             reading. The rows come from the view model; the sentences are tested in Core. -->
+                        <Border Style="{StaticResource Card}" Width="Auto" Height="Auto" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="RUNNING NOW" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding ControlRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource MutedText}"
+                                                           VerticalAlignment="Top" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Value}"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           FontWeight="{DynamicResource WeightSemiBold}" VerticalAlignment="Top" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Detail}"
+                                                           Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Button Content="Start the bridge" Command="{Binding StartBridgeCommand}"
+                                            Visibility="{Binding IsOffline, Converter={StaticResource BoolToVis}}" />
+                                    <Button Content="Pairing &amp; access" Command="{Binding OpenPairingCommand}"
+                                            Margin="8,0,0,0" />
+                                    <Button Content="Internet access" Command="{Binding OpenInternetAccessCommand}"
+                                            Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="START HERE" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
                                            Text="Nothing has been asked of this bridge yet. Three steps, in this order." />
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,10,0,0"

@@ -97,6 +97,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     /// <summary>The launcher: the window that says the bridge is not running is the window that starts it.</summary>
     public RelayCommand StartBridgeCommand { get; }
+
+    /// <summary>Jumps to the Pairing &amp; Access tab, where a device is paired. The tab index is a constant beside Chat's.</summary>
+    public RelayCommand OpenPairingCommand { get; private set; } = null!;
+
+    /// <summary>Jumps to the Internet Access tab, where the tunnel is turned on or off.</summary>
+    public RelayCommand OpenInternetAccessCommand { get; private set; } = null!;
+
+    /// <summary>Where Pairing &amp; Access sits in the tab strip. The same test that guards ChatTabIndex guards these.</summary>
+    public const int PairingTabIndex = 7;
+
+    /// <summary>Where Internet Access sits in the tab strip.</summary>
+    public const int InternetAccessTabIndex = 5;
     public ObservableCollection<string> Profiles { get; } = new();
 
     private bool _loadingProfile;
@@ -126,6 +138,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         AddSavedTaskCommand = new RelayCommand(() => _ = AddSavedTaskAsync());
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         StartBridgeCommand = new RelayCommand(() => _ = StartBridgeAsync());
+        OpenPairingCommand = new RelayCommand(() => SelectedTabIndex = PairingTabIndex);
+        OpenInternetAccessCommand = new RelayCommand(() => SelectedTabIndex = InternetAccessTabIndex);
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;
     }
@@ -391,6 +405,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The phones that may open the page. One row per phone, each with its own Revoke: cutting off
     /// the one he does not recognise must not log out the one in his hand.</summary>
     public ObservableCollection<MobileSessionRow> MobileSessions { get; } = new();
+
+    /// <summary>
+    /// What the bridge is running, in one card. Every row comes from Bridge.Core.Runtime.ControlSurface, so the
+    /// sentences are tested there and the window only shows them.
+    /// </summary>
+    public ObservableCollection<Bridge.Core.Runtime.ControlRow> ControlRows { get; } = new();
+
+    /// <summary>Whether the phone page is on, as the host last said. The control card needs a yes or no, not a sentence.</summary>
+    public bool MobilePageOn { get => _mobilePageOn; private set => Set(ref _mobilePageOn, value); }
+
+    private bool _mobilePageOn;
 
     /// <summary>Tool groups, each with the switch that turns all of its tools off at once.</summary>
     public ObservableCollection<ToolGroupRow> ToolGroups { get; } = new();
@@ -1099,6 +1124,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Rebuilds the control card from the state the window has just read. Only when something changed: a list that is
+    /// cleared and refilled on every tick is a list that flickers while somebody is reading it.
+    /// </summary>
+    private void ApplyControlRows()
+    {
+        var sessions = MobileSessions.Count(session => session.Id.Length > 0);
+        var snapshot = new Bridge.Core.Runtime.ControlSnapshot(
+            Online: IsOnline,
+            HostBesideWindow: CanStartBridge,
+            TunnelUp: TunnelRunning,
+            TunnelUrl: TunnelUrl,
+            PhoneEnabled: MobilePageOn,
+            PhoneSessions: sessions,
+            PairedDevices: OmniPinnedPeers.Count);
+
+        var rows = Bridge.Core.Runtime.ControlSurface.Rows(snapshot);
+        var same = rows.Count == ControlRows.Count
+            && rows.Select(row => (row.Label, row.Value, row.Detail))
+                .SequenceEqual(ControlRows.Select(row => (row.Label, row.Value, row.Detail)));
+        if (same) return;
+        ControlRows.Clear();
+        foreach (var row in rows) ControlRows.Add(row);
+    }
+
     /// <summary>One attempt at one queued message. The outbox owns the state; this only knows how to talk to the API.</summary>
     private async Task SendQueuedAsync(Bridge.Core.Data.ChatSend item)
     {
@@ -1758,6 +1808,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void ApplyMobile(MobileStatusDto mobile)
     {
+        MobilePageOn = mobile.Enabled;
+        ApplyControlRows();
         if (!mobile.Enabled)
         {
             MobileState = "off";

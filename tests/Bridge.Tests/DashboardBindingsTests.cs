@@ -97,6 +97,13 @@ public sealed class DashboardBindingsTests
 
         var viewModel = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "ViewModels", "MainViewModel.cs"));
         Assert.Contains("public const int ChatTabIndex = " + chat + ";", viewModel);
+
+        // The control card jumps to two tabs as well, and a jump to the wrong tab is a button that lies.
+        var internet = tabs.FindIndex(tab => tab.Contains("Internet Access", StringComparison.Ordinal));
+        var pairing = tabs.FindIndex(tab => tab.Contains("Pairing", StringComparison.Ordinal));
+        Assert.True(internet >= 0 && pairing >= 0, "expected the Internet Access and Pairing tabs");
+        Assert.Contains("public const int InternetAccessTabIndex = " + internet + ";", viewModel);
+        Assert.Contains("public const int PairingTabIndex = " + pairing + ";", viewModel);
     }
 
     private static string RepositoryRoot()
