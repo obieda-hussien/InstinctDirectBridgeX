@@ -67,6 +67,20 @@ different sentences to the person deciding whether his machine is reachable.
 `ClientFound`, `AgentPath` and `Provider` come from the core's settings and lookup once the host stops resolving them,
 but they can stay the host's for one release without anybody being misled - they describe the machine, not the tunnel.
 
+## The token stays the host's
+
+Found while reading the start path, and it changes the shape of the flip: the agent's authtoken is stored through
+`SecretStore`, which is DPAPI on Windows and an AES seal elsewhere. The core cannot read it, and it should not - a second
+place that can open the owner's secrets is a second place that can leak them.
+
+So the host keeps writing the agent's config file, and the core is started with `--config <path>` pointing at it. The
+core's `ngrok_config` stays as the shape of that file and is proven by a test, but the host is the one that writes it,
+because the host is the one holding the secret. Nothing about the token travels through the core, its environment, its
+journal or its routes.
+
+That also means deleting `TunnelService` does not delete the config write: it becomes a small host-side writer that runs
+when the token is set and when the tunnel is started, and the core is told the path as an argument.
+
 ## What has to be proven at each step
 
 - **The kill switch.** Kill the core process outright and assert the tunnel client is gone and the public address stops
