@@ -36,12 +36,27 @@ public static class AdminEndpoints
     /// </summary>
     private static async Task<object> MobileStatusAsync(BridgeOptions options, TunnelState tunnel, Bridge.Mcp.Core.CoreAdmin? coreAdmin)
     {
+        var host = JsonSerializer.SerializeToNode(MobileStatusFromHost(options, tunnel)) as JsonObject ?? new JsonObject();
         if (coreAdmin is { IsConfigured: true })
         {
             var answer = await coreAdmin.MobileStatusAsync();
-            if (answer.Ok && answer.Data is JsonObject state) return state;
+            if (answer.Ok && answer.Data is JsonObject core)
+            {
+                // The stores and the addresses are the core's; the switch is the host's. The host owns the config and it is
+                // the thing that turns the page on in memory when the button is pressed, so taking `enabled` from the file
+                // instead would report a page that is answering as off - which is exactly what a Windows run showed while
+                // the window was drawing a live pairing code.
+                // Only the stores: the code, what is waiting, who is paired. The addresses stay the host's, because the host
+                // is the process that serves the page and it builds them from its own live settings - a port taken from the
+                // file while the host is running with another one is an address that answers nowhere.
+                foreach (var key in new[] { "expiresAt", "pairingCode", "pairingExpiresAt", "commandsWaiting",
+                                            "oldestCommandAt", "sessions" })
+                {
+                    if (core[key] is JsonNode value) host[key] = value.DeepClone();
+                }
+            }
         }
-        return MobileStatusFromHost(options, tunnel);
+        return host;
     }
 
     private static object MobileStatusFromHost(BridgeOptions options, TunnelState tunnel)
