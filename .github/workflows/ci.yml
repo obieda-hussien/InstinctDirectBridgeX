@@ -221,6 +221,34 @@ jobs:
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --filter "FullyQualifiedName!~TunnelKillSwitchTests"
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
+      - name: the host's numbers, measured
+        shell: pwsh
+        # The release note quotes the two cores side by side, so the host's numbers are measured here, on the platform it
+        # runs on, rather than taken from a Linux box where it cannot start at all: the app is Windows-only, and a number
+        # from anywhere else would be a number about something else.
+        run: |
+          $folder = "src/Bridge.Server/bin/Release/net10.0-windows"
+          $bytes = (Get-ChildItem -Recurse $folder | Measure-Object -Property Length -Sum).Sum
+          $out = Join-Path $env:RUNNER_TEMP "measure.out.log"
+          $err = Join-Path $env:RUNNER_TEMP "measure.err.log"
+          $dll = Join-Path $folder "InstinctBridgeX.dll"
+          $start = Get-Date
+          $process = Start-Process -FilePath "dotnet" -ArgumentList @($dll) -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $deadline = (Get-Date).AddSeconds(90)
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 200
+            $probe = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
+            if ($probe -and $probe -ne "000") { break }
+          }
+          $elapsed = [int]((Get-Date) - $start).TotalMilliseconds
+          Start-Sleep -Seconds 3
+          $memory = (Get-Process -Id $process.Id).WorkingSet64
+          Write-Host ("host folder bytes: " + $bytes)
+          Write-Host ("host startup ms: " + $elapsed)
+          Write-Host ("host idle bytes: " + $memory)
+          Stop-Process -Id $process.Id -Force
+          Start-Sleep -Seconds 2
+
       - name: live smoke against a real bridge host
         shell: pwsh
         # One step on purpose: the runner kills a step's child processes when the step ends,
