@@ -47,14 +47,25 @@ pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
                 Some('"') => out.push('"'),
                 Some('\\') => out.push('\\'),
                 Some('u') => {
-                    // A `\uXXXX` escape, which a JSON writer uses for `<`, `>` and `&` by default. A reader that dropped
-                    // the escape would hand back a document with `u003C` where its tag should be, and the page would be
-                    // sealed corrupt - which is exactly what happened once.
-                    let mut code = 0u32;
-                    for _ in 0..4 {
-                        let digit = chars.next()?.to_digit(16)?;
-                        code = code * 16 + digit;
-                    }
+                    // A `\uXXXX` escape. Every writer that is not told otherwise uses these: System.Text.Json escapes
+                    // `<`, `>` and `&`, and escapes every non-ASCII character - so Arabic typed on a phone arrives as
+                    // `\u0644\u064A...`. A reader that dropped the backslash and kept the letters handed back
+                    // "u0644u064A" and wrote that into the conversation, which is what the owner found in the shipped
+                    // build. A character outside the first plane arrives as a surrogate pair, and half a pair is not a
+                    // character at all, so the two escapes are read together.
+                    let first = hex4(&mut chars)?;
+                    let code = if (0xD800..0xDC00).contains(&first) {
+                        if chars.next()? != '\\' || chars.next()? != 'u' {
+                            return None;
+                        }
+                        let second = hex4(&mut chars)?;
+                        if !(0xDC00..0xE000).contains(&second) {
+                            return None;
+                        }
+                        0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
+                    } else {
+                        first
+                    };
                     out.push(char::from_u32(code)?);
                 }
                 Some(other) => out.push(other),
@@ -64,6 +75,15 @@ pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The four hex digits of a `\uXXXX` escape.
+fn hex4(chars: &mut std::str::Chars) -> Option<u32> {
+    let mut code = 0u32;
+    for _ in 0..4 {
+        code = code * 16 + chars.next()?.to_digit(16)?;
+    }
+    Some(code)
 }
 
 /// The value of a top-level number field, or None. Used by the journal to read back its own sequence numbers.
@@ -134,5 +154,33 @@ pub fn raw_field(body: &str, name: &str) -> Option<String> {
         None
     } else {
         Some(token)
+    }
+}
+
+#[cfg(test)]
+mod escape_tests {
+    use super::*;
+
+    #[test]
+    fn arabic_written_as_escapes_reads_back_as_arabic() {
+        // What the owner posted: "ليلى" through a writer that escapes every non-ASCII character.
+        let body = "{\"text\":\"\\u0644\\u064A\\u0644\\u0649\"}";
+        assert_eq!(field(body, "text").as_deref(), Some("ليلى"));
+    }
+
+    #[test]
+    fn a_character_outside_the_first_plane_needs_both_halves() {
+        let body = "{\"text\":\"a\\uD83D\\uDE00b\"}";
+        assert_eq!(field(body, "text").as_deref(), Some("a\u{1F600}b"));
+        // Half a pair is not a character: the field is refused rather than half-decoded.
+        assert_eq!(field("{\"text\":\"\\uD83D\"}", "text"), None);
+    }
+
+    #[test]
+    fn what_this_writer_writes_is_what_this_reader_reads() {
+        for text in ["ليلى", "a\u{1F600}b", "quote \" and backslash \\", "tab\there"] {
+            let body = format!("{{\"text\":{}}}", quote(text));
+            assert_eq!(field(&body, "text").as_deref(), Some(text), "round trip of {}", text);
+        }
     }
 }
