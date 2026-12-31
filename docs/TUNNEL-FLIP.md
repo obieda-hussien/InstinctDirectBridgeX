@@ -1,0 +1,61 @@
+# Moving the tunnel into the core
+
+The supervisor is ported. This is the order the rest of it moves in, written down before anything is flipped, because
+the failure this part can cause is a machine reachable from the internet with nobody watching it - and that is not a
+thing to discover halfway through.
+
+## What is already in the core
+
+`core/src/tunnel.rs`, with tests that run the real thing rather than describe it:
+
+- the provider choice (ngrok by default, Tailscale Funnel as the swap-in), the public-address parse for both, and the
+  rejection parse;
+- the arguments, as a list rather than a line, because the client is started without a shell;
+- the config file the token reaches the agent through;
+- the start: both streams read, the wait bounded, a client that exits told apart from one that is merely slow, and the
+  rejection it printed carried into the failure;
+- the stop: the client killed, then the public address asked, and the stop confirmed only when the bridge is not
+  answering there;
+- the kill-on-close guard, attached before anything waits on the client, and reported honestly when the platform has
+  none;
+- the clock: the four-hour cap and the health check as one turn of the watch, and the thread that repeats it;
+- the settings, read the way the host reads them, with the 1.15.0 refusal kept as a refusal;
+- the client lookup, in the host's own order of looking.
+
+## What has to exist before the flip
+
+1. The core builds the supervisor at startup, from `BRIDGE_CORE_DATA` and the config file in it, and holds it whether or
+   not a client was found. No routes yet: the host still owns the tunnel and a second answer to "is it running" would be
+   worse than no answer.
+2. The core serves the three routes on its admin door: status, start, stop. They are reachable only with the admin token,
+   which the host holds; the dashboard never talks to the core directly.
+3. The host's own `/admin/tunnel` routes delegate to those three, the way the chat paths already delegate to the core's
+   door: the host keeps the URL the dashboard calls, the core becomes the only writer of the tunnel.
+4. The host stops constructing `TunnelService` at all, in the same commit that delegates - not before, or there are two
+   supervisors and one of them is a process nobody can stop from the dashboard.
+5. `TunnelService` and the provider classes are deleted, and the release note carries the measured before and after.
+
+## What stays with the host, and why
+
+The origin listener. The tunnel points at a loopback port that serves the MCP and OAuth endpoints only; the admin API is
+not mounted there, which is what stops a public visitor reaching the dashboard's token surface. That listener is the
+host's today and stays the host's until the routes themselves move - the tunnel does not care who serves the port it
+forwards to.
+
+## What has to be proven at each step
+
+- **The kill switch.** Kill the core process outright and assert the tunnel client is gone and the public address stops
+  answering. On Windows that is the job object and it is already proven in the crate; the e2e proves it end to end, and
+  the release note quotes the run id.
+- **The stop.** Stop from the dashboard and assert the address no longer answers - not that the process exited.
+- **The cap.** A tunnel left open past the cap closes itself, and the journal says why.
+- **The door.** The tunnel origin still answers 404 for every admin path, before and after the flip, from outside.
+- **The window.** The Internet Access tab reads the same state it read before, with the same words for a refusal at the
+  edge (quota) and for a dropped tunnel.
+
+## The one thing that must not happen
+
+Two supervisors. The host's `TunnelService` and the core's `Supervisor` must never both be able to start a client: the
+first is a public address the dashboard cannot see, and the second is a stop that does not stop what is actually
+running. That is why step 4 is in the same commit as step 3, and why the flag that delegates is also the flag that stops
+the host from constructing its own.
