@@ -1,3 +1,32 @@
+# Release notes - v1.21.4
+
+Published 2027-01-01 as tag `v1.21.4`, cut from `main`. Supersedes v1.21.3, which stays published as it was.
+
+## What this one is for
+
+The OAuth store changes hands. Every write to the clients, codes, tokens and pairing codes is the Rust core's now, and the
+host asks instead of writing.
+
+- **The core owns the OAuth tables.** `core/src/oauth.rs` grew registration, one-time pairing codes and the client's
+  access setting, so the routes on the core's door cover every write: `/core/oauth/client/register`,
+  `/core/oauth/client/access`, `/core/oauth/client/revoke`, `/core/oauth/pairing`, `/core/oauth/pairing/redeem`,
+  `/core/oauth/code`, `/core/oauth/token`, `/core/oauth/validate`, `/core/oauth/revoke`.
+- **The host delegates, in one step.** `OAuthWrites` decides once per installation, from whether the core came up with
+  the host: if it did, register, consent, token exchange, refresh, revoke, both pairing calls and the client card's two
+  buttons all go through the core, and the host writes nothing. With no core at all the host keeps its own path, because
+  a bridge with no core still has to let its owner in. A per-request fallback is exactly what would make two writers.
+- **Reads stay local.** Reading a table is not writing it, and a bearer check on every request must not become an HTTP
+  round trip.
+- **Refusals keep their protocol codes.** The core maps its sentences to the codes the endpoints already answered with -
+  `code_already_used`, `code_expired`, `client_mismatch`, `redirect_uri_mismatch`, `invalid_code_verifier`,
+  `token_expired`, `token_revoked`, `pairing_code_already_used`, `pairing_code_expired`, `invalid_pairing_code`,
+  `invalid_redirect_uri` - and a test fails if a new refusal sentence lands without a code of its own instead of quietly
+  becoming a generic error. The ci run caught the first version of this getting it wrong and answering a client with a
+  sentence; that is what the host tests are for.
+
+186 core tests and 756 host tests pass, and the ci workflow's OAuth consent and token flow - which runs with the core
+beside the host - exercises the delegated path end to end.
+
 # Release notes - v1.21.3
 
 Published 2027-01-01 as tag `v1.21.3`, cut from `main`. Supersedes v1.21.2, which stays published as it was.
