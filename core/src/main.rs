@@ -348,6 +348,12 @@ fn handle<S: Read + Write>(
         // The phone's own pages. The switch is the host's and it is read on every request there, before a delegated path
         // ever reaches this door: a phone page that is off answers 404 in the host and never arrives here.
         Some(name) if name.starts_with("mobile.") => {
+            // The one write on the phone's own surface: a scanned code is spent here, and the session it earns is still
+            // the host's to issue. The code is deleted before this answers.
+            if name == "mobile.pair.redeem" {
+                let answer = bridge_core::mobilepage::redeem(data_dir, &body, bridge_core::time::now());
+                return reply_page(&mut stream, answer);
+            }
             let code = matched.as_ref().and_then(|matched| matched.parameter("code"));
             match bridge_core::mobilepage::answer(name, code, data_dir, bridge_core::time::now()) {
                 Some(answer) => reply_page(&mut stream, answer),

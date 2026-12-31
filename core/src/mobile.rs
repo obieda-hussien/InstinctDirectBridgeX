@@ -92,6 +92,35 @@ pub fn pairing_code(data_dir: &std::path::Path, now: i64) -> Option<PairingCode>
     Some(PairingCode { code, expires_at })
 }
 
+/// Spend a code: true at most once per code.
+///
+/// A wrong or expired code leaves the file alone, so a typo does not burn the code the owner is looking at; a code that is
+/// accepted is deleted before the caller is told yes, so a log line, a screenshot or a history entry that caught it later
+/// is worth nothing. The comparison is over every byte and not up to the first difference.
+pub fn redeem(data_dir: &std::path::Path, code: &str, now: i64) -> bool {
+    let Some(current) = pairing_code(data_dir, now) else {
+        return false;
+    };
+    let offered = code.trim().to_ascii_uppercase();
+    if offered.is_empty() || !constant_time_eq(&current.code, &offered) {
+        return false;
+    }
+    std::fs::remove_file(data_dir.join("mobile.pairing")).is_ok()
+}
+
+fn constant_time_eq(expected: &str, provided: &str) -> bool {
+    let expected = expected.as_bytes();
+    let provided = provided.as_bytes();
+    if expected.len() != provided.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (left, right) in expected.iter().zip(provided.iter()) {
+        difference |= left ^ right;
+    }
+    difference == 0
+}
+
 /// Mint a code and write it where the page reads it, with the host's own lifetime: ten minutes by default, clamped to an
 /// hour, and eight characters from the readable alphabet.
 ///

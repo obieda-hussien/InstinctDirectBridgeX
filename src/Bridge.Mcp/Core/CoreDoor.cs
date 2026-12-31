@@ -60,12 +60,21 @@ public sealed class CoreDoor
     /// Fetches one of the core's pages. Null means the core did not answer at all - not that it refused - so the caller
     /// can say that in a sentence instead of showing a phone a blank page.
     /// </summary>
-    public async Task<CorePage?> PageAsync(string pathAndQuery, CancellationToken cancellationToken = default)
+    public Task<CorePage?> PageAsync(string pathAndQuery, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Get, pathAndQuery, null, cancellationToken);
+
+    /// <summary>The same, for the one phone route that carries a body: the code a phone scanned.</summary>
+    public Task<CorePage?> PostAsync(string pathAndQuery, byte[] body, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, pathAndQuery, body, cancellationToken);
+
+    private async Task<CorePage?> SendAsync(HttpMethod method, string pathAndQuery, byte[]? payload,
+        CancellationToken cancellationToken)
     {
         if (!IsConfigured) return null;
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery.TrimStart('/'));
+        using var request = new HttpRequestMessage(method, pathAndQuery.TrimStart('/'));
         request.Headers.Add("X-Bridge-Core-Token", _token);
+        if (payload is not null) request.Content = new ByteArrayContent(payload);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_timeout);

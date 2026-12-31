@@ -59,21 +59,10 @@ public static class MobilePairingCodeStore
         return new MobilePairingCodeState(lines[0].Trim(), expires);
     }
 
-    /// <summary>
-    /// True at most once per code. A wrong or expired code leaves the file alone, so a typo does not burn
-    /// the code the owner is looking at; a code that is accepted is deleted before the caller is told yes.
-    /// </summary>
-    public static bool Redeem(string dataDirectory, string? code, DateTimeOffset now)
-    {
-        var state = Read(dataDirectory);
-        if (state is null || state.IsExpired(now)) return false;
-        var typed = (code ?? "").Trim().ToUpperInvariant();
-        if (typed.Length == 0 || !FixedTimeEquals(state.Code, typed)) return false;
-
-        try { File.Delete(PathFor(dataDirectory)); }
-        catch (IOException) { return false; }
-        return true;
-    }
+    // Redeeming moved to the core with the rest of the phone's pairing surface: the core is what mints the code, so the
+    // core is what deletes it, and a code with two owners is a code that can be spent twice. The host still mints one when
+    // it has no core to ask, which is the same fallback the conversation has, and that code is spent by the core the
+    // moment one is running. `core/src/mobile.rs` has the redeem and its tests.
 
     private static bool FixedTimeEquals(string expected, string provided)
     {

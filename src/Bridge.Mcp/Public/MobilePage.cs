@@ -417,7 +417,7 @@ public static class MobilePage
         // The one place a scanned code is redeemed. The code travels in the body, never in the path, and a
         // redeemed code is deleted before this answers: a log line, a screenshot or a history entry that
         // caught it later is worth nothing.
-        app.MapPost(PairPath, async (HttpContext context) =>
+        app.MapPost(PairPath, async (HttpContext context, CancellationToken cancellationToken) =>
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
@@ -428,19 +428,26 @@ public static class MobilePage
             if (context.Request.ContentLength is > MaxBodyBytes)
                 return Results.Json(new { error = "that body is too large" }, statusCode: 413);
 
-            string? code = null;
-            try
+            // The core spends the code, because the core is what mints it: a code with two owners is a code that can be
+            // spent twice. The body travels as it arrived, and a refusal comes back with the sentence and the status the
+            // phone has always read.
+            var body = new byte[MaxBodyBytes];
+            var read = 0;
+            while (read < body.Length)
             {
-                using var document = await System.Text.Json.JsonDocument.ParseAsync(context.Request.Body);
-                if (document.RootElement.TryGetProperty("code", out var c)) code = c.GetString();
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return Results.Json(new { error = "the code was not JSON" }, statusCode: 400);
+                var got = await context.Request.Body.ReadAsync(body.AsMemory(read), cancellationToken);
+                if (got == 0) break;
+                read += got;
             }
 
-            if (!MobilePairingCodeStore.Redeem(options.DataDirectory, code, now))
-                return Results.Json(new { error = "That code has expired or was already used. Ask the dashboard for a new one." }, statusCode: 401);
+            if (core is not { IsConfigured: true }) return CoreNotAnswering();
+            var redeemed = await core.PostAsync(PairPath, body[..read], cancellationToken);
+            if (redeemed is null) return CoreNotAnswering();
+            if (redeemed.Status != StatusCodes.Status200OK)
+            {
+                context.Response.StatusCode = redeemed.Status;
+                return Results.Bytes(redeemed.Body, redeemed.ContentType ?? "application/json; charset=utf-8");
+            }
 
             IssueSession(context, options, now);
             // The code is not in this line and never will be: an audit trail that records it is a log of a

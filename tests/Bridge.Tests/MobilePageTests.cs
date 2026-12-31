@@ -827,35 +827,6 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
-    public void A_pairing_code_works_once_and_is_then_gone()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var minted = MobilePairingCodeStore.Mint(_directory, now);
-        Assert.Equal(MobilePairingCodeStore.Length, minted.Code.Length);
-
-        // Typed lower case on a phone keyboard, accepted all the same.
-        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code.ToLowerInvariant(), now));
-        Assert.Null(MobilePairingCodeStore.Read(_directory));
-
-        // The same code a second time is not a second session.
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now));
-    }
-
-    [Fact]
-    public void A_pairing_code_expires_and_a_wrong_one_does_not_burn_it()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var minted = MobilePairingCodeStore.Mint(_directory, now);
-
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, "AAAAAAAA", now));
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, null, now));
-        Assert.NotNull(MobilePairingCodeStore.Read(_directory));           // a typo leaves the code usable
-
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now.AddMinutes(11)));
-        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code, now.AddMinutes(9)));
-    }
-
-    [Fact]
     public void The_pairing_route_is_only_on_the_public_origin_when_the_page_is_on()
     {
         var off = BridgeOptions.CreateDefault();
@@ -883,22 +854,6 @@ public sealed class MobilePageTests : IDisposable
         // The page, its script and the code it carries are the core's now, and the properties that matter - the script in
         // the document rather than a subresource, the code in one attribute, no eval, no innerHTML, nothing that puts the
         // code into a URL - are asserted in the core against the bytes it serves.
-    }
-
-    [Fact]
-    public void A_redeemed_code_is_gone_before_the_answer_and_a_typo_keeps_it()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var minted = MobilePairingCodeStore.Mint(_directory, now, lifetimeMinutes: 10);
-
-        // A wrong code does not burn the one the owner is looking at.
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, "ZZZZZZZZ", now));
-        Assert.Equal(minted.Code, MobilePairingCodeStore.Read(_directory)!.Code);
-
-        // The right one works once, in either case, and is deleted before the caller is told yes.
-        Assert.True(MobilePairingCodeStore.Redeem(_directory, minted.Code.ToLowerInvariant(), now));
-        Assert.Null(MobilePairingCodeStore.Read(_directory));
-        Assert.False(MobilePairingCodeStore.Redeem(_directory, minted.Code, now));
     }
 
     [Fact]

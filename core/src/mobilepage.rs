@@ -71,6 +71,28 @@ pub fn pair_script_hash() -> String {
     format!("sha256-{}", base64::encode(&sha256::digest(text.as_bytes())))
 }
 
+/// The one place a scanned code is spent.
+///
+/// The code travels in the body, never in the path, and a redeemed code is deleted before this answers. The refusals are
+/// the host's own sentences, because a phone that cannot pair has to read the same thing it read before.
+pub fn redeem(data_dir: &Path, body: &str, now: i64) -> Answer {
+    let refusal = |status: u16, message: &str| Answer {
+        status,
+        content_type: "application/json; charset=utf-8",
+        body: format!("{{\"error\":{}}}", crate::json::quote(message)).into_bytes(),
+    };
+
+    let trimmed = body.trim();
+    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+        return refusal(400, "the code was not JSON");
+    }
+    let code = crate::json::field(trimmed, "code").unwrap_or_default();
+    if !crate::mobile::redeem(data_dir, &code, now) {
+        return refusal(401, "That code has expired or was already used. Ask the dashboard for a new one.");
+    }
+    Answer { status: 200, content_type: "application/json; charset=utf-8", body: b"{\"ok\":true}".to_vec() }
+}
+
 /// Answers one of the phone's page routes by name, or None when the name is not one of them.
 pub fn answer(name: &str, parameter: Option<&str>, data_dir: &Path, now: i64) -> Option<Answer> {
     let page = |status: u16, body: String| Answer {
@@ -402,6 +424,37 @@ mod tests {
         for colour in manifest_colours {
             assert_eq!(colour.to_lowercase(), background.to_lowercase());
         }
+    }
+
+    #[test]
+    fn a_code_is_spent_once_and_a_typo_does_not_burn_it() {
+        let dir = data_dir("redeem");
+        write_code(&dir, "2RVQ9TEL", "2099-01-01T00:00:00Z");
+        let now = 1_800_000_000;
+
+        let typo = redeem(&dir, "{\"code\":\"AAAAAAAA\"}", now);
+        assert_eq!(typo.status, 401);
+        assert!(String::from_utf8(typo.body).unwrap().contains("expired or was already used"));
+        // The typo left the code where the owner can still read it off the dashboard.
+        assert!(mobile::pairing_code(&dir, now).is_some());
+
+        let good = redeem(&dir, "{\"code\":\"2RVQ9TEL\"}", now);
+        assert_eq!(good.status, 200);
+        assert_eq!(String::from_utf8(good.body).unwrap(), "{\"ok\":true}");
+        // And the code is gone before the answer went out: a second press, or a replay of the same body, finds nothing.
+        assert!(mobile::pairing_code(&dir, now).is_none());
+        assert_eq!(redeem(&dir, "{\"code\":\"2RVQ9TEL\"}", now).status, 401);
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_is_refused_in_the_hosts_own_words() {
+        let dir = data_dir("redeem-json");
+        write_code(&dir, "2RVQ9TEL", "2099-01-01T00:00:00Z");
+        let answer = redeem(&dir, "not json at all", 1_800_000_000);
+        assert_eq!(answer.status, 400);
+        assert!(String::from_utf8(answer.body).unwrap().contains("the code was not JSON"));
+        // A body that is JSON but carries no code is a wrong code, not a malformed request.
+        assert_eq!(redeem(&dir, "{}", 1_800_000_000).status, 401);
     }
 
     #[test]
