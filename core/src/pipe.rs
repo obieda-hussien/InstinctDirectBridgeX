@@ -13,11 +13,12 @@
 //! rights SID, so the grant follows whoever created the pipe rather than a name written into the binary - the same
 //! rule as the host's `PipeOptions.CurrentUserOnly`.
 
+#[cfg(not(windows))]
 use std::io;
-use std::time::Instant;
 
 /// A pipe nobody is listening on, or one that has gone away, is a sentence and not a panic: the tool that asked has to
-/// tell the agent something it can act on.
+/// tell the agent something it can act on. Off Windows there is no pipe to open at all, so this is the whole answer.
+#[cfg(not(windows))]
 fn unsupported() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
@@ -58,7 +59,7 @@ impl Connection {
         Err(unsupported())
     }
 
-    pub fn read_line_until(&mut self, _deadline: Option<Instant>) -> io::Result<Option<String>> {
+    pub fn read_line_until(&mut self, _deadline: Option<std::time::Instant>) -> io::Result<Option<String>> {
         Err(unsupported())
     }
 
@@ -232,6 +233,11 @@ mod windows {
             unsafe { CloseHandle(self.handle) };
         }
     }
+
+    // A pipe handle is a kernel handle: it is valid across the threads of this process, and the server owns exactly one
+    // of them, so moving that ownership to the thread that waits on it is what the accept loop does anyway. The
+    // compiler cannot know that about a raw pointer, which is the only reason this is written out.
+    unsafe impl Send for Server {}
 
     /// The connected end: newline-delimited JSON in both directions.
     pub struct Connection {
