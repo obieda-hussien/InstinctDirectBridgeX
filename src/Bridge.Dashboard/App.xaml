@@ -13,11 +13,26 @@
             <ResourceDictionary Source="Theme/Scale.xaml" />
         </ResourceDictionary.MergedDictionaries>
 
+        <!-- The keyboard's state. A ring, drawn outside the control so it never covers the label, in the accent so it
+             is visible on every surface the palette has. WPF only draws a focus visual for keyboard focus, which is
+             exactly right: a mouse click does not need to be told where it is. -->
+        <Style x:Key="FocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border BorderBrush="{DynamicResource FocusRing}" BorderThickness="2" Margin="-3"
+                                CornerRadius="{DynamicResource RadiusSmall}" SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- The permission dropdown: WPF's default ComboBox template draws its own white box and ignores
              Background/BorderBrush setters, so a theme setter only ever produced white-on-white text - which
              reads as an empty selection. The honest fix without shipping a hand-written template is to keep
              the native box and give it text that is legible on it. -->
         <Style TargetType="ComboBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
             <Setter Property="Padding" Value="{DynamicResource PadControl}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -59,6 +74,7 @@
         </Style>
 
         <Style TargetType="DataGrid">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
@@ -95,6 +111,7 @@
         </Style>
 
         <Style TargetType="TabItem">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
@@ -133,6 +150,7 @@
              greys its text, which on this dark window came out as a white box with invisible writing.
              The template is spelled out here so the disabled state stays readable: dimmed, not blank. -->
         <Style TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Background" Value="{DynamicResource HeaderBackground}" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />

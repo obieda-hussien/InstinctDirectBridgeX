@@ -2285,6 +2285,9 @@ public static class MobilePage
         button.ap[data-decision=approve]{background:var(--ok-bg);border-color:var(--ok-line);color:var(--approve-ink)}
         button.ap[data-decision=deny]{background:var(--bad-bg);border-color:var(--bad-line);color:var(--deny-ink)}
         button[disabled]{opacity:.55}
+        /* What the keyboard is on. A phone rarely shows this, a laptop with a keyboard often does, and a page that
+           hides it is a page somebody cannot use without a mouse. */
+        a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         form.noteform{display:flex;gap:8px;margin-top:10px}
         input{min-height:44px;font-size:16px;width:100%;padding:9px 11px;background:var(--field);color:var(--text);
         border:1px solid var(--line);border-radius:11px;font-family:inherit}

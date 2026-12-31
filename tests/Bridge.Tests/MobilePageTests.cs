@@ -80,6 +80,16 @@ public sealed class MobilePageTests : IDisposable
         foreach (var colour in manifest) Assert.Equal(background, colour, ignoreCase: true);
     }
 
+    [Fact]
+    public void The_page_shows_the_keyboard_where_it_is()
+    {
+        // The phone page is also opened on a laptop, and the confirmation buttons are the reason it matters: a
+        // keyboard user has to be able to see which one Return is about to press.
+        var styles = MobilePage.Styles;
+        Assert.Contains(":focus-visible", styles);
+        Assert.Contains("outline:2px solid var(--accent)", styles);
+    }
+
     private static string Source() =>
         File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Mcp", "Public", "MobilePage.cs"));
 

@@ -161,6 +161,24 @@ public sealed class ThemeTokenTests
             File.ReadAllText(Path.Combine(root, "Scale.xaml")));
     }
 
+    [Fact]
+    public void Every_control_that_can_hold_the_keyboard_shows_where_it_is()
+    {
+        // The window is driven by a mouse most of the time, which is exactly why a missing focus ring goes unnoticed
+        // for months and then blocks the one person who cannot use a mouse.
+        var app = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "App.xaml"));
+        Assert.Contains("x:Key=\"FocusRing\"", app);
+        foreach (var target in new[] { "Button", "ComboBox", "TabItem", "DataGrid" })
+        {
+            var style = Regex.Match(app, "<Style TargetType=\"" + target + "\">(.*?)</Style>", RegexOptions.Singleline);
+            Assert.True(style.Success, "no style for " + target);
+            Assert.Contains("FocusVisualStyle", style.Groups[1].Value);
+        }
+        // And the ring is a palette colour, so it is visible in both themes rather than a grey that only works in one.
+        foreach (var palette in new[] { "Dark.xaml", "Light.xaml" })
+            Assert.Contains("FocusRing", File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "Theme", palette)));
+    }
+
     private static HashSet<string> Keys(string path) =>
         Regex.Matches(File.ReadAllText(path), "x:Key=\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
 

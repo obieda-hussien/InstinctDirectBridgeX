@@ -22,6 +22,9 @@
     <SolidColorBrush x:Key="DisabledBackground" Color="#F3F5F8" />
     <SolidColorBrush x:Key="DisabledBorder" Color="#E3E7EC" />
     <SolidColorBrush x:Key="DisabledText" Color="#A6B0BB" />
+    <!-- The ring around whatever the keyboard is on. It has to be visible on every surface in the
+         palette, which is why it is the accent and not a grey. -->
+    <SolidColorBrush x:Key="FocusRing" Color="#0E7C86" />
     <!-- The tint of a drop shadow. It is a Color, not a Brush: a shadow effect asks for a colour. -->
     <Color x:Key="ShadowInk">#334155</Color>
 </ResourceDictionary>
