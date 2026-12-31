@@ -679,13 +679,42 @@
                     </Border>
 
                     <Grid Grid.Row="2" Grid.Column="1" Margin="0,8,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox Text="{Binding ChatText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+
+                        <!-- What the bridge has not confirmed yet. It sits above the composer rather than inside the
+                             conversation, because it is not part of the record until the bridge says so. -->
+                        <ItemsControl Grid.Row="0" Grid.ColumnSpan="2" ItemsSource="{Binding Outbox}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextPrimary}" />
+                                            <TextBlock Text="{Binding StateLabel}" Style="{StaticResource MutedText}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Retry" Command="{Binding RetryCommand}"
+                                                Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBox Grid.Row="1" Text="{Binding ChatText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  VerticalContentAlignment="Center" MinHeight="34" />
-                        <Button Grid.Column="1" Content="Send" Command="{Binding SendChatCommand}"
+                        <Button Grid.Row="1" Grid.Column="1" Content="Send" Command="{Binding SendChatCommand}"
                                 Margin="8,0,0,0" MinWidth="90" />
                     </Grid>
                 </Grid>

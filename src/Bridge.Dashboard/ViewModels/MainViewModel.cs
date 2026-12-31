@@ -103,6 +103,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
+        Outbox = new Bridge.Core.Data.ChatOutbox(SendQueuedAsync);
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
         SendChatCommand = new RelayCommand(() => _ = SendChatAsync());
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
@@ -160,6 +161,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
 
     public ObservableCollection<ChatRow> Chat { get; } = new();
+
+    /// <summary>
+    /// Messages the window has taken and the bridge has not confirmed yet. They are on screen while they are on their
+    /// way, and one that fails stays there with its reason and a Retry instead of disappearing into a hint string.
+    /// </summary>
+    public Bridge.Core.Data.ChatOutbox Outbox { get; }
 
     private string _chatText = "";
     private string _chatHint = "Say something to the agent. It reads this the next time it looks.";
@@ -941,31 +948,44 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Sends what is in the box, and says so when it does not go.</summary>
-    private async Task SendChatAsync()
+    /// <summary>
+    /// Sends what is in the box. The box is cleared at once and the text moves to the outbox, because the one thing
+    /// this must never do is lose what somebody typed: a message that fails stays on screen with its reason and a
+    /// Retry, and the composer is free for the next one.
+    /// </summary>
+    private Task SendChatAsync()
     {
         var text = (ChatText ?? "").Trim();
         if (text.Length == 0)
         {
             ChatHint = "There is nothing to send.";
-            return;
+            return Task.CompletedTask;
         }
+        ChatText = "";
+        Outbox.Enqueue(text, SelectedThread);
+        ChatHint = "Sending to " + SelectedThread + "...";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>One attempt at one queued message. The outbox owns the state; this only knows how to talk to the API.</summary>
+    private async Task SendQueuedAsync(Bridge.Core.Data.ChatSend item)
+    {
         try
         {
-            var posted = await _api.PostChatAsync(text, SelectedThread);
+            var posted = await _api.PostChatAsync(item.Text, item.Thread);
             if (posted is null)
             {
-                ChatHint = "The bridge did not accept the message.";
+                Outbox.Fail(item, "the bridge did not accept it");
+                ChatHint = "The bridge did not accept the message. Retry, or check that it is running.";
                 return;
             }
-            ChatText = "";
+            Outbox.Settle(item);
             await RefreshChatAsync();
         }
         catch (Exception error)
         {
-            // The text stays in the box: losing what he typed because the bridge blinked is the kind of thing
-            // that makes a person stop using the window.
-            ChatHint = "The message did not go: " + error.Message;
+            Outbox.Fail(item, error.Message);
+            ChatHint = "The message did not go. It is still on screen: press Retry.";
         }
     }
 
