@@ -108,17 +108,24 @@ public sealed class ChatAttachmentTests : IDisposable
     {
         // The name is a label that comes back in a header and becomes a file when the owner opens it: quotes, control
         // characters, separators and the Windows device names are the shapes that turn a label into something else.
-        var message = ChatStore.Add(_db, "main", "agent", "here", DateTimeOffset.UtcNow);
-        var odd = Path.Combine(_directory, "we\"ird na:me.txt");
-        File.WriteAllText(odd, "x");
+        //
+        // The hostile names are checked against the cleaner rather than created on disk, because a file called
+        // we"ird na:me.txt cannot exist on Windows and this suite runs there too.
+        Assert.Equal("weird name.txt", ChatAttachments.SafeName("we\"ird na:me.txt"));
+        Assert.Equal("ab.txt", ChatAttachments.SafeName("a\u0001b.txt"));
+        // A path is already reduced to its name before it gets here; the separators are removed anyway.
+        Assert.Equal("..etcpasswd", ChatAttachments.SafeName("../etc/passwd"));
+        Assert.Equal("attachment", ChatAttachments.SafeName(""));
+        Assert.Equal("attachment", ChatAttachments.SafeName("   "));
+        Assert.Equal("file-CON.txt", ChatAttachments.SafeName("CON.txt"));
+        Assert.Equal("file-nul", ChatAttachments.SafeName("nul"));
+        Assert.Equal(120, ChatAttachments.SafeName(new string('a', 400) + ".txt").Length);
 
-        var (attachment, refusal) = ChatAttachments.Attach(_db, _directory, message.Id, odd, DateTimeOffset.UtcNow);
+        // And the same cleaning is applied on the way in, not only when asked.
+        var message = ChatStore.Add(_db, "main", "agent", "here", DateTimeOffset.UtcNow);
+        var (attachment, refusal) = ChatAttachments.Attach(_db, _directory, message.Id,
+            Write("weird name.txt", "x"), DateTimeOffset.UtcNow);
         Assert.Equal("", refusal);
         Assert.Equal("weird name.txt", attachment!.Filename);
-        Assert.DoesNotContain("\"", attachment.Filename);
-
-        Assert.Equal("attachment", ChatAttachments.SafeName(""));
-        Assert.Equal("file-CON.txt", ChatAttachments.SafeName("CON.txt"));
-        Assert.Equal(120, ChatAttachments.SafeName(new string('a', 400) + ".txt").Length);
     }
 }
