@@ -902,6 +902,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "the mobile browser test exited $LASTEXITCODE" }
           } finally {
             Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 30
+            # The host's own log file is where the core's lines and its exit go. Printing it here is the difference
+            # between "the Rust core is not answering" and knowing why, which cost a rerun and a guess the last time.
+            Get-ChildItem (Join-Path $data "logs") -Filter *.log -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host ("== " + $_.Name); Get-Content $_.FullName -ErrorAction SilentlyContinue | Select-Object -Last 60 }
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
       - name: the phone page as a phone drew it

@@ -120,6 +120,17 @@ public sealed class CoreProcess : IDisposable
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
+        // A core that dies is the cause of every call after it, and until now nothing said so: the next phone page simply
+        // failed with "the Rust core is not answering" and the reason was nowhere. This logs the exit and its code once,
+        // as a warning, so the next failure of that kind explains itself instead of being re-diagnosed from scratch.
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) =>
+        {
+            int? code = null;
+            try { code = process.ExitCode; } catch (Exception) { /* already gone */ }
+            logger.LogWarning("The Rust core exited (code {Code}); calls that need it will say it is not answering", code);
+        };
+
         // The kernel owns the child's lifetime, not this code: a host that is killed from Task Manager, or crashes, never
         // runs a shutdown, and a core left behind holds a port and the conversation's database open. The same guard the
         // tunnel client uses, for the same reason. The installer's own test found this: it kills the host and asserts
