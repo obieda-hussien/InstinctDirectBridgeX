@@ -41,7 +41,7 @@ public static class BrowserHostRegistration
         JsonSerializer.Serialize(new
         {
             name = HostName,
-            description = "Instinct Direct Bridge X",
+            description = Bridge.Core.Runtime.BridgeIdentity.DisplayName,
             path = executablePath,
             type = "stdio",
             allowed_origins = new[] { "chrome-extension://" + extensionId + "/" }

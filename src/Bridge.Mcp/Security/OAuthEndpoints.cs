@@ -54,7 +54,7 @@ public static class OAuthEndpoints
                 authorization_servers = new[] { issuer },
                 scopes_supported = new[] { OAuthService.DefaultScope },
                 bearer_methods_supported = new[] { "header" },
-                resource_name = "Instinct Direct Bridge X"
+                resource_name = Bridge.Core.Runtime.BridgeIdentity.DisplayName
             });
         });
 
@@ -336,7 +336,7 @@ public static class OAuthEndpoints
               button{border:0;border-radius:6px;padding:10px 18px;font-size:14px;cursor:pointer;margin-right:10px}
               .approve{background:#22d3ee;color:#06121c;font-weight:600} .deny{background:#1e3050;color:#e7eef9}
             </style></head><body><div class="card">
-            <h1>Instinct Direct Bridge X</h1>
+            <h1>" + Bridge.Core.Runtime.BridgeIdentity.DisplayName + "</h1>
             <div class="muted">A client is asking for permission to control this machine.</div>
             """);
         builder.Append("<div class=\"client\">").Append(H(clientName)).Append("</div>");

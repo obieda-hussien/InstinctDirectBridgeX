@@ -77,7 +77,7 @@ public static class InstallDocument
     }
 
     private const string Document = """
-        # Instinct Direct Bridge X: connect an agent to this machine
+        # " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ": connect an agent to this machine
 
         This file is served by the machine it describes. If you can read it, the bridge is running and
         the only thing still missing is a pairing code.

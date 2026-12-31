@@ -11,7 +11,7 @@ public static class AgentPrompt
     {
         var root = (origin ?? "").Trim().TrimEnd('/');
         return
-            "Connect to my machine through Instinct Direct Bridge X.\n" +
+            "Connect to my machine through " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ".\n" +
             "\n" +
             "Fetch " + root + "/install.md and follow it exactly. It states the origin, how to pair,\n" +
             "the config for the client you are running, and what to do if something fails.\n" +

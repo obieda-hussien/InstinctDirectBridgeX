@@ -16,12 +16,12 @@ public static class SkillText
         var text = new StringBuilder();
         text.AppendLine("---");
         text.AppendLine("name: instinct-direct-bridge");
-        text.AppendLine("description: Drive this Windows machine through the Instinct Direct Bridge X: files, processes,");
+        text.AppendLine("description: Drive this Windows machine through the " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ": files, processes,");
         text.AppendLine("  the shell, the desktop, and a real browser. Use when the user asks for something on their own");
         text.AppendLine("  computer rather than in this conversation.");
         text.AppendLine("---");
         text.AppendLine();
-        text.AppendLine("# Instinct Direct Bridge X");
+        text.AppendLine("# " + Bridge.Core.Runtime.BridgeIdentity.DisplayName);
         text.AppendLine();
         text.AppendLine("A bridge running on the user's Windows machine. It publishes one registry of tools and three doors onto");
         text.AppendLine("it, so an agent can use it whether or not it speaks MCP.");

@@ -9,7 +9,7 @@ public partial class App : Application
         base.OnStartup(e);
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show(args.Exception.Message, "Instinct Direct Bridge X - dashboard error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(args.Exception.Message, Bridge.Core.Runtime.BridgeIdentity.DisplayName + " - dashboard error", MessageBoxButton.OK, MessageBoxImage.Warning);
             args.Handled = true;
         };
     }

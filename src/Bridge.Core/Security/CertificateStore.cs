@@ -44,7 +44,7 @@ public static class CertificateStore
         }
 
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var certificate = CreateSelfSigned(subjectName ?? "Instinct Direct Bridge X", addresses);
+        var certificate = CreateSelfSigned(subjectName ?? Bridge.Core.Runtime.BridgeIdentity.DisplayName, addresses);
         var bytes = certificate.Export(X509ContentType.Pfx, password);
         File.WriteAllBytes(pfx, bytes);
         WriteSecret(passPath, password);

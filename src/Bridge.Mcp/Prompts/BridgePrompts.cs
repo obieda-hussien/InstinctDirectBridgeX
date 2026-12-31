@@ -27,7 +27,7 @@ public sealed class BridgePrompts
             : "The person reports: " + symptom.Trim();
 
         var text = $"""
-            You are diagnosing a client that cannot use this Windows machine through Instinct Direct Bridge X.
+            You are diagnosing a client that cannot use this Windows machine through " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ".
             {reported}
 
             Work in this order and stop at the first answer that explains the symptom.

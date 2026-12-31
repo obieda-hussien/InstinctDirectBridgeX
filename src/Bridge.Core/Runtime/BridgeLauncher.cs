@@ -41,7 +41,7 @@ public static class BridgeLauncher
         {
             return new LauncherResult(false,
                 "This build does not carry " + ServerExeName + " next to the dashboard, so this window cannot start it. "
-                + "Start \"Instinct Direct Bridge X\" from the Start menu.");
+                + "Start \"" + BridgeIdentity.DisplayName + "\" from the Start menu.");
         }
 
         try

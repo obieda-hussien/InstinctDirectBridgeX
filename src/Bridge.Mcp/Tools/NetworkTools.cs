@@ -53,7 +53,7 @@ public sealed class NetworkTools
         [Description("External port on the router")] int external_port,
         [Description("Internal port on this machine")] int internal_port,
         [Description("tcp or udp")] string protocol = "tcp",
-        [Description("Label shown in the router's mapping table")] string description = "Instinct Direct Bridge X",
+        [Description("Label shown in the router's mapping table")] string description = Bridge.Core.Runtime.BridgeIdentity.DisplayName,
         [Description("Lease in seconds; 0 means permanent")] int lease_seconds = 3600,
         CancellationToken cancellationToken = default) => await ToolResult.GuardAsync(async () =>
     {
