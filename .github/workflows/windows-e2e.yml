@@ -24,6 +24,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: the rust core, and beside the host the probe drives
+        # The dashboard posts chat, and chat writes go through the core now. Without the binary beside the host the probe
+        # would be driving a window whose conversation answers "the Rust core is not running" - which is a real state, and
+        # not the state this job is here to photograph.
+        run: |
+          cargo build --release --manifest-path core/Cargo.toml --locked
+          Copy-Item "core/target/release/bridge-core.exe" "src/Bridge.Server/bin/Release/net10.0-windows/" -Force
       - name: pin the version this run builds
         shell: pwsh
         run: |
