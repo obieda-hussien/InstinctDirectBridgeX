@@ -453,6 +453,120 @@ pub mod guard {
     }
 }
 
+/// What the host's config says about the tunnel, read the way the host reads it.
+///
+/// The defaults are the host's defaults, not convenient ones: the origin port is 8790 rather than the main port, the
+/// start timeout is 45 seconds, the health check is minutes rather than seconds because every check is one request
+/// against the provider's monthly quota, and a tunnel closes itself after four hours because forgetting to press
+/// Disconnect is an oversight with a public address attached to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub provider: String,
+    pub public_hostname: String,
+    pub enabled: bool,
+    pub client_path: String,
+    pub extra_arguments: String,
+    pub start_timeout_seconds: u64,
+    pub health_check_minutes: u64,
+    pub origin_port: u16,
+    pub auto_close_hours: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            provider: "ngrok".to_string(),
+            public_hostname: String::new(),
+            enabled: false,
+            client_path: String::new(),
+            extra_arguments: String::new(),
+            start_timeout_seconds: 45,
+            health_check_minutes: 10,
+            origin_port: 8790,
+            auto_close_hours: 4,
+        }
+    }
+}
+
+impl Settings {
+    /// The origin the client is pointed at: a loopback listener of the core's own, not the main door. The tunnel must
+    /// never be able to reach the admin surface, so this is a different port and the routes on it are chosen by port.
+    pub fn origin(&self) -> String {
+        format!("https://127.0.0.1:{}", self.origin_port)
+    }
+
+    /// The rule the host learned the hard way in 1.15.0: the tunnel's origin port must not be the phone page's LAN
+    /// port. The two doors look identical to a request, and a match hands tunnel traffic to the phone page's gate, so
+    /// every agent-facing path answers 404 from outside. The host refuses to start in that state; so does this.
+    pub fn validate(&self, lan_port: Option<u16>) -> Result<(), String> {
+        if let Some(lan) = lan_port {
+            if lan == self.origin_port {
+                return Err(format!(
+                    "the tunnel origin port {} is also the phone page's LAN port, so the two doors cannot be told apart; \
+                     set Tunnel:OriginPort to a different port",
+                    self.origin_port
+                ));
+            }
+        }
+        if self.start_timeout_seconds < 5 || self.start_timeout_seconds > 300 {
+            return Err(format!(
+                "the tunnel start timeout {} is outside the five to three hundred seconds the host allows",
+                self.start_timeout_seconds
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The tunnel settings out of the host's config file, which is PascalCase and read case-insensitively here because the
+/// host's own binding is case-insensitive.
+pub fn settings_from(config: &str) -> Settings {
+    let section = json::object_field(config, "Tunnel")
+        .or_else(|| json::object_field(config, "tunnel"))
+        .unwrap_or_default();
+    let defaults = Settings::default();
+    Settings {
+        provider: text(&section, &["Provider"]).unwrap_or(defaults.provider),
+        public_hostname: text(&section, &["PublicHostname"]).unwrap_or_default(),
+        enabled: flag(&section, &["Enabled"]).unwrap_or(defaults.enabled),
+        client_path: text(&section, &["ClientPath"]).unwrap_or_default(),
+        extra_arguments: text(&section, &["ExtraArguments"]).unwrap_or_default(),
+        start_timeout_seconds: number(&section, &["StartTimeoutSeconds"])
+            .unwrap_or(defaults.start_timeout_seconds),
+        health_check_minutes: number(&section, &["HealthCheckMinutes"])
+            .unwrap_or(defaults.health_check_minutes),
+        origin_port: number(&section, &["OriginPort"]).unwrap_or(defaults.origin_port as u64) as u16,
+        auto_close_hours: number(&section, &["AutoCloseHours"]).unwrap_or(defaults.auto_close_hours),
+    }
+}
+
+/// A string field under either spelling of its name.
+fn text(section: &str, names: &[&str]) -> Option<String> {
+    names
+        .iter()
+        .find_map(|name| json::field(section, name).or_else(|| json::field(section, &lower_first(name))))
+}
+
+fn number(section: &str, names: &[&str]) -> Option<u64> {
+    names
+        .iter()
+        .find_map(|name| json::number_field(section, name).or_else(|| json::number_field(section, &lower_first(name))))
+}
+
+fn flag(section: &str, names: &[&str]) -> Option<bool> {
+    names
+        .iter()
+        .find_map(|name| json::bool_field(section, name).or_else(|| json::bool_field(section, &lower_first(name))))
+}
+
+fn lower_first(name: &str) -> String {
+    let mut characters = name.chars();
+    match characters.next() {
+        Some(first) => first.to_lowercase().collect::<String>() + characters.as_str(),
+        None => String::new(),
+    }
+}
+
 /// The tunnel as one thing: the client it runs, the state the window reads, and the two answers - start and stop.
 ///
 /// It owns the child. Everything that could leave a machine reachable lives behind this: a start that fails kills what
@@ -1265,6 +1379,48 @@ mod tests {
         assert!(error.contains("still answers"), "{}", error);
         // The state says the same thing the answer did, so the window cannot disagree with the caller.
         assert!(supervisor.status().contains("still answers"), "{}", supervisor.status());
+    }
+
+    #[test]
+    fn the_settings_come_out_of_the_hosts_file_with_the_hosts_defaults() {
+        let config = r#"{
+          "Server": { "Port": 8787 },
+          "Tunnel": {
+            "Provider": "ngrok",
+            "PublicHostname": "owner.ngrok.app",
+            "Enabled": false,
+            "StartTimeoutSeconds": 45,
+            "HealthCheckMinutes": 10,
+            "OriginPort": 8790,
+            "AutoCloseHours": 4
+          }
+        }"#;
+        let settings = settings_from(config);
+        assert_eq!(settings.provider, "ngrok");
+        assert_eq!(settings.public_hostname, "owner.ngrok.app");
+        assert_eq!(settings.origin_port, 8790);
+        assert_eq!(settings.origin(), "https://127.0.0.1:8790");
+        assert!(!settings.enabled);
+        assert!(settings.validate(Some(8788)).is_ok());
+
+        // A file with no tunnel section at all is the defaults, not an error: the host writes it that way on a fresh
+        // install and the tunnel is simply off.
+        let empty = settings_from("{}");
+        assert_eq!(empty, Settings::default());
+        assert!(!empty.enabled);
+    }
+
+    #[test]
+    fn the_tunnel_port_may_not_be_the_phone_pages_port() {
+        // 1.15.0 shipped with the two equal, and every agent-facing path answered 404 from outside.
+        let mut settings = Settings::default();
+        assert!(settings.validate(Some(8788)).is_ok());
+        let error = settings.validate(Some(8790)).expect_err("a refused setting");
+        assert!(error.contains("cannot be told apart"), "{}", error);
+
+        settings.origin_port = 1234;
+        settings.start_timeout_seconds = 2;
+        assert!(settings.validate(None).is_err());
     }
 
     #[test]
