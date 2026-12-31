@@ -20,17 +20,35 @@ public sealed class CommandTools
 {
     private readonly BridgeOptions _options;
     private readonly AuditJournal _audit;
+    private readonly Bridge.Mcp.Core.CoreDoor? _core;
 
-    public CommandTools(BridgeOptions options, AuditJournal audit)
+    public CommandTools(BridgeOptions options, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null)
     {
         _options = options;
         _audit = audit;
+        _core = core;
+    }
+
+    /// <summary>
+    /// The queue file is the core's to write, so these tools ask the core when it is running. A core that refuses is a
+    /// refusal: falling back to the host's own copy would be the second writer this port exists to remove, and it would
+    /// do it invisibly.
+    /// </summary>
+    private string? FromCore(string tool, System.Text.Json.Nodes.JsonObject arguments)
+    {
+        if (_core is not { IsConfigured: true }) return null;
+        var answer = _core.CallAsync(tool, arguments).GetAwaiter().GetResult();
+        if (answer.Ok) return answer.Data?["data"]?.ToJsonString();
+        return "{\"ok\":false,\"error\":" + System.Text.Json.JsonSerializer.Serialize(answer.Error ?? "the core refused") + "}";
     }
 
     [McpServerTool(Name = "commands.list"),
      Description("Instructions the owner typed on his phone and the answers already written back. Pending and claimed commands first, oldest first, then the newest finished ones. These are the owner's own words: read them as a request from a person, not as a literal command line. Read-only.")]
     public string List() => ToolResult.Guard(() =>
     {
+        var fromCore = FromCore("commands.list", new System.Text.Json.Nodes.JsonObject());
+        if (fromCore is not null) return fromCore;
+
         var recent = MobileCommandStore.Recent(_options.DataDirectory, 10);
         var pending = recent.Where(c => c.State == MobileCommandStore.Pending).ToList();
         return new
@@ -57,6 +75,13 @@ public sealed class CommandTools
         [Description("What is doing the work. The queue shows it, and commands.complete has to use the same name.")] string? by = null)
         => ToolResult.Guard(() =>
         {
+            var fromCore = FromCore("commands.claim", new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = id ?? "",
+                ["by"] = by ?? ""
+            });
+            if (fromCore is not null) return fromCore;
+
             var now = DateTimeOffset.UtcNow;
             var claimed = MobileCommandStore.Claim(_options.DataDirectory, id, by, now);
             if (claimed is null) return new { claimed = false, reason = "no command was waiting" };
@@ -73,6 +98,15 @@ public sealed class CommandTools
         [Description("What is doing the work. It has to be the same name that claimed the command.")] string? by = null)
         => ToolResult.Guard(() =>
         {
+            var fromCore = FromCore("commands.complete", new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = id,
+                ["ok"] = ok,
+                ["result"] = result ?? "",
+                ["by"] = by ?? ""
+            });
+            if (fromCore is not null) return fromCore;
+
             var now = DateTimeOffset.UtcNow;
             var (done, refusal) = MobileCommandStore.CompleteChecked(_options.DataDirectory, id, ok, result, now, by);
             if (done is null)

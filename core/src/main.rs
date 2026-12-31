@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
+use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, queue, registry, shell, status, time};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -952,6 +952,90 @@ fn run(
             Ok(data) => format!("{{\"ok\":true,\"data\":{}}}", data),
             Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
         },
+        // The phone's queue, as tools. The store is already this core's - the page writes it and the agent reads it - so
+        // the three tools that read it are here rather than a round trip back to the host that used to own it.
+        "commands.list" => {
+            let data = chat.data_directory();
+            let recent = queue::recent(&data, 10);
+            let pending = recent.iter().filter(|command| command.state == queue::PENDING).count();
+            let items: Vec<String> = recent
+                .iter()
+                .map(|command| {
+                    let claimed = match &command.claimed_at {
+                        Some(at) => json::quote(at),
+                        None => "null".to_string(),
+                    };
+                    let finished = match &command.finished_at {
+                        Some(at) => json::quote(at),
+                        None => "null".to_string(),
+                    };
+                    let ok = match command.ok {
+                        Some(value) => value.to_string(),
+                        None => "null".to_string(),
+                    };
+                    let result = match &command.result {
+                        Some(text) => json::quote(text),
+                        None => "null".to_string(),
+                    };
+                    format!(
+                        "{{\"id\":{},\"state\":{},\"text\":{},\"at\":{},\"claimed_at\":{},\"finished_at\":{},\"ok\":{},\"result\":{}}}",
+                        json::quote(&command.id),
+                        json::quote(&command.state),
+                        json::quote(&command.text),
+                        json::quote(&command.created_at),
+                        claimed,
+                        finished,
+                        ok,
+                        result
+                    )
+                })
+                .collect();
+            format!(
+                "{{\"ok\":true,\"data\":{{\"pending\":{},\"from_the_owner\":true,\"commands\":[{}]}}}}",
+                pending,
+                items.join(",")
+            )
+        }
+        "commands.claim" => {
+            let data = chat.data_directory();
+            let id = json::field(body, "id").unwrap_or_default();
+            let by = json::field(body, "by").unwrap_or_default();
+            match queue::claim(&data, &id, &by, time::now()) {
+                Some(command) => format!(
+                    "{{\"ok\":true,\"data\":{{\"claimed\":true,\"id\":{},\"text\":{},\"at\":{}}}}}",
+                    json::quote(&command.id),
+                    json::quote(&command.text),
+                    json::quote(&command.created_at)
+                ),
+                None => "{\"ok\":true,\"data\":{\"claimed\":false,\"reason\":\"no command was waiting\"}}".to_string(),
+            }
+        }
+        "commands.complete" => {
+            let data = chat.data_directory();
+            let id = json::field(body, "id").unwrap_or_default();
+            let ok = json::bool_field(body, "ok").unwrap_or(false);
+            let result = json::field(body, "result");
+            let by = json::field(body, "by");
+            let (command, refusal) = queue::complete(
+                &data,
+                &id,
+                ok,
+                result.as_deref().unwrap_or(""),
+                by.as_deref().unwrap_or(""),
+                time::now(),
+            );
+            match command {
+                Some(command) => format!(
+                    "{{\"ok\":true,\"data\":{{\"completed\":true,\"id\":{},\"state\":{}}}}}",
+                    json::quote(&command.id),
+                    json::quote(&command.state)
+                ),
+                None => format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    json::quote(refusal.as_deref().unwrap_or("the answer was not written"))
+                ),
+            }
+        }
         "bridge.status" => status::call(),
         "filesystem.write_text" => {
             let path = json::field(body, "path").unwrap_or_default();

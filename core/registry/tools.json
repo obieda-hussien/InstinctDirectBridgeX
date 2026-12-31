@@ -672,6 +672,45 @@
         "threads"
       ],
       "ported": true
+    },
+    {
+      "name": "commands.list",
+      "summary": "Instructions the owner typed on his phone and the answers already written back. Pending and claimed first, oldest first, then the newest finished ones. Read-only: it changes nothing.",
+      "input": {},
+      "returns": [
+        "commands",
+        "pending",
+        "from_the_owner"
+      ]
+    },
+    {
+      "name": "commands.claim",
+      "summary": "Takes one instruction from the phone so it is done once. Names an id, or takes the oldest pending one. Claiming executes nothing: do the work with the ordinary tools, then answer with commands.complete.",
+      "input": {
+        "id": "string",
+        "by": "string"
+      },
+      "returns": [
+        "claimed",
+        "id",
+        "text",
+        "at"
+      ]
+    },
+    {
+      "name": "commands.complete",
+      "summary": "Writes the answer to a phone instruction back to the phone that asked. Short enough to read on a phone, in the owner's language. Writes only the bridge's own command queue.",
+      "input": {
+        "id": "string",
+        "ok": "boolean",
+        "result": "string",
+        "by": "string"
+      },
+      "returns": [
+        "completed",
+        "id",
+        "state"
+      ]
     }
   ]
 }
