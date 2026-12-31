@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
+use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -55,6 +55,12 @@ fn main() {
     // whole cutover.
     let chat = std::sync::Arc::new(chat::Store::at(chat::Store::default_path()));
     println!("bridge-core: the conversation is at {}", chat.path().display());
+    // The admin token comes from the host that started this core, in the child's environment: one owner of the secret,
+    // and no second reader of the store it is kept in.
+    let admin = std::sync::Arc::new(admin::Token::from_environment());
+    if !admin.configured() {
+        eprintln!("bridge-core: no admin token was given, so the admin routes are not served");
+    }
     let browser = std::sync::Arc::new(Browser::new());
     if let Err(error) = browser.start() {
         eprintln!("bridge-core: the browser pipes are not listening: {}", error);
@@ -72,6 +78,7 @@ fn main() {
     // The door the host calls on, in the clear: it is loopback, and the only client is the host beside it.
     let shared = Shared {
         token: token.clone(),
+        admin: std::sync::Arc::clone(&admin),
         journal: std::sync::Arc::clone(&journal),
         waiting: std::sync::Arc::clone(&waiting),
         browser: std::sync::Arc::clone(&browser),
@@ -148,6 +155,7 @@ fn main() {
 #[derive(Clone)]
 struct Shared {
     token: String,
+    admin: std::sync::Arc<admin::Token>,
     journal: std::sync::Arc<std::sync::Mutex<Journal>>,
     waiting: std::sync::Arc<std::sync::Mutex<Waiting>>,
     browser: std::sync::Arc<Browser>,
@@ -157,13 +165,23 @@ struct Shared {
 
 impl Shared {
     fn handle<S: Read + Write>(&self, stream: S) -> std::io::Result<()> {
-        handle(stream, &self.token, &self.journal, &self.waiting, &self.root, &self.browser, &self.chat)
+        handle(
+            stream,
+            &self.token,
+            &self.admin,
+            &self.journal,
+            &self.waiting,
+            &self.root,
+            &self.browser,
+            &self.chat,
+        )
     }
 }
 
 fn handle<S: Read + Write>(
     mut stream: S,
     token: &str,
+    admin: &admin::Token,
     journal: &std::sync::Arc<std::sync::Mutex<Journal>>,
     waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
     root: &std::path::Path,
@@ -183,6 +201,7 @@ fn handle<S: Read + Write>(
     let path = parts.next().unwrap_or_default();
 
     let mut header_token = String::new();
+    let mut admin_token = String::new();
     let mut content_length = 0usize;
     for line in lines {
         if line.is_empty() {
@@ -192,6 +211,9 @@ fn handle<S: Read + Write>(
             let name = name.trim().to_ascii_lowercase();
             if name == "x-bridge-core-token" {
                 header_token = value.trim().to_string();
+            }
+            if name == "x-bridge-admin-token" {
+                admin_token = value.trim().to_string();
             }
             if name == "content-length" {
                 content_length = value.trim().parse().unwrap_or(0);
@@ -203,13 +225,19 @@ fn handle<S: Read + Write>(
     let body = request.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
     let body = if body.len() >= content_length { body } else { body };
 
-    if header_token != token {
-        return reply(&mut stream, 401, "{\"error\":\"the core token is missing or wrong\"}");
-    }
-
     // The route table is the door's own: a path this core answers is a line in `router::ROUTES`, and one it does not
     // answer is a 404 that says which ones it does. Phase 1 fills that table with the host's 63 routes.
     let route = router::match_route(method, path).map(|matched| matched.name);
+
+    // Two doors, two keys. The admin door is the dashboard's and takes the dashboard's token; everything else is the
+    // host's own door and takes the core token. One request never needs both, because the dashboard does not have both.
+    if route.map(|name| name.starts_with("admin.")).unwrap_or(false) {
+        if !admin.accepts(&admin_token) {
+            return reply(&mut stream, 401, "{\"error\":\"the admin token is missing or wrong\"}");
+        }
+    } else if header_token != token {
+        return reply(&mut stream, 401, "{\"error\":\"the core token is missing or wrong\"}");
+    }
     match route {
         Some("core.health") => reply(&mut stream, 200, &status::health()),
         Some("core.tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
@@ -254,6 +282,20 @@ fn handle<S: Read + Write>(
                 ))
                 .collect();
             reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
+        }
+        Some(name) if name.starts_with("admin.") => {
+            let schema = chat.schema_version();
+            match admin::route(name, browser, || schema) {
+                Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
+                Some(admin::Answer::Refused(reason)) => {
+                    reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))
+                }
+                None => reply(
+                    &mut stream,
+                    404,
+                    &format!("{{\"error\":\"not in this core\",\"route\":{}}}", json::quote(name)),
+                ),
+            }
         }
         Some("core.pending.answer") => {
             let id = json::field(&body, "id").unwrap_or_default();

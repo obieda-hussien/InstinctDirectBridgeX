@@ -124,6 +124,13 @@ impl Store {
         Path::new(&data).join("bridge.db")
     }
 
+    /// The database's schema version, which is the host's own number: both processes read the same file, so "which
+    /// schema is this" has one answer and it is not the core's opinion.
+    pub fn schema_version(&self) -> Option<i64> {
+        let connection = self.open(false).ok()?;
+        connection.query_row("PRAGMA user_version;", [], |row| row.get::<_, i64>(0)).ok()
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

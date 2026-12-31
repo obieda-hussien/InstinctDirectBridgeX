@@ -36,6 +36,10 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/mcp", name: "core.mcp" },
     Route { method: "GET", pattern: "/core/pending", name: "core.pending" },
     Route { method: "POST", pattern: "/core/pending/answer", name: "core.pending.answer" },
+    // The admin door, the first of the host's own routes to be answered here. It needs the token the host hands this
+    // core at start, and nothing else it does not already have.
+    Route { method: "GET", pattern: "/admin/health", name: "admin.health" },
+    Route { method: "GET", pattern: "/admin/browser/status", name: "admin.browser.status" },
 ];
 
 /// Matches a request against the table. A path segment that starts with `{` in the pattern captures the request's

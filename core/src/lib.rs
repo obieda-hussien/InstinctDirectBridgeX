@@ -2,6 +2,7 @@
 //!
 //! The binary is a door in front of this; the library is what a test can hold without opening a socket.
 
+pub mod admin;
 pub mod base64;
 pub mod browser;
 pub mod chat;

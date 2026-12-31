@@ -66,7 +66,7 @@ public sealed class CoreProcess : IDisposable
     /// Starts the core and waits for its health line. Never throws for a missing binary, a port that will not open or a
     /// child that dies at once: each of those is a sentence and a host that carries on.
     /// </summary>
-    public static CoreProcess Start(BridgeOptions options, ILogger logger, string? binary = null, int healthSeconds = 8)
+    public static CoreProcess Start(BridgeOptions options, ILogger logger, string? adminToken = null, string? binary = null, int healthSeconds = 8)
     {
         var path = binary ?? DefaultBinaryPath();
         var disabled = new CoreOptions();
@@ -94,6 +94,10 @@ public sealed class CoreProcess : IDisposable
             CreateNoWindow = true
         };
         start.Environment["BRIDGE_CORE_TOKEN"] = token;
+        // The admin door's key is the dashboard's token, which the host already owns. Handing the same value to the core
+        // means the secret has one owner and one store: the core never reads the DPAPI blob it would otherwise have to be
+        // taught to open, and rotating the token in the host is enough.
+        if (!string.IsNullOrWhiteSpace(adminToken)) start.Environment["BRIDGE_CORE_ADMIN_TOKEN"] = adminToken;
         start.Environment["BRIDGE_CORE_PORT"] = port.ToString();
         start.Environment["BRIDGE_CORE_DATA"] = options.DataDirectory;
 

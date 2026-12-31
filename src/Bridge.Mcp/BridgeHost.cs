@@ -66,9 +66,12 @@ public static class BridgeHost
         // The Rust core, started before the container is built so the tools can be handed its door. A door the config
         // already names is used as given; otherwise the host starts a core when there is a binary beside it, and says
         // what happened when there is not.
+        // The dashboard's token, created here rather than later because the core is started with it: one owner of the
+        // secret, and the core never has to open the store it lives in.
+        var adminToken = EnsureAdminToken(options.DataDirectory);
         var coreProcess = options.Core.IsConfigured
             ? Bridge.Mcp.Core.CoreProcess.External(options.Core, logger)
-            : Bridge.Mcp.Core.CoreProcess.Start(options, loggerFactory.CreateLogger("Bridge.Core.Process"));
+            : Bridge.Mcp.Core.CoreProcess.Start(options, loggerFactory.CreateLogger("Bridge.Core.Process"), adminToken);
         options.Core = coreProcess.Options;
         if (!coreProcess.IsRunning) logger.LogWarning("The conversation is not being served: {Reason}", coreProcess.NotStarted);
         var coreDoor = Bridge.Mcp.Core.CoreDoor.From(options);
@@ -263,7 +266,6 @@ public static class BridgeHost
         // cannot see, holding a port and a database open.
         app.Lifetime.ApplicationStopping.Register(coreProcess.Dispose);
 
-        var adminToken = EnsureAdminToken(options.DataDirectory);
         runtime.ListeningOn = listenUrl;
         runtime.McpEndpoint = listenUrl + options.Server.McpPath;
         runtime.ToolsTotal = CountRegisteredTools();
