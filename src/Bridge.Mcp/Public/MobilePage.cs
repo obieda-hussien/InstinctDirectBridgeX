@@ -837,6 +837,28 @@ public static class MobilePage
         // The public half of the VAPID pair, for a page that wants to be woken. Session-gated like everything
         // else here: a push subscription that anyone could register would let a stranger's phone be told when
         // this machine has work waiting.
+        // One subscription, stored by the core. Null means the core did not answer, which is a sentence on the page, not
+        // a silent success: a phone that thinks it is registered and is never woken is worse than one that knows.
+        static async Task<(string Id, string? Error)?> SubscribeAsync(
+            Bridge.Mcp.Core.CoreDoor? core, string deviceId, string endpoint, string key, string auth,
+            CancellationToken cancellationToken)
+        {
+            if (core is not { IsConfigured: true }) return null;
+            var body = System.Text.Encoding.UTF8.GetBytes(
+                "{\"device\":" + System.Text.Json.JsonSerializer.Serialize(deviceId)
+                + ",\"endpoint\":" + System.Text.Json.JsonSerializer.Serialize(endpoint)
+                + ",\"p256dh\":" + System.Text.Json.JsonSerializer.Serialize(key)
+                + ",\"auth\":" + System.Text.Json.JsonSerializer.Serialize(auth) + "}");
+            var answer = await core.PostAsync("core/mobile/push", body, cancellationToken);
+            if (answer is null) return null;
+            var parsed = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(answer.Body))
+                as System.Text.Json.Nodes.JsonObject;
+            if (parsed is null) return null;
+            if (parsed["ok"]?.GetValue<bool>() == true)
+                return (parsed["id"]?.GetValue<string>() ?? "", null);
+            return ("", parsed["error"]?.GetValue<string>() ?? "that subscription was not taken");
+        }
+
         app.MapGet(Path + "/push/key", (HttpContext context) =>
         {
             Harden(context.Response);
@@ -878,13 +900,18 @@ public static class MobilePage
             }
 
             // The device is the session's device, never one the caller names: a phone may only register itself.
-            var subscription = PushSubscriptionStore.Add(options.DataDirectory, session.DeviceId, endpoint, key, auth, now, out var error);
-            if (subscription is null) return Results.Json(new { error }, statusCode: 400);
+            // The list is the core's to write, and the reason a subscription was refused comes back as a sentence the
+            // page prints: an endpoint is a URL the bridge will POST to, so the refusal is the point of this route.
+            var registered = await SubscribeAsync(core, session.DeviceId, endpoint, key, auth, context.RequestAborted);
+            if (registered is null)
+                return Results.Json(new { error = "the bridge did not take the subscription" }, statusCode: 503);
+            if (registered.Value.Error is not null)
+                return Results.Json(new { error = registered.Value.Error }, statusCode: 400);
 
             MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
-            audit.Record("mobile", "mobile.push", "registered", target: subscription.Id,
+            audit.Record("mobile", "mobile.push", "registered", target: registered.Value.Id,
                 detail: "this device asked to be woken");
-            return Results.Json(new { id = subscription.Id });
+            return Results.Json(new { id = registered.Value.Id });
         });
 
         app.MapGet(Path, async (HttpContext context, CancellationToken cancellationToken) =>

@@ -443,6 +443,36 @@ fn handle<S: Read + Write>(
                 None => return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}"),
             }
         }
+        // A phone asking to be woken. The list is the core's to write: the sender reads it, and a registration a host
+        // restart swallowed is a phone that stops being woken without a word. The refusals come back as sentences the
+        // page can print, because the reason an endpoint is refused is the security story of this route.
+        Some("core.mobile.push") => {
+            let device = json::field(&body, "device").unwrap_or_default();
+            let endpoint = json::field(&body, "endpoint").unwrap_or_default();
+            let p256dh = json::field(&body, "p256dh").unwrap_or_default();
+            let auth = json::field(&body, "auth").unwrap_or_default();
+            let now = bridge_core::time::now();
+            match bridge_core::push::add(data_dir, &device, &endpoint, &p256dh, &auth, now) {
+                Ok(subscription) => {
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":true,\"id\":{},\"device\":{}}}",
+                            json::quote(&subscription.id),
+                            json::quote(&subscription.device_id)
+                        ),
+                    );
+                }
+                Err(refusal) => {
+                    return reply(
+                        &mut stream,
+                        400,
+                        &format!("{{\"ok\":false,\"error\":{}}}", json::quote(refusal)),
+                    );
+                }
+            }
+        }
         Some("core.mobile.seal") => {
             let html = json::field(&body, "html").unwrap_or_default();
             let key = if phone_key_header.is_empty() {

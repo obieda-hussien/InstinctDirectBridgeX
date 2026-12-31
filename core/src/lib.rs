@@ -16,6 +16,7 @@ pub mod notes;
 pub mod mobile;
 pub mod mobilepage;
 pub mod pending;
+pub mod push;
 pub mod queue;
 pub mod pipe;
 pub mod sha256;
