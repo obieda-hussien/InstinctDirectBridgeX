@@ -17,3 +17,4 @@ pub mod shell;
 pub mod process;
 pub mod registry;
 pub mod status;
+pub mod tls;

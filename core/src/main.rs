@@ -9,9 +9,9 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{browser::Browser, chat, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
+use bridge_core::{browser::Browser, chat, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 
 /// The door's token. The core refuses to start without one: a loopback listener with no token is a door any process on
 /// the machine can walk through, and "it is only localhost" is how that becomes a habit.
@@ -69,28 +69,100 @@ fn main() {
         std::process::exit(1);
     }
 
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let token = token.clone();
-                let journal = std::sync::Arc::clone(&journal);
-                let waiting = std::sync::Arc::clone(&waiting);
-                let browser = std::sync::Arc::clone(&browser);
-                let chat = std::sync::Arc::clone(&chat);
-                let root = root.clone();
-                std::thread::spawn(move || {
-                    if let Err(error) = handle(stream, &token, &journal, &waiting, &root, &browser, &chat) {
-                        eprintln!("bridge-core: {}", error);
-                    }
-                });
+    // The door the host calls on, in the clear: it is loopback, and the only client is the host beside it.
+    let shared = Shared {
+        token: token.clone(),
+        journal: std::sync::Arc::clone(&journal),
+        waiting: std::sync::Arc::clone(&waiting),
+        browser: std::sync::Arc::clone(&browser),
+        chat: std::sync::Arc::clone(&chat),
+        root: root.clone(),
+    };
+    let plain = shared.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => {
+                    // Five seconds to send a request, which is generous for one that is already being written.
+                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                    let shared = plain.clone();
+                    std::thread::spawn(move || {
+                        if let Err(error) = shared.handle(stream) {
+                            eprintln!("bridge-core: {}", error);
+                        }
+                    });
+                }
+                Err(error) => eprintln!("bridge-core: {}", error),
             }
-            Err(error) => eprintln!("bridge-core: {}", error),
+        }
+    });
+
+    // The door a phone and the tunnel reach, over TLS, when the host has given this core a certificate. No certificate
+    // means no second door rather than a plain one: an HTTPS address that answers in the clear is the worst of both.
+    match (std::env::var("BRIDGE_CORE_TLS_CERT"), std::env::var("BRIDGE_CORE_TLS_KEY")) {
+        (Ok(certificates), Ok(key)) if !certificates.trim().is_empty() && !key.trim().is_empty() => {
+            let identity = match tls::Identity::from_pem_files(
+                std::path::Path::new(&certificates),
+                std::path::Path::new(&key),
+            ) {
+                Ok(identity) => identity,
+                Err(refusal) => {
+                    eprintln!("bridge-core: the TLS door will not open: {}", refusal);
+                    return;
+                }
+            };
+            let config = match identity.server_config() {
+                Ok(config) => config,
+                Err(refusal) => {
+                    eprintln!("bridge-core: the TLS door will not open: {}", refusal);
+                    return;
+                }
+            };
+            let tls_port: u16 = std::env::var("BRIDGE_CORE_TLS_PORT")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(port.saturating_add(1));
+            let address = format!("127.0.0.1:{}", tls_port);
+            let secure = match TcpListener::bind(&address) {
+                Ok(listener) => listener,
+                Err(error) => {
+                    eprintln!("bridge-core: cannot listen on {} over TLS: {}", address, error);
+                    return;
+                }
+            };
+            println!("bridge-core: listening on https://{} as well", address);
+            let shared = shared.clone();
+            tls::accept_loop(secure, config, move |stream| shared.handle(stream));
+        }
+        _ => {
+            // No certificate: the plain door keeps the process alive, and the log says why there is only one.
+            println!("bridge-core: no TLS certificate was given, so only the loopback door is open");
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
         }
     }
 }
 
-fn handle(
-    mut stream: TcpStream,
+/// What every connection needs to answer a call: one place, so the two doors cannot drift apart.
+#[derive(Clone)]
+struct Shared {
+    token: String,
+    journal: std::sync::Arc<std::sync::Mutex<Journal>>,
+    waiting: std::sync::Arc<std::sync::Mutex<Waiting>>,
+    browser: std::sync::Arc<Browser>,
+    chat: std::sync::Arc<chat::Store>,
+    root: std::path::PathBuf,
+}
+
+impl Shared {
+    fn handle<S: Read + Write>(&self, stream: S) -> std::io::Result<()> {
+        handle(stream, &self.token, &self.journal, &self.waiting, &self.root, &self.browser, &self.chat)
+    }
+}
+
+fn handle<S: Read + Write>(
+    mut stream: S,
     token: &str,
     journal: &std::sync::Arc<std::sync::Mutex<Journal>>,
     waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
@@ -98,7 +170,8 @@ fn handle(
     browser: &std::sync::Arc<Browser>,
     chat: &std::sync::Arc<chat::Store>,
 ) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+    // A socket that never sends anything must not hold a thread for ever. The plain listener sets its own read timeout
+    // where it accepts; a TLS stream gets the same protection from the handshake's own deadline, so this is not here.
     let mut buffer = [0u8; 8192];
     let read = stream.read(&mut buffer)?;
     let request = String::from_utf8_lossy(&buffer[..read]).to_string();
@@ -198,7 +271,7 @@ fn handle(
     }
 }
 
-fn reply(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
+fn reply<S: Write>(stream: &mut S, code: u16, body: &str) -> std::io::Result<()> {
     let reason = match code {
         200 => "OK",
         401 => "Unauthorized",

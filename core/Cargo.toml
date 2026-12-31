@@ -19,6 +19,16 @@ license = "MIT"
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
 
+# TLS for the doors a phone and the tunnel reach. `ring` rather than the default provider on purpose: the default one
+# builds a C library with cmake and nasm, and a Windows runner that has to install a toolchain to build a Rust binary is a
+# dependency on the runner as well as on the code. Measured cost of this line: about 1.6 MB in the release binary.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pemfile = "2"
+
+[dev-dependencies]
+# Test-only: a certificate the tests can make for themselves, so the handshake is exercised rather than described.
+rcgen = "0.13"
+
 [lib]
 name = "bridge_core"
 path = "src/lib.rs"
