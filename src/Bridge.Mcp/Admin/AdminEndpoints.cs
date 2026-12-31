@@ -337,6 +337,90 @@ public static class AdminEndpoints
             return Results.Json(rows);
         });
 
+        // Who may act through this bridge, and what each of them may do. A card that names a client needs a list of
+        // clients to name from, and revoking one is a decision the owner makes on this machine - never through the tunnel.
+        group.MapGet("/clients", () =>
+        {
+            var oauth = app.Services.GetRequiredService<OAuthService>();
+            var clients = oauth.ListClients();
+            var live = new Dictionary<string, int>(StringComparer.Ordinal);
+            using (var conn = db.Open())
+            {
+                foreach (var row in Sql.Query(conn, """
+                    SELECT client_id, COUNT(*) FROM oauth_token
+                    WHERE revoked_at IS NULL AND expires_at > $now
+                    GROUP BY client_id
+                    """, r => (Client: r.GetString(0), Count: (int)r.GetInt64(1)),
+                    ("$now", DateTimeOffset.UtcNow.ToString("O"))))
+                {
+                    live[row.Client] = row.Count;
+                }
+            }
+            return Results.Json(new
+            {
+                clients = clients.Select(c => new
+                {
+                    id = c.ClientId,
+                    name = c.ClientName,
+                    kind = c.Kind,
+                    access = c.Access,
+                    revoked = c.IsRevoked,
+                    revokedAt = c.RevokedAt?.ToString("O"),
+                    createdAt = c.CreatedAt.ToString("O"),
+                    lastSeenAt = c.LastSeenAt?.ToString("O"),
+                    liveTokens = live.TryGetValue(c.ClientId, out var count) ? count : 0
+                })
+            });
+        });
+
+        // Revoking a client is revoking one client: its record is marked, its tokens are revoked with it, and every other
+        // client keeps working. The journal records the name so the owner can read back who was cut off.
+        group.MapPost("/clients/{id}/revoke", (string id) =>
+        {
+            var oauth = app.Services.GetRequiredService<OAuthService>();
+            var revoked = oauth.RevokeClient(id, DateTimeOffset.UtcNow);
+            if (revoked is null) return Results.Json(new { error = "no such client" }, statusCode: 404);
+            audit.Record("clients", "client.revoked", "revoked", target: revoked.ClientId,
+                detail: revoked.ClientName + " was revoked on this machine; its tokens stop working now");
+            return Results.Json(new
+            {
+                id = revoked.ClientId,
+                name = revoked.ClientName,
+                revoked = revoked.IsRevoked,
+                revokedAt = revoked.RevokedAt?.ToString("O")
+            });
+        });
+
+        // What a client may do: read and ask, or read only. Anything else is refused with the sentence rather than
+        // silently coerced, because a client whose reach was quietly changed is a client nobody can reason about.
+        group.MapPost("/clients/{id}/access", async (string id, HttpRequest request) =>
+        {
+            var oauth = app.Services.GetRequiredService<OAuthService>();
+            string access = "";
+            try
+            {
+                using var document = await JsonDocument.ParseAsync(request.Body);
+                if (document.RootElement.TryGetProperty("access", out var value) && value.ValueKind == JsonValueKind.String)
+                    access = value.GetString() ?? "";
+            }
+            catch (JsonException)
+            {
+                return Results.Json(new { error = "the body was not JSON" }, statusCode: 400);
+            }
+
+            var updated = oauth.SetClientAccess(id, access);
+            if (updated is null)
+            {
+                var known = oauth.GetClient(id) is not null;
+                return known
+                    ? Results.Json(new { error = "a client is either read-only or reads and asks" }, statusCode: 400)
+                    : Results.Json(new { error = "no such client" }, statusCode: 404);
+            }
+            audit.Record("clients", "client.access", updated.Access, target: updated.ClientId,
+                detail: updated.ClientName + " is now " + updated.Access);
+            return Results.Json(new { id = updated.ClientId, name = updated.ClientName, access = updated.Access });
+        });
+
         group.MapGet("/permissions", () =>
         {
             using var conn = db.Open();
@@ -608,20 +692,32 @@ public static class AdminEndpoints
         // The confirmation gate, from the owner's side: what is waiting for him, and the two answers. A
         // change to the machine arrives here as a request with a tool and a target, not as a sentence the
         // dashboard has to interpret.
-        group.MapGet("/confirmations", (ConfirmationGate gate) => Results.Json(new
+        group.MapGet("/confirmations", (ConfirmationGate gate) =>
         {
-            enabled = gate.IsEnabled(),
-            waiting = gate.Waiting().Select(p => new
+            // The card names the client, not its identifier: "a request is waiting" is not an answer to "who is asking".
+            var oauth = app.Services.GetService(typeof(OAuthService)) as OAuthService;
+            return Results.Json(new
             {
-                id = p.Id,
-                tool = p.Tool,
-                target = p.Target,
-                client = p.Client,
-                requestedAt = p.CreatedAt.ToString("O"),
-                expiresAt = p.ExpiresAt.ToString("O")
-            }),
-            covered = ConfirmationGate.CoveredTools()
-        }));
+                enabled = gate.IsEnabled(),
+                waiting = gate.Waiting().Select(p =>
+                {
+                    var record = string.IsNullOrWhiteSpace(p.Client) ? null : oauth?.GetClient(p.Client);
+                    return new
+                    {
+                        id = p.Id,
+                        tool = p.Tool,
+                        target = p.Target,
+                        client = p.Client,
+                        clientName = record?.ClientName,
+                        clientKind = record?.Kind,
+                        clientRevoked = record?.IsRevoked ?? false,
+                        requestedAt = p.CreatedAt.ToString("O"),
+                        expiresAt = p.ExpiresAt.ToString("O")
+                    };
+                }),
+                covered = ConfirmationGate.CoveredTools()
+            });
+        });
 
         group.MapPost("/confirmation-switch", (ConfirmationGate gate, ConfirmationDecision request) =>
         {

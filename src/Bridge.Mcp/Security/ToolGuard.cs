@@ -133,6 +133,23 @@ public static class ToolGuard
 
             var result = authorizer.Authorize(call.Name, runtime.ActiveProfile);
 
+            // A read-only client reads. A write from one is refused here, before the gate, with a sentence naming the
+            // client - a client whose reach was narrowed and then quietly asked the owner to widen it again is not
+            // narrowed at all.
+            if (result.IsAllowed && !string.IsNullOrWhiteSpace(client)
+                && ConfirmationGate.NeedsConfirmation(call.Name, call.Arguments)
+                && context.RequestServices.GetService(typeof(OAuthService)) is OAuthService oauth
+                && oauth.GetClient(client) is { IsReadOnly: true } readOnly)
+            {
+                var narrowed = "this client may read but not write: " + readOnly.ClientName + " is read-only";
+                journal.Record(actor, "authorization", "denied", call.Name, target: call.Target,
+                    detail: narrowed + " (" + who + ")", correlationId: call.Id, argsHash: call.ArgsHash);
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(BuildDenial(call, narrowed));
+                return;
+            }
+
             // The explicit switch. An elevated tool is refused when the owner has switched administrator
             // operations off, and the refusal is journalled with its reason: a silent no is the thing this
             // switch exists to prevent.
