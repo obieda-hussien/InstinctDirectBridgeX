@@ -31,6 +31,12 @@ webpki-roots = "0.26"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-pemfile = "2"
 
+# The same crypto library TLS already brings, named directly because the phone's sealed state uses it: ECDH P-256, HKDF and
+# AES-256-GCM for the page the tunnel provider must not be able to read. Nothing new is compiled in - `ring` is already in
+# the tree under rustls - so the measured cost of this line is nothing, and the alternative (p256 + aes-gcm + hkdf + sha2)
+# was +43,424 bytes for primitives this crate already had.
+ring = "0.17"
+
 # Windows only: the job object that kills the tunnel client when this process dies. A hard crash must not leave a
 # machine reachable from the internet, and that cannot be built from the standard library. Measured on the Windows
 # runner at about 95 KB (docs/MIGRATION.md).

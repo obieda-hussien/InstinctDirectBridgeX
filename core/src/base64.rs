@@ -97,3 +97,20 @@ mod tests {
         assert!(decode("ab=c").is_err(), "padding in the middle is refused");
     }
 }
+
+/// base64url without padding, which is what a browser's WebCrypto exports and what the phone's envelope carries.
+pub fn encode_url(bytes: &[u8]) -> String {
+    encode(bytes).replace('+', "-").replace('/', "_").trim_end_matches('=').to_string()
+}
+
+/// The same, read back. None when the text is not base64url.
+pub fn decode_url(text: &str) -> Option<Vec<u8>> {
+    let standard: String = text.replace('-', "+").replace('_', "/");
+    let padded = match standard.len() % 4 {
+        0 => standard,
+        2 => format!("{}==", standard),
+        3 => format!("{}=", standard),
+        _ => return None,
+    };
+    decode(&padded).ok()
+}

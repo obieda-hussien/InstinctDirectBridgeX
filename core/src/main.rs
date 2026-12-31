@@ -15,6 +15,9 @@ use std::net::TcpListener;
 
 /// The door's token. The core refuses to start without one: a loopback listener with no token is a door any process on
 /// the machine can walk through, and "it is only localhost" is how that becomes a habit.
+/// The largest body this door will read into memory. The phone's page is the biggest thing that crosses it.
+const MAX_BODY: usize = 1024 * 1024;
+
 fn token() -> String {
     std::env::var("BRIDGE_CORE_TOKEN").unwrap_or_default()
 }
@@ -218,7 +221,9 @@ fn handle<S: Read + Write>(
 ) -> std::io::Result<()> {
     // A socket that never sends anything must not hold a thread for ever. The plain listener sets its own read timeout
     // where it accepts; a TLS stream gets the same protection from the handshake's own deadline, so this is not here.
-    let mut buffer = [0u8; 8192];
+    // One read fills this, and anything longer is read in a loop below: the phone's page is thirty-odd kilobytes on its
+    // way to be sealed, and a door that silently kept the first eight of them would seal half a document.
+    let mut buffer = [0u8; 65536];
     let read = stream.read(&mut buffer)?;
     let request = String::from_utf8_lossy(&buffer[..read]).to_string();
 
@@ -249,9 +254,17 @@ fn handle<S: Read + Write>(
         }
     }
 
-    // The body follows the blank line. A call is small; anything larger is not a call this door serves.
-    let body = request.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
-    let body = if body.len() >= content_length { body } else { body };
+    // The body follows the blank line, and it is read until the length the request promised is in hand - bounded, so a
+    // body that never arrives cannot hold this thread for ever.
+    let mut body = request.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
+    while body.len() < content_length && body.len() < MAX_BODY {
+        let mut more = [0u8; 16384];
+        let got = stream.read(&mut more)?;
+        if got == 0 {
+            break;
+        }
+        body.push_str(&String::from_utf8_lossy(&more[..got]));
+    }
 
     // The route table is the door's own: a path this core answers is a line in `router::ROUTES`, and one it does not
     // answer is a 404 that says which ones it does. Phase 1 fills that table with the host's 63 routes.
@@ -375,6 +388,19 @@ fn handle<S: Read + Write>(
         }
         // The agent's own side of the note queue: a note it has read. The host's tool calls this rather than writing the
         // file, because the file has one writer.
+        // The phone's page, sealed to the key the phone registered. The host renders it - the view is built from stores
+        // this core does not own yet - and the core encrypts it, so the one implementation of the format is here.
+        Some("core.mobile.seal") => {
+            let html = json::field(&body, "html").unwrap_or_default();
+            let key = json::field(&body, "key").unwrap_or_default();
+            match bridge_core::state::phone_key(&key) {
+                Some(phone) => match bridge_core::state::seal(&html, &phone) {
+                    Ok(envelope) => reply(&mut stream, 200, &format!("{{\"envelope\":{}}}", json::quote(&envelope))),
+                    Err(refusal) => reply(&mut stream, 500, &format!("{{\"error\":{}}}", json::quote(&refusal))),
+                },
+                None => reply(&mut stream, 400, "{\"error\":\"that key is not a point on P-256\"}"),
+            }
+        }
         Some("core.notes.read") => {
             let id = json::field(&body, "id").unwrap_or_default();
             let read = bridge_core::notes::mark_read(data_dir, &id, bridge_core::time::now());
