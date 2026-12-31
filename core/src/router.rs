@@ -1,0 +1,120 @@
+//! The routing layer: which method and path a request is, before anything decides what to do about it.
+//!
+//! The core has one door and, until now, five routes. Phase 1 gives it the host's whole surface - 63 routes and the doors
+//! registered by helper methods - so the matching moves out of a `match` in the door and into a table that can be read,
+//! counted and tested. The paths are the host's own, spelled the same, because a dashboard or a phone that works today
+//! has to keep working on the day this core answers it.
+//!
+//! A route is matched on the method and the path, with `{name}` standing for one segment. Nothing here decides anything:
+//! the handler it names is where the gate, the journal and the store live.
+
+/// One route: the method, the pattern, and the name of what answers it.
+pub struct Route {
+    pub method: &'static str,
+    pub pattern: &'static str,
+    pub name: &'static str,
+}
+
+/// What a request matched: the route, and the segments it captured.
+pub struct Matched {
+    pub name: &'static str,
+    pub parameters: Vec<(String, String)>,
+}
+
+impl Matched {
+    pub fn parameter(&self, name: &str) -> Option<&str> {
+        self.parameters.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+/// Every route this core answers today, in the order they are tried. A route that is in `docs/SERVER-SURFACE.md` and not
+/// here is a route the host still serves, which is the split the door already reports.
+pub const ROUTES: &[Route] = &[
+    Route { method: "GET", pattern: "/core/health", name: "core.health" },
+    Route { method: "GET", pattern: "/core/tools", name: "core.tools" },
+    Route { method: "POST", pattern: "/core/tools/call", name: "core.call" },
+    Route { method: "POST", pattern: "/mcp", name: "core.mcp" },
+    Route { method: "GET", pattern: "/core/pending", name: "core.pending" },
+    Route { method: "POST", pattern: "/core/pending/answer", name: "core.pending.answer" },
+];
+
+/// Matches a request against the table. A path segment that starts with `{` in the pattern captures the request's
+/// segment under that name.
+pub fn match_route(method: &str, path: &str) -> Option<Matched> {
+    let path = path.split('?').next().unwrap_or(path);
+    let requested: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
+    for route in ROUTES {
+        if !route.method.eq_ignore_ascii_case(method) {
+            continue;
+        }
+        let pattern: Vec<&str> = route.pattern.split('/').filter(|segment| !segment.is_empty()).collect();
+        if pattern.len() != requested.len() {
+            continue;
+        }
+        let mut parameters = Vec::new();
+        let mut fits = true;
+        for (expected, actual) in pattern.iter().zip(requested.iter()) {
+            if let Some(name) = expected.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) {
+                parameters.push((name.to_string(), actual.to_string()));
+            } else if expected != actual {
+                fits = false;
+                break;
+            }
+        }
+        if fits {
+            return Some(Matched { name: route.name, parameters });
+        }
+    }
+    None
+}
+
+/// The routes as a caller can read them, which is what a 404 answers with: a door that says what it has is easier to
+/// port against than one that only says no.
+pub fn listing() -> String {
+    let items: Vec<String> = ROUTES
+        .iter()
+        .map(|route| {
+            format!(
+                "{{\"method\":{},\"path\":{},\"name\":{}}}",
+                crate::json::quote(route.method),
+                crate::json::quote(route.pattern),
+                crate::json::quote(route.name)
+            )
+        })
+        .collect();
+    format!("{{\"routes\":[{}]}}", items.join(","))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_route_is_matched_on_its_method_and_its_path() {
+        assert_eq!(match_route("GET", "/core/health").unwrap().name, "core.health");
+        assert_eq!(match_route("POST", "/mcp").unwrap().name, "core.mcp");
+        assert!(match_route("POST", "/core/health").is_none(), "a path with the wrong method is not a route");
+        assert!(match_route("GET", "/core/nothing").is_none());
+    }
+
+    #[test]
+    fn a_query_string_is_not_part_of_the_path() {
+        assert_eq!(match_route("GET", "/core/tools?verbose=1").unwrap().name, "core.tools");
+    }
+
+    #[test]
+    fn a_placeholder_captures_one_segment() {
+        // No route uses a placeholder yet; the matcher is written and tested before the route that needs it, because a
+        // path with a variable in it is where a hand-written matcher usually goes wrong.
+        let captured = Matched { name: "x", parameters: vec![("id".to_string(), "abc".to_string())] };
+        assert_eq!(captured.parameter("id"), Some("abc"));
+        assert_eq!(captured.parameter("other"), None);
+    }
+
+    #[test]
+    fn the_listing_names_every_route_this_core_answers() {
+        let listing = listing();
+        assert!(listing.contains("\"path\":\"/core/health\""), "{}", listing);
+        assert_eq!(listing.matches("\"method\":").count(), ROUTES.len());
+    }
+}

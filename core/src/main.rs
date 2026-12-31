@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{browser::Browser, chat, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
+use bridge_core::{browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -207,17 +207,20 @@ fn handle<S: Read + Write>(
         return reply(&mut stream, 401, "{\"error\":\"the core token is missing or wrong\"}");
     }
 
-    match (method, path) {
-        ("GET", "/core/health") => reply(&mut stream, 200, &status::health()),
-        ("GET", "/core/tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
-        ("POST", "/core/tools/call") => {
+    // The route table is the door's own: a path this core answers is a line in `router::ROUTES`, and one it does not
+    // answer is a 404 that says which ones it does. Phase 1 fills that table with the host's 63 routes.
+    let route = router::match_route(method, path).map(|matched| matched.name);
+    match route {
+        Some("core.health") => reply(&mut stream, 200, &status::health()),
+        Some("core.tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
+        Some("core.call") => {
             let tool = json::field(&body, "tool").unwrap_or_default();
             let (code, answer) = dispatch(&tool, &body, root, waiting, journal, browser, chat);
             reply(&mut stream, code, &answer)
         }
         // The MCP surface: the same tools, the same gate, the same journal, answered as JSON-RPC so an agent cannot
         // tell which core it is talking to except by asking.
-        ("POST", "/mcp") => {
+        Some("core.mcp") => {
             let journal_for_call = std::sync::Arc::clone(journal);
             let waiting_for_call = std::sync::Arc::clone(waiting);
             let root_for_call = root.to_path_buf();
@@ -237,7 +240,7 @@ fn handle<S: Read + Write>(
             });
             reply(&mut stream, answer.status, &answer.body)
         }
-        ("GET", "/core/pending") => {
+        Some("core.pending") => {
             let list = waiting.lock().map(|waiting| waiting.list()).unwrap_or_default();
             let items: Vec<String> = list
                 .iter()
@@ -252,7 +255,7 @@ fn handle<S: Read + Write>(
                 .collect();
             reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
         }
-        ("POST", "/core/pending/answer") => {
+        Some("core.pending.answer") => {
             let id = json::field(&body, "id").unwrap_or_default();
             let allow = json::bool_field(&body, "allow").unwrap_or(false);
             let answer = waiting
@@ -267,7 +270,11 @@ fn handle<S: Read + Write>(
             record(journal, &id, word);
             reply(&mut stream, 200, &format!("{{\"answer\":{}}}", json::quote(word)))
         }
-        _ => reply(&mut stream, 404, "{\"error\":\"no such route\"}"),
+        _ => reply(
+            &mut stream,
+            404,
+            &format!("{{\"error\":\"no such route\",\"served\":{}}}", router::listing()),
+        ),
     }
 }
 
