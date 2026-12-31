@@ -518,6 +518,72 @@ impl Settings {
     }
 }
 
+/// Where the client is, in the host's own order of looking.
+///
+/// The order matters and is the host's: an explicit path first, then a copy beside the executable, then one on the PATH,
+/// then the copy this product installed into its own data directory, then the conventional location the client's own
+/// installer uses. The last two are why an owner who installed the agent once keeps working after an upgrade moved the
+/// executable: the search finds it where it already is rather than asking him to install it again.
+pub fn resolve_client(
+    settings: &Settings,
+    provider: Provider,
+    exe_dir: &std::path::Path,
+    data_dir: &std::path::Path,
+    path_env: Option<&str>,
+    local_app_data: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    if !settings.client_path.trim().is_empty() {
+        let explicit = std::path::PathBuf::from(settings.client_path.trim());
+        if explicit.is_file() {
+            return Some(explicit);
+        }
+    }
+
+    let names: &[&str] = match provider {
+        Provider::Ngrok => &["ngrok.exe", "ngrok"],
+        Provider::Tailscale => &["tailscale.exe", "tailscale"],
+    };
+
+    for name in names {
+        let beside = exe_dir.join(name);
+        if beside.is_file() {
+            return Some(beside);
+        }
+        if let Some(path) = path_env {
+            for directory in path.split(if cfg!(windows) { ';' } else { ':' }) {
+                let directory = directory.trim();
+                if directory.is_empty() {
+                    continue;
+                }
+                let candidate = std::path::Path::new(directory).join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    match provider {
+        Provider::Ngrok => {
+            let managed = data_dir.join("agents").join("ngrok.exe");
+            if managed.is_file() {
+                return Some(managed);
+            }
+            if let Some(base) = local_app_data {
+                let conventional = base.join("ngrok").join("ngrok.exe");
+                if conventional.is_file() {
+                    return Some(conventional);
+                }
+            }
+            None
+        }
+        // Funnel's client is installed by Tailscale itself, beside its own program or on the PATH - and the loop above
+        // has already looked in both. There is no managed copy of it and no conventional folder to guess at, so the
+        // answer here is honestly "not found" rather than a path this code invented.
+        Provider::Tailscale => None,
+    }
+}
+
 /// The tunnel settings out of the host's config file, which is PascalCase and read case-insensitively here because the
 /// host's own binding is case-insensitive.
 pub fn settings_from(config: &str) -> Settings {
@@ -1516,6 +1582,81 @@ mod tests {
             other => panic!("expected a closed tunnel, got {:?}", other),
         }
         assert!(!supervisor.is_running());
+    }
+
+    #[test]
+    fn the_client_is_looked_for_where_the_host_looks_for_it() {
+        let root = std::env::temp_dir().join(format!("bridge-tunnel-client-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let exe_dir = root.join("app");
+        let data_dir = root.join("data");
+        let path_dir = root.join("bin");
+        let local_app_data = root.join("local");
+        for folder in [&exe_dir, &data_dir.join("agents"), &path_dir, &local_app_data.join("ngrok")] {
+            std::fs::create_dir_all(folder).expect("a folder");
+        }
+
+        let mut settings = Settings::default();
+        // Nothing anywhere: the caller is told there is no client rather than being handed a name to fail on later.
+        assert_eq!(
+            resolve_client(&settings, Provider::Ngrok, &exe_dir, &data_dir, None, Some(&local_app_data)),
+            None
+        );
+
+        // The conventional install the agent's own installer makes is found last.
+        std::fs::write(local_app_data.join("ngrok").join("ngrok.exe"), b"x").expect("a client");
+        let found = resolve_client(&settings, Provider::Ngrok, &exe_dir, &data_dir, None, Some(&local_app_data))
+            .expect("the conventional client");
+        assert!(found.ends_with("ngrok.exe"));
+
+        // The copy this product installed into its own data directory wins over the conventional one.
+        std::fs::write(data_dir.join("agents").join("ngrok.exe"), b"x").expect("a client");
+        let found = resolve_client(&settings, Provider::Ngrok, &exe_dir, &data_dir, None, Some(&local_app_data))
+            .expect("the managed client");
+        assert!(found.starts_with(&data_dir), "{}", found.display());
+
+        // One on the PATH wins over both.
+        let path_name = if cfg!(windows) { "ngrok.exe" } else { "ngrok" };
+        std::fs::write(path_dir.join(path_name), b"x").expect("a client");
+        let found = resolve_client(
+            &settings,
+            Provider::Ngrok,
+            &exe_dir,
+            &data_dir,
+            Some(&path_dir.to_string_lossy()),
+            Some(&local_app_data),
+        )
+        .expect("the client on the path");
+        assert!(found.starts_with(&path_dir), "{}", found.display());
+
+        // A copy beside the executable wins over everything, and an explicit path wins over that.
+        std::fs::write(exe_dir.join(path_name), b"x").expect("a client");
+        let found = resolve_client(
+            &settings,
+            Provider::Ngrok,
+            &exe_dir,
+            &data_dir,
+            Some(&path_dir.to_string_lossy()),
+            Some(&local_app_data),
+        )
+        .expect("the client beside the executable");
+        assert!(found.starts_with(&exe_dir), "{}", found.display());
+
+        let explicit = root.join("my-ngrok");
+        std::fs::write(&explicit, b"x").expect("a client");
+        settings.client_path = explicit.to_string_lossy().to_string();
+        let found = resolve_client(
+            &settings,
+            Provider::Ngrok,
+            &exe_dir,
+            &data_dir,
+            Some(&path_dir.to_string_lossy()),
+            Some(&local_app_data),
+        )
+        .expect("the explicit client");
+        assert_eq!(found, explicit);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
