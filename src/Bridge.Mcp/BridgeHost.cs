@@ -409,8 +409,17 @@ public static class BridgeHost
             app.MapOpenAiTools(options);
         }
         var tokenRing = new AdminTokenRing(options.DataDirectory);
+        // The tunnel's own state lives in the core now; this is the host's end of those routes, and the one place that
+        // knows how to tell the core a rotated token.
+        var coreTunnel = new Bridge.Mcp.Core.CoreTunnel(options, tokenRing);
+        // Startup is allowed to block for this one call: it is a single request to a process this host just started, and a
+        // core that does not take the token is a warning worth having before the first dashboard poll rather than after it.
+        var tokenTaken = !coreTunnel.IsConfigured
+                         || coreTunnel.PushAdminTokenAsync(tokenRing.Current).GetAwaiter().GetResult();
+        if (!tokenTaken)
+            logger.LogWarning("The core did not take the admin token; the tunnel routes will answer 401 until it is restarted.");
         if (coreDoor.IsConfigured) logger.LogInformation("Chat writes go through the Rust core at {Url}", options.Core.Url);
-        app.MapBridgeAdmin(options, tokenRing, db, runtime, audit, coreDoor);
+        app.MapBridgeAdmin(options, tokenRing, db, runtime, audit, coreDoor, coreTunnel);
 
         return new BridgeHostResult
         {

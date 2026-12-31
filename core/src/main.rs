@@ -259,6 +259,18 @@ fn handle<S: Read + Write>(
         return reply(&mut stream, 401, "{\"error\":\"the core token is missing or wrong\"}");
     }
     match route {
+        // The host rotates the dashboard's token and hands this core the new value here, over the door that never
+        // rotates: the core token, which the host generates at start. Without this the core would keep accepting the
+        // value it was born with and refuse every admin call after the first rotation - which on these routes reads as
+        // "the state could not be read" while everything is running perfectly.
+        Some("core.admin_token") => {
+            let value = json::field(&body, "token").unwrap_or_default();
+            if value.trim().is_empty() {
+                return reply(&mut stream, 400, "{\"error\":\"no token in the body\"}");
+            }
+            admin.swap(&value);
+            reply(&mut stream, 200, "{\"ok\":true}")
+        }
         Some("core.health") => reply(&mut stream, 200, &status::health()),
         Some("core.tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
         Some("core.call") => {

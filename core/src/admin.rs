@@ -12,16 +12,38 @@ use crate::router;
 use crate::tunnel::Supervisor;
 
 /// The token the dashboard sends in `X-Bridge-Admin-Token`.
-pub struct Token(String);
+///
+/// It is behind a lock because it changes: the host rotates the dashboard's token and tells this core the new value over
+/// the door the core already trusts. A snapshot taken once at start would work for five minutes after the first rotation
+/// and then refuse every admin call, which on these routes reads as "the state could not be read" while everything is
+/// running perfectly.
+pub struct Token(std::sync::RwLock<String>);
 
 impl Token {
     /// Reads `BRIDGE_CORE_ADMIN_TOKEN`. Empty or absent means no admin door.
     pub fn from_environment() -> Token {
-        Token(std::env::var("BRIDGE_CORE_ADMIN_TOKEN").unwrap_or_default())
+        Token(std::sync::RwLock::new(std::env::var("BRIDGE_CORE_ADMIN_TOKEN").unwrap_or_default()))
     }
 
     pub fn configured(&self) -> bool {
-        !self.0.trim().is_empty()
+        !self.read().trim().is_empty()
+    }
+
+    /// The value this door accepts right now.
+    fn read(&self) -> String {
+        self.0.read().map(|value| value.clone()).unwrap_or_default()
+    }
+
+    /// A token with a value, for tests and for a door built without the environment.
+    pub fn from_value(value: &str) -> Token {
+        Token(std::sync::RwLock::new(value.to_string()))
+    }
+
+    /// Take a new value from the host, which is the only caller that can reach the route that does this.
+    pub fn swap(&self, value: &str) {
+        if let Ok(mut held) = self.0.write() {
+            *held = value.trim().to_string();
+        }
     }
 
     /// The comparison is constant-time in the length and in the bytes: a token compared with `==` leaks how much of it
@@ -30,7 +52,8 @@ impl Token {
         if !self.configured() || provided.is_empty() {
             return false;
         }
-        let expected = self.0.as_bytes();
+        let current = self.read();
+        let expected = current.as_bytes();
         let provided = provided.as_bytes();
         if expected.len() != provided.len() {
             return false;
@@ -107,7 +130,7 @@ mod tests {
 
     #[test]
     fn a_token_accepts_only_itself() {
-        let token = Token("the-token".to_string());
+        let token = Token::from_value("the-token");
         assert!(token.accepts("the-token"));
         assert!(!token.accepts("the-toke"));
         assert!(!token.accepts("the-tokenn"));
@@ -116,8 +139,19 @@ mod tests {
     }
 
     #[test]
+    fn a_rotation_swaps_which_token_the_door_accepts() {
+        let token = Token::from_value("first");
+        assert!(token.accepts("first"));
+        token.swap("second");
+        assert!(token.accepts("second"), "the new value is the one that works");
+        assert!(!token.accepts("first"), "the old value stops working when the host says so");
+        token.swap("   ");
+        assert!(!token.configured(), "an empty value is a closed door, not an open one");
+    }
+
+    #[test]
     fn a_core_with_no_admin_token_serves_no_admin_route() {
-        let token = Token(String::new());
+        let token = Token::from_value("");
         assert!(!token.configured());
         assert!(!token.accepts("anything"), "an empty door accepts nobody, including an empty key");
     }

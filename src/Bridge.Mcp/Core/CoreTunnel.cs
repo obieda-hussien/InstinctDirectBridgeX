@@ -1,0 +1,112 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bridge.Core.Configuration;
+using Bridge.Mcp.Admin;
+
+namespace Bridge.Mcp.Core;
+
+/// <summary>
+/// The host's end of the core's tunnel routes.
+///
+/// The core owns the tunnel now: it starts the client, holds the kill-on-close guard, asks the public address whether the
+/// bridge is still there and confirms a stop only when the answer is no. The host keeps the routes the dashboard calls and
+/// asks the core for the tunnel's own state, which is the same split as the chat paths - the host owns the shape, the core
+/// owns the thing being reported.
+///
+/// Two keys, two doors, and neither is optional. The tunnel routes are on the admin door and take the dashboard's token;
+/// handing the core a new dashboard token goes over the core door, which the host generates and which never rotates,
+/// because a door that needs the old key to be given the new one cannot recover from a rotation.
+/// </summary>
+public sealed class CoreTunnel
+{
+    private readonly HttpClient _http;
+    private readonly string _coreToken;
+    private readonly AdminTokenRing _tokens;
+    private readonly TimeSpan _readTimeout;
+    private readonly TimeSpan _commandTimeout;
+
+    public CoreTunnel(BridgeOptions options, AdminTokenRing tokens, HttpMessageHandler? handler = null)
+    {
+        _tokens = tokens;
+        _coreToken = options.Core.Token;
+        _readTimeout = TimeSpan.FromSeconds(Math.Max(3, options.Core.TimeoutSeconds));
+        // A start waits for the client to report an address - forty-five seconds by the machine's own setting - and a stop
+        // waits for the address to be asked afterwards. A timeout shorter than those would report a failure that is only
+        // the host being impatient.
+        _commandTimeout = TimeSpan.FromSeconds(Math.Max(90, options.Core.TimeoutSeconds + 60));
+
+        var usable = !string.IsNullOrWhiteSpace(options.Core.Url)
+                     && !string.IsNullOrWhiteSpace(_coreToken)
+                     && Uri.TryCreate(options.Core.Url, UriKind.Absolute, out var uri)
+                     && uri.Scheme == Uri.UriSchemeHttp;
+        IsConfigured = usable;
+        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        _http.BaseAddress = new Uri((usable ? options.Core.Url.TrimEnd('/') : "http://127.0.0.1:9") + "/");
+    }
+
+    public bool IsConfigured { get; }
+
+    /// <summary>What the core says about the tunnel, or the sentence saying why it could not be read.</summary>
+    public Task<CoreAnswer> StatusAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Get, "admin/tunnel", null, _readTimeout, cancellationToken);
+
+    /// <summary>Open the tunnel. The answer carries the public address, or the client's own words for why not.</summary>
+    public Task<CoreAnswer> StartAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/tunnel/start", null, _commandTimeout, cancellationToken);
+
+    /// <summary>Stop the tunnel, confirmed by the public address no longer answering.</summary>
+    public Task<CoreAnswer> StopAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/tunnel/stop", null, _commandTimeout, cancellationToken);
+
+    /// <summary>
+    /// Tell the core the dashboard token it should accept, over the door that never rotates. Called when the ring rotates;
+    /// a core that keeps the value it was born with would refuse every admin call five minutes later, which reads as a
+    /// tunnel that cannot be read rather than a token that went stale.
+    /// </summary>
+    public async Task<bool> PushAdminTokenAsync(string token, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(token)) return false;
+        var answer = await SendAsync(HttpMethod.Post, "admin/token", new JsonObject { ["token"] = token },
+            _readTimeout, cancellationToken, useAdminToken: false);
+        return answer.Ok;
+    }
+
+    private async Task<CoreAnswer> SendAsync(HttpMethod method, string path, JsonObject? body, TimeSpan timeout,
+        CancellationToken cancellationToken, bool useAdminToken = true)
+    {
+        if (!IsConfigured) return CoreAnswer.Fail("the Rust core is not running, so the tunnel is not served here");
+
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        if (useAdminToken) request.Headers.Add("X-Bridge-Admin-Token", _tokens.Current);
+        else request.Headers.Add("X-Bridge-Core-Token", _coreToken);
+
+        using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        clock.CancelAfter(timeout);
+        try
+        {
+            using var response = await _http.SendAsync(request, clock.Token);
+            var text = await response.Content.ReadAsStringAsync(clock.Token);
+            JsonNode? answer;
+            try { answer = JsonNode.Parse(text); }
+            catch (JsonException) { return CoreAnswer.Fail("the core answered with something that is not JSON"); }
+
+            if (answer is JsonObject obj)
+            {
+                if (obj["error"] is JsonNode error && error.GetValueKind() == JsonValueKind.String)
+                    return CoreAnswer.Fail(error.GetValue<string>());
+                return new CoreAnswer(true, obj.DeepClone(), null);
+            }
+            return CoreAnswer.Fail("the core answered with something that is not an answer");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return CoreAnswer.Fail("the Rust core did not answer in time");
+        }
+        catch (HttpRequestException)
+        {
+            return CoreAnswer.Fail("the Rust core is not answering");
+        }
+    }
+}

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bridge.Core.Configuration;
 using Bridge.Core.Contracts;
 using Bridge.Core.Data;
@@ -83,7 +84,8 @@ public static class AdminEndpoints
     }
 
     public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, AdminTokenRing tokens,
-        BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null)
+        BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null,
+        Bridge.Mcp.Core.CoreTunnel? coreTunnel = null)
     {
         var prefix = options.Server.AdminPath.TrimEnd('/');
         var group = app.MapGroup(prefix);
@@ -626,19 +628,50 @@ public static class AdminEndpoints
 
         // ---- tunnel: the only switch that makes this machine reachable from the internet ----
 
-        group.MapGet("/tunnel", () =>
+        group.MapGet("/tunnel", async () =>
         {
             var tunnel = app.Services.GetRequiredService<TunnelService>();
             var state = app.Services.GetRequiredService<TunnelState>();
+            // The tunnel's own state is the core's now: it holds the client, the guard and the health watch. The host keeps
+            // this route and the twenty fields around it, because most of them describe the machine rather than the tunnel -
+            // the stored token, the pinned agent version, the certificate, the configured hostname.
+            string? stateError = null;
+            bool running = state.IsRunning;
+            string? publicUrl = state.PublicUrl;
+            string? startedAt = state.StartedAt?.ToString("O");
+            string? lastError = state.LastError;
+            bool crashGuard = state.CrashGuardActive;
+            bool answering = state.Reachable;
+            if (coreTunnel is { IsConfigured: true })
+            {
+                var answer = await coreTunnel.StatusAsync();
+                if (answer.Ok && answer.Data?["state"] is JsonObject tunnelState)
+                {
+                    running = tunnelState["running"]?.GetValue<bool>() ?? false;
+                    publicUrl = tunnelState["publicUrl"]?.GetValue<string>();
+                    startedAt = tunnelState["startedAt"]?.GetValue<string>();
+                    lastError = tunnelState["lastError"]?.GetValue<string>();
+                    crashGuard = tunnelState["crashGuard"]?.GetValue<bool>() ?? false;
+                    answering = tunnelState["reachable"]?.GetValue<bool>() ?? false;
+                }
+                else
+                {
+                    // A core that does not answer is not a tunnel that is down. The window shows this sentence beside a
+                    // state it can no longer vouch for, rather than a stopped tunnel that reads as "your machine is off
+                    // the internet" when nobody knows that.
+                    stateError = answer.Error ?? "the core did not say what state the tunnel is in";
+                }
+            }
             var thumbprint = options.Server.RequireHttps
                 ? CertificateStore.Thumbprint(BridgePaths.CertificateDirectory(options.DataDirectory))
                 : null;
             return Results.Json(new
             {
-                Running = state.IsRunning,
-                PublicUrl = state.PublicUrl,
-                StartedAt = state.StartedAt?.ToString("O"),
-                LastError = state.LastError,
+                Running = running,
+                PublicUrl = publicUrl,
+                StartedAt = startedAt,
+                LastError = lastError,
+                CoreStateError = stateError,
                 EnabledInConfig = options.Tunnel.Enabled,
                 OriginPort = options.Tunnel.OriginPort,
                 ClientFound = tunnel.ClientAvailable,
@@ -651,9 +684,9 @@ public static class AdminEndpoints
                 TokenConfigured = tunnel.IsConfigured,
                 ConfigurationHint = tunnel.IsConfigured ? null : tunnel.ConfigurationHint,
                 CertificateThumbprint = thumbprint,
-                ReachableFromInternet = state.IsRunning && state.PublicUrl is not null,
-                CrashGuardActive = state.CrashGuardActive,
-                AddressAnswering = state.Reachable
+                ReachableFromInternet = running && publicUrl is not null,
+                CrashGuardActive = crashGuard,
+                AddressAnswering = answering
             });
         });
 
@@ -702,12 +735,17 @@ public static class AdminEndpoints
 
         // A new admin token, without a restart and without logging out the window that asks for it: the old
         // value stays answerable for a five minute overlap. The journal says a rotation happened, never a value.
-        group.MapPost("/token/rotate", () =>
+        group.MapPost("/token/rotate", async () =>
         {
             tokens.Rotate();
+            // The core is holding a snapshot of the old value. Tell it the new one now, over the door that never rotates,
+            // or every admin call after the overlap would be refused - which on these routes reads as a tunnel that cannot
+            // be read rather than a token that went stale.
+            var pushed = coreTunnel is null || await coreTunnel.PushAdminTokenAsync(tokens.Current);
             audit.Record("dashboard", "admin_token", "rotated",
-                detail: "a new admin token was written; the previous one is valid for five more minutes");
-            return Results.Json(new { rotated = true, overlapMinutes = (int)tokens.Overlap.TotalMinutes });
+                detail: "a new admin token was written; the previous one is valid for five more minutes"
+                        + (pushed ? "" : ", and the core did not take it"));
+            return Results.Json(new { rotated = true, overlapMinutes = (int)tokens.Overlap.TotalMinutes, coreNotified = pushed });
         });
 
         group.MapPost("/tunnel/token", (TunnelTokenRequest request) =>
@@ -786,12 +824,29 @@ public static class AdminEndpoints
 
         group.MapPost("/tunnel/start", async () =>
         {
+            // The core owns the tunnel. The host asks it and relays the answer, including the sentence when it fails - a
+            // start that says "ok" while nothing opened is the one thing this route must never do.
+            if (coreTunnel is { IsConfigured: true })
+            {
+                var answer = await coreTunnel.StartAsync();
+                if (!answer.Ok)
+                    return Results.Json(new { Ok = false, PublicUrl = (string?)null, Error = answer.Error,
+                        AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) }, statusCode: 502);
+                var url = answer.Data?["publicUrl"]?.GetValue<string>();
+                var state = app.Services.GetRequiredService<TunnelState>();
+                if (!string.IsNullOrWhiteSpace(url)) state.MarkStarted(url!);
+                audit.Record("dashboard", "tunnel", "started", target: url,
+                    detail: "the core opened the tunnel: the machine is reachable from the internet");
+                return Results.Json(new { Ok = true, PublicUrl = url, Error = (string?)null,
+                    AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) });
+            }
+
             var tunnel = app.Services.GetRequiredService<TunnelService>();
-            var (ok, url, error) = await tunnel.StartAsync(CancellationToken.None);
+            var (ok, url2, error) = await tunnel.StartAsync(CancellationToken.None);
             // Connecting is one decision about one session of exposure. It used to also record "reconnect me
             // after a restart", which is how a public address came back with nobody at the keyboard; that
             // record is no longer written here, and nothing reads it to start anything.
-            return Results.Json(new { Ok = ok, PublicUrl = url, Error = error, AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) },
+            return Results.Json(new { Ok = ok, PublicUrl = url2, Error = error, AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) },
                 statusCode: ok ? 200 : 502);
         });
 
@@ -835,6 +890,28 @@ public static class AdminEndpoints
 
         group.MapPost("/tunnel/stop", async () =>
         {
+            if (coreTunnel is { IsConfigured: true })
+            {
+                var answer = await coreTunnel.StopAsync();
+                var stateNow = app.Services.GetRequiredService<TunnelState>();
+                var okNow = answer.Ok;
+                if (okNow) stateNow.MarkStopped();
+                audit.Record("dashboard", "tunnel", okNow ? "stopped" : "stop-unconfirmed",
+                    detail: okNow
+                        ? "the core stopped the tunnel and the public address no longer answers"
+                        : "the stop could not be confirmed: " + (answer.Error ?? "no answer from the core"));
+                return Results.Json(new
+                {
+                    Ok = okNow,
+                    Error = answer.Error,
+                    Running = stateNow.IsRunning,
+                    PublicUrl = stateNow.PublicUrl,
+                    Note = okNow
+                        ? "the tunnel client was killed and the public address no longer answers"
+                        : "the stop could not be confirmed - treat this machine as still exposed"
+                }, statusCode: okNow ? 200 : 500);
+            }
+
             var tunnel = app.Services.GetRequiredService<TunnelService>();
             var (ok, error) = await tunnel.StopAsync(CancellationToken.None);
             var state = app.Services.GetRequiredService<TunnelState>();

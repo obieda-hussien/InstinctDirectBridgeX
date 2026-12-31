@@ -46,6 +46,10 @@ pub const ROUTES: &[Route] = &[
     Route { method: "GET", pattern: "/admin/tunnel", name: "admin.tunnel" },
     Route { method: "POST", pattern: "/admin/tunnel/start", name: "admin.tunnel.start" },
     Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },
+    // Not an admin route, on purpose: this one is the host's own door, authenticated by the core token, because its whole
+    // job is to replace the value the admin door accepts. A door that needs the old key to be given the new one cannot
+    // recover from a rotation.
+    Route { method: "POST", pattern: "/admin/token", name: "core.admin_token" },
 ];
 
 /// Matches a request against the table. A path segment that starts with `{` in the pattern captures the request's
