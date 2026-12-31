@@ -3,12 +3,14 @@
 //! The binary is a door in front of this; the library is what a test can hold without opening a socket.
 
 pub mod base64;
+pub mod browser;
 pub mod filesystem;
 pub mod gate;
 pub mod journal;
 pub mod json;
 pub mod mcp;
 pub mod pending;
+pub mod pipe;
 pub mod sha256;
 pub mod shell;
 pub mod process;

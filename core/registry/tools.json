@@ -369,6 +369,216 @@
         "stopped"
       ],
       "ported": true
+    },
+    {
+      "name": "browser.status",
+      "summary": "Whether a browser with the bridge extension is connected, and which extension versions have said hello. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": [
+        "connected",
+        "extensions",
+        "requests",
+        "note"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.open",
+      "summary": "Opens a URL in a new tab in the connected browser and waits for it to finish loading.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ]
+      },
+      "returns": [
+        "tabId",
+        "url",
+        "title"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.read",
+      "summary": "Reads a tab: its title, URL, the visible text, and the links, buttons and fields it found. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returns": [
+        "tabId",
+        "title",
+        "url",
+        "text",
+        "links",
+        "buttons",
+        "fields"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.tabs",
+      "summary": "Lists the open windows and their tabs in the connected browser, with ids that browser.read accepts. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": [
+        "windows",
+        "tabs"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.click",
+      "summary": "Clicks the element a selector names in a tab, after scrolling it into view. Asks the owner first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "selector"
+        ]
+      },
+      "returns": [
+        "clicked",
+        "tabId",
+        "selector"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.type",
+      "summary": "Types into the field a selector names in a tab and, when asked, submits the form. Asks the owner first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "selector",
+          "text"
+        ]
+      },
+      "returns": [
+        "typed",
+        "tabId",
+        "selector",
+        "submitted"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.download",
+      "summary": "Asks the connected browser to download a URL to its download folder. Asks the owner first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ]
+      },
+      "returns": [
+        "started",
+        "filename"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.scroll",
+      "summary": "Scrolls a tab: to the element a selector names, or by a number of pixels, or one screen. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "by": {
+            "type": "integer"
+          },
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returns": [
+        "scrolled",
+        "y",
+        "atEnd"
+      ],
+      "ported": true
+    },
+    {
+      "name": "browser.hover",
+      "summary": "Moves the pointer over the element a selector names, which is how a menu opens. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "selector"
+        ]
+      },
+      "returns": [
+        "hovered",
+        "tabId",
+        "selector"
+      ],
+      "ported": true
     }
   ]
 }

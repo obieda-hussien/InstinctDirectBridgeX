@@ -29,10 +29,10 @@ can tell what is ported from what is planned without reading a diff.
   when asked). All of them inside one root: the core writes in `<data>/files` and has no way out of it. That is a
   narrower jail than the .NET host's, on purpose, until the core takes the host's place and the roots become the owner's
   policy rather than the core's.
-- **Two tools.** `bridge.status` - what this machine is, and whether the bridge is answering - and
-  `filesystem.write_text`, which writes inside one root and has no way out of it: `..`, an absolute path, a drive letter
-  or a symlink pointing outside all end at the same refusal, and a path that cannot be written is refused *before* the
-  owner is asked about it.
+- **The jail.** `bridge.status` - what this machine is, and whether the bridge is answering - is the first tool of the
+  port. `filesystem.write_text` was the second, and the rule it set holds for the whole group: `..`, an absolute path, a
+  drive letter or a symlink pointing outside all end at the same refusal, and a path that cannot be written is refused
+  *before* the owner is asked about it.
 - **The gate's decision.** `core/src/gate.rs` answers one question for a call - run it now, or refuse it once and ask
   the owner - from `core/registry/gate.json`, the file the .NET host is tested against too. Seven tests: a write asks,
   a read never does, a delete asks wherever it appears, a launcher is looked through to the verb behind it, and a line
@@ -42,6 +42,14 @@ can tell what is ported from what is planned without reading a diff.
   hash is SHA-256 written in the crate (`core/src/sha256.rs`, checked against the published vectors), because a hash in
   an audit chain should be readable in the repository that relies on it. Nothing about the arguments is written: an
   audit line that quotes what an agent was doing becomes a copy of the owner's data in a second place.
+- **The browser, through the native-host pipe that already exists.** `core/src/pipe.rs` is a Windows named pipe written
+  against `CreateNamedPipeW` and four neighbours, because this crate carries no dependencies; `core/src/browser.rs` is
+  the controller and the nine browser tools. The two names are the host's own - `instinct-bridge-browser` for what the
+  extension says, `instinct-bridge-browser-commands` for what the bridge asks - so the protocol is the same one, byte
+  for byte, and an agent cannot tell which core answered. The ACL is `D:(A;;GA;;;OW)`: the owner of the object and
+  nobody else, which is the host's `CurrentUserOnly` by another name. `browser.click`, `browser.type` and
+  `browser.download` ask the owner first, because they change something out there; the rest are reads. A selector that
+  matched nothing is an error, not a quiet success.
 - **The split, said out loud.** A tool this core does not carry answers `404 {"error":"not in this core","tool":...}`,
   and a tool registered but not implemented answers `501`. Neither is an empty success: a caller has to be able to tell
   where a call went, or the split is a rumour.
@@ -49,11 +57,14 @@ can tell what is ported from what is planned without reading a diff.
 ## The order of the port
 
 1. `bridge.status` - done.
-2. filesystem - `write_text` done, the rest of the group next
-3. shell
-4. process
-5. browser, through the native-host pipe that already exists
-6. chat
+2. filesystem - done, twelve tools.
+3. shell - done.
+4. process - done, three tools.
+5. browser, through the native-host pipe that already exists - done, nine tools.
+6. chat - next.
+
+Twenty-five tools are served by this core today. The browser was the slow one, as expected: the pipe protocol had to be
+rebuilt without a package to carry it.
 
 Everything not yet ported is served by the .NET host. Features keep shipping on the .NET side while the port is in
 flight; nothing already ported gets a second implementation.
