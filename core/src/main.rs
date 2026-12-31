@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{admin, browser::Browser, chat, router, tls, filesystem, gate::Decision, journal::Journal, json, notes, pending::{Answer, Waiting}, process, queue, registry, shell, status, time};
+use bridge_core::{admin, browser::Browser, chat, db::Db, router, tls, filesystem, gate::Decision, journal::Journal, json, notes, pending::{Answer, Waiting}, process, queue, registry, shell, status, tasks, time};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -1033,6 +1033,27 @@ fn run(
                 None => format!(
                     "{{\"ok\":false,\"error\":{}}}",
                     json::quote(refusal.as_deref().unwrap_or("the answer was not written"))
+                ),
+            }
+        }
+        // The tasks store, as tools. The rows are the host's table, read and written through the same database file and
+        // the same settings; what moved is who owns them. The runner still lives in the host - the work is a tool call,
+        // and the tools are there - but a task's state is this store's to say.
+        name if name.starts_with("tasks.") => {
+            let db = Db::at(chat.data_directory().join("bridge.db"));
+            match name {
+                "tasks.list" => {
+                    let limit = json::number_field(body, "limit").map(|value| value as i64).unwrap_or(50);
+                    let state = json::field(body, "state");
+                    tasks::tool_list(&db, limit, state.as_deref())
+                }
+                "tasks.status" => tasks::tool_status(&db, &json::field(body, "task_id").unwrap_or_default()),
+                "tasks.result" => tasks::tool_result(&db, &json::field(body, "task_id").unwrap_or_default()),
+                // The write tools are the host's until the runner's own writes move. A table with two writers loses one
+                // of them, and this port exists to remove that, not to add a second one beside the runner.
+                _ => format!(
+                    "{{\"ok\":false,\"error\":{}}}",
+                    json::quote(&format!("{} is the host's until the task runner's writes move: this core reads the task store", name))
                 ),
             }
         }

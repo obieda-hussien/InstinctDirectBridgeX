@@ -789,6 +789,71 @@
         "notes"
       ],
       "ported": true
+    },
+    {
+      "name": "tasks.list",
+      "summary": "Recent durable tasks, newest first, optionally narrowed to one state. A task is a tool call that was written down before it ran, so a dropped connection leaves a row with a state rather than a gap.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returns": [
+        "count",
+        "tasks"
+      ],
+      "ported": true
+    },
+    {
+      "name": "tasks.status",
+      "summary": "State, attempts, checkpoint and error for one task, plus its step rows. This is the authoritative answer for a task started asynchronously.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "task_id"
+        ]
+      },
+      "returns": [
+        "task",
+        "steps"
+      ],
+      "ported": true
+    },
+    {
+      "name": "tasks.result",
+      "summary": "The recorded result of a finished task. Evidence retrieval: nothing is recomputed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "task_id"
+        ]
+      },
+      "returns": [
+        "task_id",
+        "state",
+        "result",
+        "error"
+      ],
+      "ported": true
     }
   ]
 }
