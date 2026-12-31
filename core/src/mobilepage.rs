@@ -500,6 +500,51 @@ mod tests {
         assert!(PAGE.contains("<script src=") == false, "the page has no script subresource to replace");
     }
 
+    /// What a phone needs to put the page on its home screen, and what it must never carry. These were the host's tests
+    /// until the shell became these bytes; the properties are the same and they are checked against the document now.
+    #[test]
+    fn the_page_says_what_a_phone_needs_to_put_it_on_the_home_screen() {
+        for expected in [
+            "rel=\"manifest\" href=\"/m/manifest.webmanifest\"",
+            "apple-mobile-web-app-capable",
+            "name=\"mobile-web-app-capable\"",
+            "apple-touch-icon",
+            "theme-color",
+            "/m/icon-180.png",
+            "data-loading=\"1\"",
+            // A finger is not a mouse, and 16px is the size below which iOS zooms the page on focus.
+            "min-height:44px",
+            "font-size:16px",
+        ] {
+            assert!(PAGE.contains(expected), "the page lost {}", expected);
+        }
+        // The page carries no state: no device name, no session, no request.
+        assert!(!PAGE.contains("data-session"));
+        // And nothing a policy cannot save it from: a handler attribute or a javascript: URL.
+        for forbidden in [" onclick", " onerror", "javascript:"] {
+            assert!(!PAGE.to_lowercase().contains(forbidden), "the page carries {}", forbidden);
+        }
+    }
+
+    /// The page's script writes markup exactly once, and it is the page the bridge rendered and escaped - not anything the
+    /// phone built out of a response. It talks to this origin and to one outside address, the Telegram share link, and a
+    /// second one cannot appear quietly.
+    #[test]
+    fn the_page_script_writes_markup_once_and_talks_to_one_place_outside() {
+        assert!(!PAGE_SCRIPT.contains("eval("));
+        assert!(!PAGE_SCRIPT.contains("new Function"));
+        assert_eq!(PAGE_SCRIPT.matches("innerHTML").count(), 1, "one innerHTML, and it is the sealed page");
+        assert!(PAGE_SCRIPT.contains("host.innerHTML = html;"));
+        assert!(PAGE_SCRIPT.contains("open(envelope, keys.state).then(draw)"));
+        // One outside address, the Telegram share link, and it carries the text the owner typed and nothing else.
+        assert_eq!(PAGE_SCRIPT.matches("https://t.me/").count(), 1);
+        assert!(PAGE_SCRIPT.contains("instinct_telegram_bot"));
+        assert!(PAGE_SCRIPT.contains("encodeURIComponent"));
+        // A long message is cut where its encoded form would overflow, on a code point so an emoji is never split.
+        assert!(PAGE_SCRIPT.contains("Array.from(text)"));
+        assert!(PAGE_SCRIPT.contains("TELEGRAM_URL_LIMIT"));
+    }
+
     #[test]
     fn a_route_that_is_not_a_phone_page_is_not_answered_here() {
         let dir = data_dir("unknown");

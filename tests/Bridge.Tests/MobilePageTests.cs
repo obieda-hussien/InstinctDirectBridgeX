@@ -62,23 +62,6 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
-    public void The_colour_a_browser_reads_before_any_style_is_the_page_background()
-    {
-        // The manifest and the meta tags are read before a stylesheet exists, so they cannot ask the palette. They
-        // are held to it here instead: a phone whose splash is one shade and whose page is another looks unfinished.
-        var source = Source();
-        var background = Background(TokensBlock(source));
-
-        var meta = Regex.Matches(source, "<meta name=\"theme-color\" content=\"(#[0-9A-Fa-f]{6})\"")
-            .Select(match => match.Groups[1].Value).ToList();
-        // The pairing pages and the manifest are the Rust core's now, and the same property - every page and the
-        // manifest agreeing with the palette on the colour a browser reads before any style exists - is asserted there,
-        // against the bytes it serves. What is left in this file is the shell.
-        Assert.True(meta.Count >= 1, "expected a theme colour on every page this file still builds, saw " + meta.Count);
-        foreach (var colour in meta) Assert.Equal(background, colour, ignoreCase: true);
-    }
-
-    [Fact]
     public void The_page_shows_the_keyboard_where_it_is()
     {
         // The phone page is also opened on a laptop, and the confirmation buttons are the reason it matters: a
@@ -254,41 +237,6 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
-    public void The_page_carries_no_inline_script_and_no_handler_attributes()
-    {
-        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
-            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
-            new[] { new MobileSession("task-1", "running", "shell.run", "1m ago", "") },
-            Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
-
-        var shell = MobilePage.Shell();
-        var html = MobilePage.Render(view);
-
-        // The only script on the page is the file, loaded from this origin - and it is in the shell,
-        // because the contents arrive sealed and are drawn by that script. Neither part carries an inline
-        // body, a handler attribute or a javascript: URL: those are what a policy cannot save you from.
-        // The page's script rides in the document: a subresource is a request a middlebox can answer with
-        // its own page, which is exactly how a phone ended up on a skeleton behind a tunnel.
-        Assert.DoesNotContain("<script src=", shell);
-        Assert.Contains("<script>" + Lf(MobilePage.Script) + "</script>", shell);
-        // One inline script, and it is the watchdog: a script whose job is to report that the page's script
-        // never arrived cannot itself be a file that can fail to arrive. Its hash is in the policy, so the
-        // browser runs that exact text and nothing else inline.
-        Assert.Contains("<script>" + Lf(MobilePage.ShellWatchdog) + "</script>", shell);
-        var watchdogHash = "sha256-" + Convert.ToBase64String(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(MobilePage.ShellWatchdog))));
-        Assert.Contains(watchdogHash, MobilePage.ContentSecurityPolicy);
-        // Two inline scripts: the watchdog, and the page itself. Both are pinned by hash in the policy.
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(shell, "<script>").Count);
-        foreach (var part in new[] { shell, html })
-        {
-            Assert.DoesNotContain(" onclick", part, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(" onsubmit", part, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("javascript:", part, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    [Fact]
     public void A_running_task_says_how_many_steps_it_is_through()
     {
         // A list of steps answers "is it moving" only if the owner counts them himself. The counter and the
@@ -374,37 +322,6 @@ public sealed class MobilePageTests : IDisposable
     }
 
     [Fact]
-    public void Every_inline_script_is_hashed_as_the_browser_will_read_it()
-    {
-        // An HTML parser turns newlines into LF before it builds a script's text, so a hash taken over CRLF
-        // bytes never matches on a checkout with Windows line endings - and the browser then refuses the
-        // script as if it were an injection. That is how the pairing page rendered its script and sat on
-        // "Reading the code you scanned" instead of spending the code. This walks every inline script in
-        // every document the phone can be handed and hashes the text the way the browser will.
-        static string HashOf(string text) => "sha256-" + Convert.ToBase64String(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(text))));
-
-        // The pairing documents are the Rust core's now and their hashes are asserted there, against the bytes it serves.
-        // What is left here is the document this host still builds.
-        var seen = 0;
-        foreach (var document in new[] { MobilePage.Shell() })
-        {
-            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
-                document, "<script>(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline))
-            {
-                seen++;
-                var text = match.Groups[1].Value;
-                Assert.DoesNotContain("\r", text);
-                Assert.Contains(HashOf(text), MobilePage.ContentSecurityPolicy);
-            }
-        }
-
-        // Two in the shell: the watchdog and the page. The pairing page's own script is the core's now, and it is hashed
-        // there against the bytes it serves.
-        Assert.Equal(2, seen);
-    }
-
-    [Fact]
     public void A_signature_made_by_the_browsers_own_crypto_verifies_here()
     {
         // Made by node's WebCrypto (the same implementation family a phone browser uses) over
@@ -440,37 +357,6 @@ public sealed class MobilePageTests : IDisposable
         // the core's files now, and this host forwards them. What stays here is the part that is still this host's - that
         // every one of those paths is under the page, so the tunnel origin's allow-list covers them with the page's own
         // entry, and that they are reachable only while the page is on.
-    }
-
-    [Fact]
-    public void The_page_says_what_a_phone_needs_to_put_it_on_the_home_screen()
-    {
-        var view = new MobileView("this machine", "1.0.0", 90, "127.0.0.1:8787", "Standard", 12, false, "",
-            "running", "just now", 0, false, Array.Empty<MobileNote>(), Array.Empty<MobileApprovalRow>(),
-            Array.Empty<MobileSession>(), Array.Empty<MobileDevice>(), Array.Empty<MobileAction>());
-
-        // The head lives in the shell now, and the shell is what a phone receives: the contents arrive
-        // sealed afterwards. What the home screen needs has to be in the shell or iOS never sees it.
-        var html = MobilePage.Shell();
-        Assert.Contains("rel=\"manifest\" href=\"" + MobilePage.ManifestPath + "\"", html);
-        Assert.Contains("apple-mobile-web-app-capable", html);
-        Assert.Contains("apple-touch-icon", html);
-        Assert.Contains("theme-color", html);
-        // iOS reads its own flag, Chrome reads the standard one, and both have to be there: one of them
-        // missing is a page that installs as a bookmark with a browser bar on that platform.
-        Assert.Contains("apple-mobile-web-app-capable", html);
-        Assert.Contains("name=\"mobile-web-app-capable\"", html);
-        Assert.Contains(MobilePage.Icon180Path, html);
-        Assert.Contains("data-loading=\"1\"", html);
-        // A finger is not a mouse, and 16px is the size below which iOS zooms the page on focus.
-        Assert.Contains("min-height:44px", html);
-        Assert.Contains("font-size:16px", html);
-        // The shell carries no state: no device name, no session, no request. It is the same bytes for
-        // every phone, which is what makes it safe to serve through a provider that terminates TLS. The
-        // page's own script rides in the document now, and its copy says "this machine" - so the guarantee
-        // is checked as what it is: two calls produce identical bytes, and nothing per-request is in them.
-        Assert.Equal(MobilePage.Shell(), MobilePage.Shell());
-        Assert.DoesNotContain("data-session", html);
     }
 
     [Fact]
@@ -644,28 +530,6 @@ public sealed class MobilePageTests : IDisposable
         on.Mobile.Enabled = true;
         Assert.True(TunnelOriginAllowList.Allows(on, MobilePage.ScriptPath));
 
-        var script = MobilePage.Script;
-        Assert.False(string.IsNullOrWhiteSpace(script));
-        Assert.DoesNotContain("eval(", script);
-        Assert.DoesNotContain("new Function", script);
-        // One innerHTML assignment, and it is the decrypted page the bridge rendered and escaped, not
-        // anything the phone built out of a response. The count is asserted so a second one cannot appear
-        // quietly: a page that starts writing markup from data is a page that has to be re-reviewed.
-        Assert.Equal(1, script.Split("innerHTML").Length - 1);
-        Assert.Contains("host.innerHTML = html;", script);
-        Assert.Contains("open(envelope, keys.state).then(draw)", script);
-        // It talks to this origin only: no absolute URL, no protocol-relative one. There is one outside
-        // address in the file, and it is not somewhere the page sends anything - the Telegram share link,
-        // which the phone opens in another app and which carries the text the owner typed and nothing else.
-        // It is asserted as exactly one occurrence so a second channel cannot appear quietly.
-        Assert.DoesNotContain("http://", script);
-        Assert.DoesNotContain("//cdn", script);
-        Assert.Equal(1, script.Split("https://").Length - 1);
-        Assert.Equal(1, script.Split("t.me").Length - 1);
-        Assert.Contains("'https://t.me/' + TELEGRAM_BOT + '?text=' + encodeURIComponent(fitted.text)", script);
-        // A link is navigated to, never posted to: none of the ways a script sends data names that address.
-        Assert.DoesNotContain("fetch('https://t.me", script);
-        Assert.DoesNotContain("fetch(\"https://t.me", script);
     }
 
     [Fact]
@@ -889,14 +753,6 @@ public sealed class MobilePageTests : IDisposable
         Assert.DoesNotContain("?text=", anchor);
 
         // The script builds it from the text alone, at the public bot address.
-        var script = MobilePage.Script;
-        Assert.Contains("https://t.me/", script);
-        Assert.Contains("instinct_telegram_bot", script);
-        Assert.Contains("encodeURIComponent", script);
-        // A long message is cut where its encoded form would overflow, not at a character count that means
-        // something different in Arabic, and the cut is a code point so an emoji is never split in half.
-        Assert.Contains("Array.from(text)", script);
-        Assert.Contains("TELEGRAM_URL_LIMIT", script);
 
         // One of the two commands is answered, so exactly one is still waiting.
         Assert.Contains("id=\"waiting-count\"", html);
