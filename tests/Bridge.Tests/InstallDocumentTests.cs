@@ -207,6 +207,26 @@ public class InstallDocumentTests : IDisposable
     }
 
     [Fact]
+    public void The_plain_text_summary_carries_the_header_the_four_questions_and_no_secret()
+    {
+        // What an agent can actually read when a free tunnel answers the long document with its own HTML.
+        var summary = Bridge.Mcp.Public.InstallDocument.Summary("https://example.test", new Bridge.Mcp.Runtime.TunnelState());
+
+        Assert.Contains(Bridge.Core.Runtime.BridgeIdentity.DisplayName, summary.Split('\n')[0]);   // the name, from the constant
+        Assert.Contains("ngrok-skip-browser-warning", summary);
+        Assert.Contains("https://example.test/mcp", summary);
+        Assert.Contains("Can you do these four things", summary);
+        Assert.Contains("never say you are connected", summary.Replace("Never", "never"));
+        // Nothing a public reader should not have: no token, no code, no path, no count.
+        Assert.DoesNotContain("access_token=", summary);
+        Assert.DoesNotContain("dashboard.token", summary);
+        Assert.DoesNotContain("C:\\", summary);
+        // Short enough to be the fallback, and the long document is still named.
+        Assert.True(summary.Length < 2600, "the summary is " + summary.Length + " characters");
+        Assert.Contains("/install.md", summary);
+    }
+
+    [Fact]
     public void The_document_tells_an_agent_how_often_to_look_at_the_queue()
     {
         // The same instruction the paste-ready prompt carries, where an agent that follows this document

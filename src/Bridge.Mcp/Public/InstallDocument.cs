@@ -19,6 +19,17 @@ public static class InstallDocument
 {
     public const string Path = "/install.md";
 
+    /// <summary>
+    /// The same facts, short, as plain text.
+    ///
+    /// It exists because a free tunnel answers a request that does not look like a browser with its own warning
+    /// page - HTTP 200, HTML, no setup text at all - and the one document whose whole job is to onboard an agent
+    /// was therefore the least reliable route in. A text/plain body is not always exempt from that either, so this
+    /// carries the header line first and the essentials only: it is what an agent can read when the long document
+    /// comes back as somebody else's HTML.
+    /// </summary>
+    public const string SummaryPath = "/install.txt";
+
     public static void MapInstallDocument(this WebApplication app, BridgeOptions options, TunnelState tunnel)
     {
         app.MapGet(Path, (HttpContext context) =>
@@ -27,7 +38,60 @@ public static class InstallDocument
             context.Response.Headers.CacheControl = "no-store";
             return Results.Text(Build(origin, tunnel), "text/markdown; charset=utf-8");
         });
+
+        app.MapGet(SummaryPath, (HttpContext context) =>
+        {
+            var origin = Origin(context, options, tunnel);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Text(Summary(origin, tunnel), "text/plain; charset=utf-8");
+        });
     }
+
+    /// <summary>
+    /// The short version. Every line here is already public on the long document: nothing about the machine, no
+    /// schema, no tool count, no path, no secret. It is shorter, not wider.
+    /// </summary>
+    internal static string Summary(string origin, TunnelState tunnel) => """
+        __PRODUCT__ - connect an agent to this machine
+        ==========================================================
+
+        Read this first: if a tunnel is in front of this machine, send this header on every request.
+        Without it a free ngrok tunnel answers with its own warning page instead of the bridge's answer.
+
+            ngrok-skip-browser-warning: true
+
+        origin: __ORIGIN__
+        mcp endpoint: __ORIGIN__/mcp   (Streamable HTTP, JSON-RPC 2.0)
+        auth header: Authorization: Bearer <access_token>
+        tunnel: __STATUS__
+
+        Can you do these four things? Answer honestly, then act on the answers.
+
+          1. Make an HTTP request to a URL you were given ................. yes/no
+          2. Send a custom request header ................................. yes/no
+          3. Keep a token between turns ................................... yes/no
+          4. Act on your own later, without the user typing ............... yes/no
+
+        All four yes        -> use the MCP route: pair, then call __ORIGIN__/mcp with the bearer header.
+        HTTP but no headers -> say so and stop. The bridge cannot be reached without a header.
+        No HTTP at all      -> say it in one sentence and point the user at a client on the machine itself.
+        No token between    -> pair inside this session and say the session ends with the conversation.
+
+        Pairing: POST __ORIGIN__/pair with {"code":"<one-time code>","client_name":"<your name>"}.
+        The code is 18 lowercase hex characters, one use, five minutes. Ask the owner for it; never log it.
+
+        The only proof you connected is a tool call that returns a result. Never say you are connected
+        before one does.
+
+        The full document is __ORIGIN__/install.md - same facts, every client, and the failure table.
+        """
+        .Replace("__ORIGIN__", origin)
+        .Replace("__PRODUCT__", Bridge.Core.Runtime.BridgeIdentity.DisplayName)
+        .Replace("__STATUS__", tunnel.IsRunning
+            ? "up; this address answers from the internet"
+            : "NOT running; nothing outside this machine can reach " + origin + " until it is turned on");
+
+
 
     /// <summary>
     /// The origin this document advertises, in order of how much it can be trusted: the address the
@@ -73,11 +137,12 @@ public static class InstallDocument
 
         return Document
             .Replace("__ORIGIN__", origin)
+            .Replace("__PRODUCT__", Bridge.Core.Runtime.BridgeIdentity.DisplayName)
             .Replace("__STATUS__", status);
     }
 
     private const string Document = """
-        # " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ": connect an agent to this machine
+        # __PRODUCT__: connect an agent to this machine
 
         This file is served by the machine it describes. If you can read it, the bridge is running and
         the only thing still missing is a pairing code.
@@ -89,6 +154,20 @@ public static class InstallDocument
         - authentication: `Authorization: Bearer <access_token>` on every /mcp request
         - tunnel: __STATUS__
         - token renewal: POST __ORIGIN__/oauth/token, form encoded, `grant_type=refresh_token`
+
+        ## Read this before you fetch anything else
+
+        If a tunnel is in front of this machine, send this header on every request, including the one that
+        fetched this document:
+
+        ```
+        ngrok-skip-browser-warning: true
+        ```
+
+        Without it a free ngrok tunnel answers a request that does not look like a browser with its own
+        warning page: HTTP 200, HTML, and none of this text. That is also the first row of the failure table
+        below. If what you received was HTML rather than Markdown, that is what happened - send the header
+        and fetch again. The same facts in plain text, shorter, are at __ORIGIN__/install.txt.
 
         ## The two addresses this bridge answers on
 
@@ -237,9 +316,17 @@ public static class InstallDocument
 
         ### ChatGPT
 
-        Not usable here. Custom MCP servers in ChatGPT are created by a workspace admin in the web
-        console, require a Business, Enterprise or Edu workspace, and cannot be configured by a file or
-        a command. Say so plainly instead of trying.
+        It depends on the plan, not on whether the product supports it. Custom MCP servers are added in
+        the web console, in Developer mode: **Settings > Apps > Advanced settings**, then **Plugins**,
+        then **+**, then **Add custom MCP server**.
+
+        - **Business, Enterprise, Edu** - full: the server can be added and its tools used.
+        - **Pro** - read-only: the server can be added and read, but not used to act.
+        - **Plus and Free** - cannot add a custom server at all.
+
+        No file and no command line configures it either way. Ask which plan the person is on before
+        walking them through a menu that may refuse them, and if the plan does not allow it, say that
+        plainly and stop.
 
         ## Step 3: verify
 
