@@ -1,0 +1,165 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Security.Cryptography;
+using Bridge.Core.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Bridge.Mcp.Core;
+
+/// <summary>
+/// The Rust core as the host runs it: a child process the host starts, waits for, and stops with itself.
+///
+/// Both cores ship in one installer, so "the core is down" is a state the host creates rather than a mystery the owner
+/// meets as a failed message. That is the whole reason this exists: the host starts the core at boot with a token it
+/// generated and a port it picked, waits for `/core/health`, and only then serves chat through it. When the core cannot
+/// be started - a dashboard-only build has no core binary beside it - the host says so once and keeps serving the
+/// conversation itself, which is the honest default rather than a broken door.
+///
+/// The token is generated here and never written to a config file: it lives in this process, in the child's environment,
+/// and in nothing that survives a restart.
+/// </summary>
+public sealed class CoreProcess : IDisposable
+{
+    private readonly Process? _process;
+    private readonly ILogger _logger;
+    private int _stopped;
+
+    public CoreOptions Options { get; }
+
+    /// <summary>Whether the core answered its health line and is being used.</summary>
+    public bool IsRunning { get; }
+
+    /// <summary>Why the core is not running, when it is not. Empty when it is.</summary>
+    public string NotStarted { get; }
+
+    private CoreProcess(Process? process, CoreOptions options, bool running, string notStarted, ILogger logger)
+    {
+        _process = process;
+        Options = options;
+        IsRunning = running;
+        NotStarted = notStarted;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// A core the host did not start: the config names a door, so the host uses it as given. This is the shape a test
+    /// harness and a hand-run core both take, and the reason the host does not overwrite a configured door with one it
+    /// failed to start itself.
+    /// </summary>
+    public static CoreProcess External(CoreOptions options, ILogger logger) =>
+        new(null, options, options.IsConfigured, "", logger);
+
+    /// <summary>Where the core binary sits in an installed bridge: beside the host that starts it.</summary>
+    public static string DefaultBinaryPath()
+    {
+        // A path named in the environment wins: the CI job that builds the core puts it somewhere the tests can find,
+        // and a developer running a debug build does the same. Otherwise it is the installed layout, beside the host.
+        var named = Environment.GetEnvironmentVariable("BRIDGE_CORE_BINARY");
+        if (!string.IsNullOrWhiteSpace(named)) return named!;
+        return Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "bridge-core.exe" : "bridge-core");
+    }
+
+    /// <summary>
+    /// Starts the core and waits for its health line. Never throws for a missing binary, a port that will not open or a
+    /// child that dies at once: each of those is a sentence and a host that carries on.
+    /// </summary>
+    public static CoreProcess Start(BridgeOptions options, ILogger logger, string? binary = null, int healthSeconds = 8)
+    {
+        var path = binary ?? DefaultBinaryPath();
+        var disabled = new CoreOptions();
+        if (!File.Exists(path))
+        {
+            var sentence = "the Rust core binary is not beside the host (looked for " + path + ")";
+            logger.LogWarning("{Sentence}: the host is serving the conversation itself", sentence);
+            return new CoreProcess(null, disabled, false, sentence, logger);
+        }
+
+        var port = BridgeConfigLoader.FreePort(options.Core.Port <= 0 ? 8799 : options.Core.Port,
+            new[] { options.Server.Port, options.Tunnel.OriginPort, options.Mobile.LanPort });
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+        var start = new ProcessStartInfo(path)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        start.Environment["BRIDGE_CORE_TOKEN"] = token;
+        start.Environment["BRIDGE_CORE_PORT"] = port.ToString();
+        start.Environment["BRIDGE_CORE_DATA"] = options.DataDirectory;
+
+        Process process;
+        try
+        {
+            process = Process.Start(start) ?? throw new InvalidOperationException("the process did not start");
+        }
+        catch (Exception exception)
+        {
+            var sentence = "the Rust core could not be started: " + exception.GetType().Name + ": " + exception.Message;
+            logger.LogWarning("{Sentence}: the host is serving the conversation itself", sentence);
+            return new CoreProcess(null, disabled, false, sentence, logger);
+        }
+
+        // A child whose output nobody reads blocks on a full pipe, and a core that stops writing its own log is a core
+        // that looks hung. Its lines go to the host's log, where the owner's support bundle already looks.
+        process.OutputDataReceived += (_, line) => { if (!string.IsNullOrWhiteSpace(line.Data)) logger.LogInformation("core: {Line}", line.Data); };
+        process.ErrorDataReceived += (_, line) => { if (!string.IsNullOrWhiteSpace(line.Data)) logger.LogWarning("core: {Line}", line.Data); };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var url = "http://127.0.0.1:" + port;
+        if (Healthy(url, token, process, healthSeconds))
+        {
+            logger.LogInformation("The Rust core is answering on {Url} (pid {Pid})", url, process.Id);
+            return new CoreProcess(process, new CoreOptions
+            {
+                Enabled = true, Url = url, Token = token, Port = port
+            }, true, "", logger);
+        }
+
+        var exit = process.HasExited ? " (it exited with code " + process.ExitCode + ")" : "";
+        var reason = "the Rust core did not answer on " + url + " within " + healthSeconds + " seconds" + exit;
+        logger.LogWarning("{Reason}: the host is serving the conversation itself", reason);
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* it is already gone */ }
+        return new CoreProcess(process, disabled, false, reason, logger);
+    }
+
+    private static bool Healthy(string url, string token, Process process, int seconds)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (process.HasExited) return false;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url + "/core/health");
+                request.Headers.Add("X-Bridge-Core-Token", token);
+                using var response = http.Send(request);
+                if (response.IsSuccessStatusCode) return true;
+            }
+            catch (Exception) { /* not listening yet */ }
+            Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    /// <summary>Stops the core with the host. Idempotent: the host's shutdown and a test's dispose both call it.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) == 1) return;
+        if (_process is null) return;
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _logger.LogInformation("Stopping the Rust core (pid {Pid})", _process.Id);
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(3000);
+            }
+        }
+        catch (Exception) { /* the host is going away; a core that is already gone is the outcome wanted */ }
+        finally { _process.Dispose(); }
+    }
+}

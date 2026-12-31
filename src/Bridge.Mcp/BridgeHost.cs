@@ -30,6 +30,9 @@ public sealed class BridgeHostResult
     public required AuditJournal Audit { get; init; }
     public required string AdminToken { get; init; }
 
+    /// <summary>The Rust core the host started, so its lifetime is the host's and a test can stop it.</summary>
+    public Bridge.Mcp.Core.CoreProcess? Core { get; init; }
+
     /// <summary>The token ring, so a rotation is visible to the routes without restarting the host.</summary>
     public AdminTokenRing? Tokens { get; init; }
     public required int SchemaVersion { get; init; }
@@ -390,14 +393,25 @@ public static class BridgeHost
             app.MapOpenAiTools(options);
         }
         var tokenRing = new AdminTokenRing(options.DataDirectory);
-        // The core's door, for the calls the core owns. Nothing here starts the core: this is the host's end of a
-        // door somebody opened, and the options say whether it is there.
+        // The core's door, for the calls the core owns. The host starts the core itself, so "the core is down" is a
+        // state this process created and can say out loud rather than a mystery the owner meets as a failed message.
+        // A door the config already names is used as given: the host starts a core when there is not one, and never
+        // replaces a configured door with one it failed to start itself.
+        var coreProcess = options.Core.IsConfigured
+            ? Bridge.Mcp.Core.CoreProcess.External(options.Core, logger)
+            : Bridge.Mcp.Core.CoreProcess.Start(options, loggerFactory.CreateLogger("Bridge.Core.Process"));
+        options.Core = coreProcess.Options;
+        if (!coreProcess.IsRunning) logger.LogWarning("Chat is served by the host itself: {Reason}", coreProcess.NotStarted);
+        // The core goes when the host goes: a child that outlives its parent is a process the owner did not start and
+        // cannot see, holding a port and a database open.
+        app.Lifetime.ApplicationStopping.Register(coreProcess.Dispose);
         var coreDoor = Bridge.Mcp.Core.CoreDoor.From(options);
         if (coreDoor.IsConfigured) logger.LogInformation("Chat writes go through the Rust core at {Url}", options.Core.Url);
         app.MapBridgeAdmin(options, tokenRing, db, runtime, audit, coreDoor);
 
         return new BridgeHostResult
         {
+            Core = coreProcess,
             App = app,
             Options = options,
             Database = db,
