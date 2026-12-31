@@ -21,9 +21,13 @@ namespace Bridge.Mcp.Security;
 /// </summary>
 public static class OAuthEndpoints
 {
-    public static void MapOAuth(this WebApplication app, BridgeOptions options, BridgeDatabase db, AuditJournal audit)
+    public static void MapOAuth(this WebApplication app, BridgeOptions options, BridgeDatabase db, AuditJournal audit,
+        Bridge.Mcp.Core.CoreOauth? coreOauth = null)
     {
         var oauth = new OAuthService(db, options.Security);
+        // Where the writes go, decided once for this installation: the core when it is running, the host when there is no
+        // core at all. Never per request - a host that writes because the core was slow is two writers again.
+        var writes = new OAuthWrites(oauth, coreOauth);
 
         static string Issuer(HttpRequest request) => request.Scheme + "://" + request.Host;
 
@@ -69,25 +73,20 @@ public static class OAuthEndpoints
                 foreach (var item in list.EnumerateArray())
                     if (item.GetString() is { } uri) uris.Add(uri);
 
-            try
+            var (clientId, refusal) = await writes.RegisterClientAsync(name ?? "unnamed client", uris);
+            if (clientId is null)
+                return Results.BadRequest(new { error = "invalid_redirect_uri", error_description = refusal });
+            audit.Record("oauth", "client_registered", "accepted", target: clientId,
+                detail: (name ?? "unnamed client") + " -> " + string.Join(",", uris));
+            return Results.Json(new
             {
-                var client = oauth.RegisterClient(name ?? "unnamed client", uris);
-                audit.Record("oauth", "client_registered", "accepted", target: client.ClientId,
-                    detail: client.ClientName + " -> " + string.Join(",", client.RedirectUris));
-                return Results.Json(new
-                {
-                    client_id = client.ClientId,
-                    client_name = client.ClientName,
-                    redirect_uris = client.RedirectUris,
-                    token_endpoint_auth_method = "none",
-                    grant_types = new[] { "authorization_code", "refresh_token" },
-                    response_types = new[] { "code" }
-                });
-            }
-            catch (InvalidOperationException ex)
-            {
-                return Results.BadRequest(new { error = "invalid_redirect_uri", error_description = ex.Message });
-            }
+                client_id = clientId,
+                client_name = name ?? "unnamed client",
+                redirect_uris = uris,
+                token_endpoint_auth_method = "none",
+                grant_types = new[] { "authorization_code", "refresh_token" },
+                response_types = new[] { "code" }
+            });
         });
 
         app.MapGet("/oauth/authorize", (HttpRequest request) =>
@@ -172,7 +171,7 @@ public static class OAuthEndpoints
                 return Results.Redirect(consent.RedirectUri + separator + "error=access_denied" + StateSuffix(consent.State));
             }
 
-            var (code, error) = oauth.CreateAuthorizationCode(consent.ClientId, consent.RedirectUri, consent.CodeChallenge, consent.Method, consent.Scope);
+            var (code, error) = await writes.CreateCodeAsync(consent.ClientId, consent.RedirectUri, consent.CodeChallenge, consent.Method, consent.Scope);
             if (code is null)
                 return Results.Redirect(consent.RedirectUri + separator + "error=" + WebUtility.UrlEncode(error) + StateSuffix(consent.State));
 
@@ -211,8 +210,8 @@ public static class OAuthEndpoints
 
             if (string.Equals(grantType, "authorization_code", StringComparison.Ordinal))
             {
-                var tokens = oauth.ExchangeCode(form["code"].ToString(), form["client_id"].ToString(),
-                    form["redirect_uri"].ToString(), form["code_verifier"].ToString(), out var error);
+                var (tokens, error) = await writes.ExchangeAsync(form["code"].ToString(), form["client_id"].ToString(),
+                    form["redirect_uri"].ToString(), form["code_verifier"].ToString());
                 if (tokens is null) return TokenError(error ?? "invalid_grant");
                 audit.Record("oauth", "token_issued", "accepted", target: form["client_id"].ToString(), detail: "authorization_code");
                 return Results.Json(TokenPayload(tokens));
@@ -220,7 +219,7 @@ public static class OAuthEndpoints
 
             if (string.Equals(grantType, "refresh_token", StringComparison.Ordinal))
             {
-                var tokens = oauth.Refresh(form["refresh_token"].ToString(), form["client_id"].ToString(), out var error);
+                var (tokens, error) = await writes.RefreshAsync(form["refresh_token"].ToString(), form["client_id"].ToString());
                 if (tokens is null) return TokenError(error ?? "invalid_grant");
                 audit.Record("oauth", "token_issued", "accepted", target: form["client_id"].ToString(), detail: "refresh_token rotated");
                 return Results.Json(TokenPayload(tokens));
@@ -238,7 +237,7 @@ public static class OAuthEndpoints
             var token = form["token"].ToString();
             if (!string.IsNullOrWhiteSpace(token))
             {
-                oauth.Revoke(token);
+                await writes.RevokeAsync(token);
                 audit.Record("oauth", "token_revoked", "accepted", detail: "client requested revocation");
             }
             return Results.Ok(new { revoked = true });
@@ -255,7 +254,7 @@ public static class OAuthEndpoints
                 var name = body.Value.TryGetProperty("client_name", out var n) ? n.GetString() : null;
                 if (string.IsNullOrWhiteSpace(code)) return Results.BadRequest(new { error = "code_required" });
 
-                var tokens = oauth.RedeemPairing(code!, name, out var error);
+                var (tokens, error) = await writes.RedeemPairingAsync(code!, name);
                 if (tokens is null)
                 {
                     // A code that is already spent must stop being shown on the page: a code the owner can

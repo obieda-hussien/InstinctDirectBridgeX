@@ -122,8 +122,11 @@ public static class AdminEndpoints
 
     public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, AdminTokenRing tokens,
         BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null,
-        Bridge.Mcp.Core.CoreAdmin? coreAdmin = null)
+        Bridge.Mcp.Core.CoreAdmin? coreAdmin = null, Bridge.Mcp.Core.CoreOauth? coreOauth = null)
     {
+        // Where the OAuth writes go for this installation: the core when it is running, the host when there is no core.
+        Bridge.Mcp.Security.OAuthWrites Writes() => new(
+            app.Services.GetRequiredService<OAuthService>(), coreOauth);
         var prefix = options.Server.AdminPath.TrimEnd('/');
         var group = app.MapGroup(prefix);
 
@@ -433,11 +436,13 @@ public static class AdminEndpoints
 
         // Revoking a client is revoking one client: its record is marked, its tokens are revoked with it, and every other
         // client keeps working. The journal records the name so the owner can read back who was cut off.
-        group.MapPost("/clients/{id}/revoke", (string id) =>
+        group.MapPost("/clients/{id}/revoke", async (string id) =>
         {
             var oauth = app.Services.GetRequiredService<OAuthService>();
-            var revoked = oauth.RevokeClient(id, DateTimeOffset.UtcNow);
+            var revoked = oauth.GetClient(id);
             if (revoked is null) return Results.Json(new { error = "no such client" }, statusCode: 404);
+            await Writes().RevokeClientAsync(id);
+            revoked = oauth.GetClient(id);
 
             // Deleting the token does not stop work that is already inside a tool, so the calls this client has running
             // are cancelled here, and the requests of its still waiting for the owner are closed as revoked. Both counts
@@ -479,17 +484,17 @@ public static class AdminEndpoints
                 return Results.Json(new { error = "the body was not JSON" }, statusCode: 400);
             }
 
-            var updated = oauth.SetClientAccess(id, access);
-            if (updated is null)
+            var (narrowed, known, refusal) = await Writes().SetClientAccessAsync(id, access);
+            if (narrowed is null)
             {
-                var known = oauth.GetClient(id) is not null;
                 return known
-                    ? Results.Json(new { error = "a client is either read-only or reads and asks" }, statusCode: 400)
+                    ? Results.Json(new { error = refusal }, statusCode: 400)
                     : Results.Json(new { error = "no such client" }, statusCode: 404);
             }
-            audit.Record("clients", "client.access", updated.Access, target: updated.ClientId,
-                detail: updated.ClientName + " is now " + updated.Access);
-            return Results.Json(new { id = updated.ClientId, name = updated.ClientName, access = updated.Access });
+            var record = oauth.GetClient(id);
+            audit.Record("clients", "client.access", narrowed, target: id,
+                detail: (record?.ClientName ?? id) + " is now " + narrowed);
+            return Results.Json(new { id, name = record?.ClientName, access = narrowed });
         });
 
         group.MapGet("/permissions", () =>
@@ -631,10 +636,11 @@ public static class AdminEndpoints
             return Results.Json(await MobileStatusAsync(options, tunnel, coreAdmin));
         });
 
-        group.MapPost("/pairing", () =>
+        group.MapPost("/pairing", async () =>
         {
-            var oauth = app.Services.GetRequiredService<OAuthService>();
-            var (code, expires) = oauth.CreatePairing("dashboard pairing");
+            var pairing = await Writes().CreatePairingAsync("dashboard pairing", options.Security.PairingWindowSeconds);
+            var (code, expires) = (pairing.Code, pairing.Expires);
+            if (code is null) return Results.Json(new { error = "the bridge could not issue a pairing code" }, statusCode: 503);
             // The plaintext copy the phone page shows, so the owner can hand one line to an agent instead of
             // assembling four. Same lifetime, and the redemption below deletes it.
             Bridge.Core.Security.ClientPairingCodeStore.Mint(options.DataDirectory, code, expires);

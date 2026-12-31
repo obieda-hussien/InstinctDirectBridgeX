@@ -468,7 +468,7 @@ fn handle<S: Read + Write>(
                     return reply(
                         &mut stream,
                         400,
-                        &format!("{{\"ok\":false,\"error\":{}}}", json::quote(refusal)),
+                        &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
                     );
                 }
             }
@@ -492,7 +492,7 @@ fn handle<S: Read + Write>(
                     return reply(&mut stream, 200, &format!("{{\"ok\":true,\"client\":{}}}", json::quote(&client)))
                 }
                 Err(refusal) => {
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -510,7 +510,7 @@ fn handle<S: Read + Write>(
                     )
                 }
                 Err(refusal) => {
-                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -534,7 +534,7 @@ fn handle<S: Read + Write>(
                     )
                 }
                 Err(refusal) => {
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -548,7 +548,7 @@ fn handle<S: Read + Write>(
             match oauth.create_code(&client, &redirect, &challenge, &method, scope.as_deref(), bridge_core::time::now()) {
                 Ok(code) => return reply(&mut stream, 200, &format!("{{\"ok\":true,\"code\":{}}}", json::quote(&code))),
                 Err(refusal) => {
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -584,7 +584,7 @@ fn handle<S: Read + Write>(
                     );
                 }
                 Err(refusal) => {
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -629,7 +629,7 @@ fn handle<S: Read + Write>(
                     return reply(&mut stream, 404, "{\"ok\":false,\"error\":\"no such client\"}")
                 }
                 Err(refusal) => {
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }
@@ -639,7 +639,7 @@ fn handle<S: Read + Write>(
             match oauth.revoke_client(&client, bridge_core::time::now()) {
                 Ok(revoked) => return reply(&mut stream, 200, &format!("{{\"ok\":true,\"revoked\":{}}}", revoked)),
                 Err(refusal) => {
-                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{},\"code\":{}}}", json::quote(&refusal), json::quote(bridge_core::oauth::code_for(&refusal))))
                 }
             }
         }

@@ -241,6 +241,8 @@ public static class BridgeHost
         builder.Services.AddSingleton<Bridge.Mcp.BridgeHost.ConnectionRecorder>();
         // What is running right now, by client, so a revocation stops that client and only that client.
         builder.Services.AddSingleton<Bridge.Mcp.Security.ClientCallRegistry>();
+        // The core's OAuth door, one instance: every write to the OAuth tables goes through it when the core is running.
+        builder.Services.AddSingleton(new Bridge.Mcp.Core.CoreOauth(coreDoor));
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
 
         configurePlatformEngines?.Invoke(builder.Services);
@@ -413,7 +415,7 @@ public static class BridgeHost
 
         app.MapMcp(options.Server.McpPath);
 
-        app.MapOAuth(options, db, audit);
+        app.MapOAuth(options, db, audit, app.Services.GetService<Bridge.Mcp.Core.CoreOauth>());
 
         if (options.Server.EnableDashboardApi)
         {

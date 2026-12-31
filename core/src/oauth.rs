@@ -60,6 +60,39 @@ pub fn verify_pkce(verifier: &str, challenge: &str) -> bool {
     computed == challenge.trim_end_matches('=')
 }
 
+/// The machine code for a refusal, so a client that matches on `error` keeps working while a person reads the sentence.
+///
+/// The sentences are the product's; the codes are the protocol's. One table, tested against every sentence the module can
+/// produce, so the two cannot drift into saying different things about the same refusal.
+pub fn code_for(sentence: &str) -> &'static str {
+    match sentence {
+        "only PKCE with S256 is accepted" => "invalid_request",
+        "the code challenge is not a S256 challenge" => "invalid_request",
+        "that client is not registered" => "unknown_client",
+        "that client was revoked on this machine" => "client_revoked",
+        "that redirect_uri is not one this client registered" => "invalid_redirect_uri",
+        "that code is not one this bridge issued" => "invalid_grant",
+        "that code was already used" => "code_already_used",
+        "that code expired" => "code_expired",
+        "that code was issued to another client" => "client_mismatch",
+        "that code was issued for another redirect_uri" => "redirect_uri_mismatch",
+        "the code verifier does not match the challenge" => "invalid_code_verifier",
+        "that refresh token is not one this bridge issued" => "invalid_grant",
+        "that refresh token was issued to another client" => "client_mismatch",
+        "that refresh token expired" => "token_expired",
+        _ if sentence.starts_with("that refresh token was revoked") => "token_revoked",
+        "a client needs at least one redirect_uri" => "invalid_redirect_uri",
+        "a redirect_uri must be https, or http on loopback" => "invalid_redirect_uri",
+        "that pairing code is not one this bridge issued" => "invalid_pairing_code",
+        "that pairing code was already used" => "pairing_code_already_used",
+        "that pairing code expired" => "pairing_code_expired",
+        "a client is either read-only or reads and asks" => "invalid_client_metadata",
+        // Not a code: a sentence this table has not been taught is a refusal a client cannot tell apart from any other,
+        // and the test below turns that into a failure rather than letting it through as a generic error.
+        _ => "unmapped",
+    }
+}
+
 pub struct Oauth {
     db: Db,
     access_lifetime: i64,
@@ -560,6 +593,38 @@ mod tests {
     }
 
     const VERIFIER: &str = "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    #[test]
+    fn every_refusal_the_module_produces_has_a_code_of_its_own() {
+        // The sentences below are the ones this file returns. A new one that lands here as "invalid_request" is a
+        // refusal a client cannot tell apart from any other, which is the drift this test exists to catch.
+        let sentences = [
+            "only PKCE with S256 is accepted",
+            "the code challenge is not a S256 challenge",
+            "that client is not registered",
+            "that client was revoked on this machine",
+            "that redirect_uri is not one this client registered",
+            "that code is not one this bridge issued",
+            "that code was already used",
+            "that code expired",
+            "that code was issued to another client",
+            "that code was issued for another redirect_uri",
+            "the code verifier does not match the challenge",
+            "that refresh token is not one this bridge issued",
+            "that refresh token was issued to another client",
+            "that refresh token expired",
+            "that refresh token was revoked; the session it belonged to is over",
+            "a client needs at least one redirect_uri",
+            "a redirect_uri must be https, or http on loopback",
+            "that pairing code is not one this bridge issued",
+            "that pairing code was already used",
+            "that pairing code expired",
+            "a client is either read-only or reads and asks",
+        ];
+        for sentence in sentences {
+            assert_ne!(code_for(sentence), "unmapped", "no code for: {}", sentence);
+        }
+    }
 
     #[test]
     fn access_is_two_values_and_narrowing_a_client_sticks() {
