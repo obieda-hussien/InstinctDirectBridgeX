@@ -261,6 +261,31 @@ pub fn find_edge_code(body: &str) -> Option<String> {
     }
 }
 
+/// Whether a stop may be called confirmed, given what the public address answered afterwards.
+///
+/// The rule is one sentence and it is the reason this is a function with tests rather than an `if` in the supervisor: a
+/// stop is confirmed only when the bridge is not answering at that address. An edge error page counts - the machine is
+/// already unreachable, and the address is only being honest about it - while anything of ours still answering means the
+/// tunnel is not stopped, whatever the client process did.
+pub fn confirm_stopped(probe: &ProbeResult) -> Result<(), String> {
+    if probe.still_up() {
+        return Err("the public address still answers after the tunnel stopped".to_string());
+    }
+    Ok(())
+}
+
+/// The sentence the window shows about a probe that did not find the bridge.
+pub fn describe(probe: &ProbeResult) -> String {
+    match probe.outcome {
+        ProbeOutcome::BridgeAnswered => "the bridge answered at the public address".to_string(),
+        ProbeOutcome::EdgeRefused => match &probe.edge_code {
+            Some(code) => format!("the edge refused with {}; the tunnel may have reached its plan's limit", code),
+            None => format!("the edge answered but the bridge did not: {}", probe.detail),
+        },
+        ProbeOutcome::Unreachable => format!("the public address stopped answering: {}", probe.detail),
+    }
+}
+
 /// A client that reported a public address and is still running.
 ///
 /// Holding the child here is the point: whoever owns this owns the tunnel, and dropping it without stopping it would
@@ -697,6 +722,30 @@ mod tests {
         assert_eq!(find_edge_code("see err_ngrok_1234 for details").as_deref(), Some("ERR_NGROK_1234"));
         assert_eq!(find_edge_code("ERR_NGROK_"), None);
         assert_eq!(find_edge_code("nothing here"), None);
+    }
+
+    #[test]
+    fn a_stop_is_confirmed_only_when_nothing_of_ours_answers() {
+        let still_up = classify(200, r#"{"status":"ok"}"#);
+        assert!(confirm_stopped(&still_up).is_err());
+
+        // The edge refusing is a confirmed stop: the machine is not reachable, and the address is only saying so.
+        let refused = classify(404, "ERR_NGROK_4004");
+        assert!(confirm_stopped(&refused).is_ok());
+
+        let silent = classify(502, "bad gateway");
+        assert!(confirm_stopped(&silent).is_ok());
+    }
+
+    #[test]
+    fn a_refusal_at_the_edge_is_told_to_the_owner_as_a_limit_not_a_drop() {
+        let refused = classify(404, "ERR_NGROK_4004");
+        let sentence = describe(&refused);
+        assert!(sentence.contains("ERR_NGROK_4004"), "{}", sentence);
+        assert!(sentence.contains("limit"), "{}", sentence);
+
+        let silent = classify(502, "bad gateway");
+        assert!(describe(&silent).contains("stopped answering"), "{}", describe(&silent));
     }
 
     #[test]
