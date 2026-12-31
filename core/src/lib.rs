@@ -21,6 +21,7 @@ pub mod pipe;
 pub mod sha256;
 pub mod shell;
 pub mod state;
+pub mod steer;
 pub mod process;
 pub mod random;
 pub mod registry;

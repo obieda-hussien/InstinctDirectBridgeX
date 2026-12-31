@@ -63,6 +63,7 @@ pub const ROUTES: &[Route] = &[
     // The phone's instruction, written by the core because the queue has one writer. The host keeps the session, the
     // same-origin check and the toast; it hands the text over and gets back what the queue now holds.
     Route { method: "POST", pattern: "/core/mobile/command", name: "core.mobile.command" },
+    Route { method: "POST", pattern: "/core/mobile/steer", name: "core.mobile.steer" },
     Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
     Route { method: "POST", pattern: "/m/pair", name: "mobile.pair.redeem" },
     Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },

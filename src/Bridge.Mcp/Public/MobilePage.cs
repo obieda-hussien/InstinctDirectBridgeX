@@ -727,6 +727,24 @@ public static class MobilePage
         // Steering a session that is already running: a note, a redirect of the next step, or a stop. The
         // schema is fixed - task id, one of three words, 500 characters - and nothing here reaches a tool,
         // starts work or answers a request. Every entry is journalled with what it said and to which task.
+        // One steering instruction, written by the core. A core that does not answer is said out loud: a stop that
+        // vanished without a word would leave a run going that the owner thinks he stopped.
+        static async Task<(bool Added, string TaskId, string Action)?> SteerAsync(
+            Bridge.Mcp.Core.CoreDoor? core, string taskId, string action, string text, CancellationToken cancellationToken)
+        {
+            if (core is not { IsConfigured: true }) return null;
+            var body = System.Text.Encoding.UTF8.GetBytes(
+                "{\"task\":" + System.Text.Json.JsonSerializer.Serialize(taskId)
+                + ",\"action\":" + System.Text.Json.JsonSerializer.Serialize(action)
+                + ",\"text\":" + System.Text.Json.JsonSerializer.Serialize(text) + "}");
+            var answer = await core.PostAsync("core/mobile/steer", body, cancellationToken);
+            if (answer is null) return null;
+            var parsed = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(answer.Body))
+                as System.Text.Json.Nodes.JsonObject;
+            if (parsed is null || parsed["ok"]?.GetValue<bool>() != true) return (false, taskId, action);
+            return (true, parsed["task"]?.GetValue<string>() ?? taskId, parsed["action"]?.GetValue<string>() ?? action);
+        }
+
         app.MapPost(Path + "/steer", async (HttpContext context) =>
         {
             Harden(context.Response);
@@ -748,13 +766,17 @@ public static class MobilePage
             if (taskId.Length == 0)
                 return Results.Text("A steering action names the session it is for.", "text/plain; charset=utf-8", statusCode: 400);
 
-            var steer = MobileSteerStore.Add(options.DataDirectory, taskId, action, form["text"], now);
-            if (steer is null)
+            // The store is the core's to write, for the same reason the queue is: the agent's tools read this file and a
+            // file with two writers loses one of them. The host keeps the session, the origin check and the journal.
+            var steered = await SteerAsync(core, taskId, action, form["text"].ToString(), context.RequestAborted);
+            if (steered is null)
+                return Results.Text("The bridge did not take that steering note. Try again.", "text/plain; charset=utf-8", statusCode: 503);
+            if (!steered.Value.Added)
                 return Results.Redirect(Path, permanent: false);
 
             MobileSessionStore.Touch(options.DataDirectory, session.Token, now);
-            audit.Record("mobile", "mobile.steer", steer.Action, target: steer.TaskId,
-                detail: "from " + session.Label + ": " + steer.Action + " for " + Short(steer.TaskId));
+            audit.Record("mobile", "mobile.steer", steered.Value.Action, target: steered.Value.TaskId,
+                detail: "from " + session.Label + ": " + steered.Value.Action + " for " + Short(steered.Value.TaskId));
             return Results.Redirect(Path, permanent: false);
         });
 

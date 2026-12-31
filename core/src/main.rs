@@ -418,6 +418,31 @@ fn handle<S: Read + Write>(
                 None => return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}"),
             }
         }
+        // Steering a running session: a note, a redirect or a stop, written where the core keeps it so the file has one
+        // writer. The host still owns the session cookie, the same-origin check and the journal entry.
+        Some("core.mobile.steer") => {
+            let task = json::field(&body, "task").unwrap_or_default();
+            let action = json::field(&body, "action").unwrap_or_default();
+            let text = json::field(&body, "text").unwrap_or_default();
+            let now = bridge_core::time::now();
+            match bridge_core::steer::add(data_dir, &task, &action, &text, now) {
+                Some(steer) => {
+                    let waiting = bridge_core::steer::waiting(data_dir).len();
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":true,\"id\":{},\"task\":{},\"action\":{},\"waiting\":{}}}",
+                            json::quote(&steer.id),
+                            json::quote(&steer.task_id),
+                            json::quote(&steer.action),
+                            waiting
+                        ),
+                    );
+                }
+                None => return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}"),
+            }
+        }
         Some("core.mobile.seal") => {
             let html = json::field(&body, "html").unwrap_or_default();
             let key = if phone_key_header.is_empty() {
