@@ -73,4 +73,23 @@ public sealed class ConfirmationCoverageTests
         Assert.True(ConfirmationGate.NeedsConfirmation("filesystem.write_text"));
         Assert.True(ConfirmationGate.NeedsConfirmation("filesystem.write_base64"));
     }
+    [Fact]
+    public void The_gate_names_only_tools_that_exist_and_change_something()
+    {
+        // The mirror of the first test, and the one that found two real defects: network.firewall sat in the gate
+        // although it only reads the firewall's state, and three names (the tunnel's start and stop, the ngrok
+        // token) were left behind when the tunnel stopped being a tool. A read in the list teaches the owner that
+        // the question is noise; a name that is not a tool claims coverage of nothing.
+        var catalog = ToolCatalog.All.ToDictionary(tool => tool.Name, StringComparer.OrdinalIgnoreCase);
+        var unknown = new List<string>();
+        var notMutating = new List<string>();
+        foreach (var name in ConfirmationGate.GatedTools())
+        {
+            if (!catalog.TryGetValue(name, out var tool)) { unknown.Add(name); continue; }
+            if (!tool.Mutating) notMutating.Add(name);
+        }
+
+        Assert.True(unknown.Count == 0, "the gate names tools that are not in the catalog: " + string.Join(", ", unknown));
+        Assert.True(notMutating.Count == 0, "the gate asks about tools that change nothing: " + string.Join(", ", notMutating));
+    }
 }

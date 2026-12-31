@@ -42,8 +42,11 @@ public sealed class ConfirmationGate
         // a gate that asks about one spelling of a write and not the other is a gate with a door in it.
         "filesystem.write_base64",
         "system.env_set", "system.env_set_machine",
-        "network.port_map_add", "network.port_map_remove", "network.firewall",
-        "ngrok.authtoken", "tunnel.start", "tunnel.stop",
+        "network.port_map_add", "network.port_map_remove",
+        // Not here: network.firewall, which only reads the firewall's state. A read in this list is worse than a
+        // missing entry - it teaches the owner that the question is noise, and then he clicks through the ones
+        // that matter. The tunnel's own start and stop are dashboard routes rather than tools; if they ever
+        // become tools again, they belong in this list before they ship.
         // The browser half. A click can buy something, a typed field can send a message, and a download puts a
         // file on the machine: none of the three can be judged harmless from the tool name and its arguments,
         // because the meaning is on the page. The e2e found this - the click ran without asking
@@ -385,6 +388,9 @@ public sealed class ConfirmationGate
 
     /// <summary>The tools a phone can never answer, for the dashboard and for the tests.</summary>
     public static string[] MachineOnlyTools() => MachineOnly;
+
+    /// <summary>The tools that always ask the owner, for the dashboard and for the tests.</summary>
+    public static string[] GatedTools() => AlwaysConfirm.ToArray();
 
     public static string[] CoveredTools() => AlwaysConfirm
         .Concat(new[] { "any tool whose name says delete, remove, kill, uninstall, wipe, purge, truncate, revoke, reset or terminate" })
