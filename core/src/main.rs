@@ -396,6 +396,28 @@ fn handle<S: Read + Write>(
         // file, because the file has one writer.
         // The phone's page, sealed to the key the phone registered. The host renders it - the view is built from stores
         // this core does not own yet - and the core encrypts it, so the one implementation of the format is here.
+        Some("core.mobile.command") => {
+            let text = json::field(&body, "text").unwrap_or_default();
+            let by = json::field(&body, "by").unwrap_or_default();
+            let now = bridge_core::time::now();
+            match bridge_core::queue::add(data_dir, &text, &by, now) {
+                Some(command) => {
+                    let waiting = bridge_core::queue::waiting(data_dir).len();
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":true,\"id\":{},\"text\":{},\"waiting\":{}}}",
+                            json::quote(&command.id),
+                            json::quote(&command.text),
+                            waiting
+                        ),
+                    );
+                }
+                // Nothing to add is not an error: an empty box is a person who changed their mind.
+                None => return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}"),
+            }
+        }
         Some("core.mobile.seal") => {
             let html = json::field(&body, "html").unwrap_or_default();
             let key = if phone_key_header.is_empty() {

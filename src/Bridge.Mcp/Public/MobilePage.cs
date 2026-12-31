@@ -656,6 +656,28 @@ public static class MobilePage
         // anything: the agent claims the command through its own surface, does the work under the profile and
         // the confirmation gate it already has, and writes the answer back. A phone can ask; only the gate can
         // let the answer touch the machine.
+        // One instruction, queued by the core and answered with what the queue now holds.
+        static async Task<(Bridge.Core.Security.MobileCommand? Command, int Waiting)?> QueueAsync(
+            Bridge.Mcp.Core.CoreDoor? core, string text, string by, CancellationToken cancellationToken)
+        {
+            if (core is not { IsConfigured: true }) return null;
+            var body = System.Text.Encoding.UTF8.GetBytes(
+                "{\"text\":" + System.Text.Json.JsonSerializer.Serialize(text)
+                + ",\"by\":" + System.Text.Json.JsonSerializer.Serialize(by) + "}");
+            var answer = await core.PostAsync("core/mobile/command", body, cancellationToken);
+            if (answer is null) return null;
+            var parsed = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(answer.Body))
+                as System.Text.Json.Nodes.JsonObject;
+            if (parsed is null || parsed["ok"]?.GetValue<bool>() != true) return (null, 0);
+            var command = new Bridge.Core.Security.MobileCommand(
+                parsed["id"]?.GetValue<string>() ?? "",
+                parsed["text"]?.GetValue<string>() ?? "",
+                by,
+                DateTimeOffset.UtcNow,
+                Bridge.Core.Security.MobileCommandStore.Pending);
+            return (command, parsed["waiting"]?.GetValue<int>() ?? 0);
+        }
+
         app.MapPost(Path + "/command", async (HttpContext context) =>
         {
             Harden(context.Response);
@@ -672,7 +694,14 @@ public static class MobilePage
                 return Results.Text("That instruction is too long.", "text/plain; charset=utf-8", statusCode: 413);
 
             var form = await context.Request.ReadFormAsync();
-            var command = Bridge.Core.Security.MobileCommandStore.Add(options.DataDirectory, form["text"], session.Label, now);
+            // The queue is the core's to write. One writer for one file: the agent's own tools and the page read the same
+            // file, and two writers is how a waiting instruction disappears. A core that does not answer says so - a
+            // phone whose instruction vanished without a word is the failure this route must never produce.
+            var queued = await QueueAsync(core, form["text"].ToString(), session.Label, context.RequestAborted);
+            if (queued is null)
+                return Results.Text("The bridge's core is not answering, so this instruction was not queued. "
+                    + "Try again in a moment.", "text/plain; charset=utf-8", statusCode: 503);
+            var command = queued.Value.Command;
             if (command is null)
                 return Results.Redirect(Path, permanent: false);
 
@@ -683,7 +712,7 @@ public static class MobilePage
             // The person at the machine may have the page closed, so the queue announces itself there too. It
             // runs off the request: a toast takes a moment to raise, and the phone should not wait for it.
             var dataDirectory = options.DataDirectory;
-            var waiting = Bridge.Core.Security.MobileCommandStore.Waiting(dataDirectory).Count;
+            var waiting = queued.Value.Waiting;
             var preview = command.Text;
             _ = Task.Run(() =>
             {
