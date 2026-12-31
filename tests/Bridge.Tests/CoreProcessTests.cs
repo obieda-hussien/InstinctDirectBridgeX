@@ -32,6 +32,9 @@ public sealed class CoreProcessTests : IDisposable
         options.Server.Port = 18911;
         options.Tunnel.OriginPort = 18912;
         options.Mobile.LanPort = 18913;
+        // A port of its own, because xUnit runs these classes in parallel and two hosts that both start a core would
+        // otherwise race for the same one. That race is also why the start retries on another port.
+        options.Core.Port = StubCore.FreePort();
         return options;
     }
 

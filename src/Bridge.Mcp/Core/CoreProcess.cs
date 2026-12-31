@@ -77,9 +77,14 @@ public sealed class CoreProcess : IDisposable
             return new CoreProcess(null, disabled, false, sentence, logger);
         }
 
-        var port = BridgeConfigLoader.FreePort(options.Core.Port <= 0 ? 8799 : options.Core.Port,
-            new[] { options.Server.Port, options.Tunnel.OriginPort, options.Mobile.LanPort });
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        // A free port is free until the next process takes it. The core exits at once when it cannot listen, so a start
+        // that fails that way is retried on another port rather than reported as a core that will not run - the race is
+        // real on a machine running two bridges, and a retry is cheaper than a sentence that blames the wrong thing.
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+        var port = BridgeConfigLoader.FreePort((options.Core.Port <= 0 ? 8799 : options.Core.Port) + (attempt - 1) * 7,
+            new[] { options.Server.Port, options.Tunnel.OriginPort, options.Mobile.LanPort });
 
         var start = new ProcessStartInfo(path)
         {
@@ -128,12 +133,23 @@ public sealed class CoreProcess : IDisposable
             }, true, "", logger, guard);
         }
 
-        var exit = process.HasExited ? " (it exited with code " + process.ExitCode + ")" : "";
+        var exitCode = process.HasExited ? process.ExitCode : (int?)null;
+        var exit = exitCode is null ? "" : " (it exited with code " + exitCode + ")";
         var reason = "the Rust core did not answer on " + url + " within " + healthSeconds + " seconds" + exit;
-        logger.LogWarning("{Reason}: the host is serving the conversation itself", reason);
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* it is already gone */ }
         guard.Dispose();
+        // Exit code 1 from this core means it could not listen: the port was taken between the probe and the bind. That
+        // is worth another port. Anything else - a missing data directory, a journal it cannot open - is not.
+        if (exitCode == 1 && attempt < 3)
+        {
+            logger.LogWarning("The Rust core could not listen on {Url}; trying another port", url);
+            continue;
+        }
+        logger.LogWarning("{Reason}: the host is serving the conversation itself", reason);
         return new CoreProcess(process, disabled, false, reason, logger);
+        }
+        // Unreachable: the loop either returns a running core or the sentence above.
+        return new CoreProcess(null, disabled, false, "the Rust core could not be started", logger);
     }
 
     private static bool Healthy(string url, string token, Process process, int seconds)
