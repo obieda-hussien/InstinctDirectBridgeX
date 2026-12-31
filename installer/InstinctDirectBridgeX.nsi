@@ -28,6 +28,13 @@ ${StrStr}
   !define ASSEMBLYVERSION "0.0.0"
 !endif
 
+; The Rust core. It goes beside the host because that is where the host looks for it: the bridge starts it from its own
+; folder, and a build without it is a bridge whose conversation is served by nothing. Default is where a local release
+; build leaves it, relative to this script.
+!ifndef CORE_EXE
+  !define CORE_EXE "..\core\target\release\bridge-core.exe"
+!endif
+
 ; The one entry this product has ever been listed under in Apps and Features, and the name it used
 ; before 1.2.0. The key path has not changed since 0.7.x, so the old name is a value inside the same
 ; key - but a machine that upgraded has to end up with one clean entry, not an entry that still calls
@@ -160,6 +167,7 @@ Section "Bridge" SecBridge
   ; tasks and logs stay exactly where they are.
   !insertmacro StopBridgeProcess "InstinctBridgeXDashboard.exe" "The dashboard"
   !insertmacro StopBridgeProcess "InstinctBridgeX.exe" "The bridge"
+  !insertmacro StopBridgeProcess "bridge-core.exe" "The Rust core"
   !insertmacro StopBridgeProcess "Bridge.Elevated.exe" "The elevated helper"
   ; The tunnel agent is not bundled (ngrok's terms require their written consent to redistribute it to
   ; people who keep their own account; the dashboard downloads and hash-checks it instead). It dies with
@@ -171,6 +179,7 @@ Section "Bridge" SecBridge
 
   SetOverwrite on
   File "${SERVER_EXE}"
+  File "${CORE_EXE}"
   File "${DASHBOARD_EXE}"
   File "${ELEVATED_EXE}"
   File "${INSTALL_MD}"
@@ -309,6 +318,7 @@ Section "Uninstall"
   ; Deletion is retried: a file that is still closing fails the first Delete silently, and an NSIS Delete
   ; that fails leaves the directory in place with no error. Eight passes, then the directory is checked.
   ${For} $0 1 8
+    Delete "$INSTDIR\bridge-core.exe"
     Delete "$INSTDIR\InstinctBridgeX.exe"
     Delete "$INSTDIR\InstinctBridgeXDashboard.exe"
     Delete "$INSTDIR\Bridge.Elevated.exe"

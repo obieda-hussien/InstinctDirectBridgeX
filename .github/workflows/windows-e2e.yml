@@ -232,6 +232,7 @@ jobs:
           "BRIDGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BRIDGE_ASSEMBLY_VERSION=$assembly" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host ("this run builds " + $version + " (assembly " + $assembly + ") from ${{ github.sha }}")
+      - uses: dtolnay/rust-toolchain@stable
       - name: publish the three binaries
         shell: pwsh
         run: |
@@ -249,6 +250,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "publishing the dashboard failed" }
           dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj @common -o $elevated
           if ($LASTEXITCODE -ne 0) { throw "publishing the elevated helper failed" }
+          # The Rust core, published beside the server: the host starts it from its own folder, so it has to be in it.
+          cargo build --release --manifest-path core/Cargo.toml --locked
+          if ($LASTEXITCODE -ne 0) { throw "building the rust core failed" }
+          Copy-Item "core/target/release/bridge-core.exe" (Join-Path $server "bridge-core.exe") -Force
           Get-ChildItem $pub -Recurse -Filter *.exe | ForEach-Object { Write-Host ("published: " + $_.FullName + " " + $_.Length) }
           foreach ($needed in @((Join-Path $server "InstinctBridgeX.exe"), (Join-Path $dashboard "InstinctBridgeXDashboard.exe"), (Join-Path $elevated "Bridge.Elevated.exe"))) {
             if (-not (Test-Path $needed)) { throw "expected publish output is missing: $needed" }
@@ -269,7 +274,8 @@ jobs:
           $server = Join-Path $pub "server\InstinctBridgeX.exe"
           $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
           $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
-          foreach ($path in @($server, $dashboard, $elevated)) {
+          $core = Join-Path $pub "server\bridge-core.exe"
+          foreach ($path in @($server, $core, $dashboard, $elevated)) {
             if (-not (Test-Path $path)) { throw "missing published binary: $path" }
             Write-Host ("using: " + $path + " " + (Get-Item $path).Length)
           }
@@ -282,7 +288,7 @@ jobs:
           $assemblyVersion = $env:BRIDGE_ASSEMBLY_VERSION
           if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($assemblyVersion)) { throw "the pinned version step did not run" }
           Write-Host ("installer version: " + $version + ", assembly version: " + $assemblyVersion)
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DCORE_EXE=$core" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=$assemblyVersion" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Get-ChildItem installer/*.exe | Format-Table Name, Length | Out-String | Write-Host
       - name: the checksums file the README points at
@@ -647,8 +653,11 @@ jobs:
           $server = Join-Path $pub "server\InstinctBridgeX.exe"
           $dashboard = Join-Path $pub "dashboard\InstinctBridgeXDashboard.exe"
           $elevated = Join-Path $pub "elevated\Bridge.Elevated.exe"
+          # The same published core the real installer used: this build is about the version gate, and a missing file
+          # would fail it for the wrong reason.
+          $core = Join-Path $pub "server\bridge-core.exe"
           $version = $env:BRIDGE_VERSION
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DOUTFILE=deliberately-wrong-version-setup.exe" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DCORE_EXE=$core" "/DSERVER_EXE=$server" "/DDASHBOARD_EXE=$dashboard" "/DELEVATED_EXE=$elevated" "/DVERSION=$version" "/DASSEMBLYVERSION=9.9.9" "/DOMNI_DIR=$env:RUNNER_TEMP\omni" "/DOUTFILE=deliberately-wrong-version-setup.exe" "/DINSTALL_MD=$((Get-Location).Path)\docs\INSTALL.md" "/DEXTENSION_DIR=$((Get-Location).Path)\browser-extension" installer/InstinctDirectBridgeX.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           $setup = (Join-Path (Get-Location) "installer/deliberately-wrong-version-setup.exe")
           if (-not (Test-Path $setup)) { throw "the deliberately wrong build did not produce its own installer" }
