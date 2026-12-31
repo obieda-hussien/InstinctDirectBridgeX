@@ -81,6 +81,23 @@ journal or its routes.
 That also means deleting `TunnelService` does not delete the config write: it becomes a small host-side writer that runs
 when the token is set and when the tunnel is started, and the core is told the path as an argument.
 
+## The admin token rotates, and the core's copy does not
+
+The second thing found before writing the delegation, and it would have been a silent failure in the field: `AdminTokenRing`
+rotates the dashboard's token and keeps the old one answerable for five minutes. The core is given its copy once, in the
+child's environment, at start. So after the first rotation the host would call the core's admin door with a token the
+core has never seen and get a 401 - which, on this route, would read as "the tunnel state could not be read" while the
+tunnel is running perfectly.
+
+The fix belongs in the first commit of the flip, not after it: when the ring rotates, the host tells the core the new
+value over the door the core already trusts - `X-Bridge-Core-Token`, which never rotates because the host generates it at
+start. One small route, `POST /admin/token`, authenticated by that token, that swaps the admin token the core accepts.
+Nothing new is exposed: the value being passed is the one the host already holds, and the caller is the only process that
+has the core token.
+
+Until that exists, the delegation would work for five minutes after a rotation and then stop, which is the kind of bug
+that looks like an intermittent tunnel problem and gets blamed on the provider.
+
 ## What has to be proven at each step
 
 - **The kill switch.** Kill the core process outright and assert the tunnel client is gone and the public address stops
