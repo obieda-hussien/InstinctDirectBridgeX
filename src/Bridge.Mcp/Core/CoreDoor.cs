@@ -1,0 +1,100 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bridge.Core.Configuration;
+
+namespace Bridge.Mcp.Core;
+
+/// <summary>What one call to the core came back as: its answer, or the sentence saying why there is none.</summary>
+public sealed record CoreAnswer(bool Ok, JsonNode? Data, string? Error)
+{
+    public static CoreAnswer Fail(string error) => new(false, null, error);
+}
+
+/// <summary>
+/// The host's end of the core's door.
+///
+/// The core serves the same tools over `POST /core/tools/call`, gated by the token the host generated for it. Chat
+/// writes go through here so there is one writer of the conversation: the core owns the messages, the host asks it to
+/// write, and a core that cannot answer is a sentence the person reads rather than a message that quietly went
+/// somewhere else.
+///
+/// A failure here is data, not an exception. The caller has to tell somebody something they can act on, and "the
+/// message could not be written: the core is not answering" is that sentence.
+/// </summary>
+public sealed class CoreDoor
+{
+    private readonly HttpClient _http;
+    private readonly string _token;
+    private readonly TimeSpan _timeout;
+
+    public CoreDoor(string url, string token, int timeoutSeconds = 15, HttpMessageHandler? handler = null)
+    {
+        _token = token;
+        _timeout = TimeSpan.FromSeconds(timeoutSeconds <= 0 ? 15 : timeoutSeconds);
+        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        _http.BaseAddress = new Uri(url.TrimEnd('/') + "/");
+    }
+
+    public bool IsConfigured { get; private init; }
+
+    /// <summary>The door for these options, or one that says it is not configured. Never throws for a bad URL.</summary>
+    public static CoreDoor From(BridgeOptions options, HttpMessageHandler? handler = null)
+    {
+        var core = options.Core;
+        if (!core.IsConfigured) return new CoreDoor("http://127.0.0.1:9/", "", 1, handler) { IsConfigured = false };
+        if (!Uri.TryCreate(core.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
+            return new CoreDoor("http://127.0.0.1:9/", "", 1, handler) { IsConfigured = false };
+        return new CoreDoor(core.Url, core.Token, core.TimeoutSeconds, handler) { IsConfigured = true };
+    }
+
+    /// <summary>
+    /// Calls one tool on the core. The arguments go at the top level beside the tool's name, which is the shape the
+    /// core's call route reads - the same body the HTTP door has always taken.
+    /// </summary>
+    public async Task<CoreAnswer> CallAsync(string tool, JsonObject arguments, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return CoreAnswer.Fail("the Rust core is not running: this build is serving the conversation itself");
+
+        var body = new JsonObject { ["tool"] = tool };
+        foreach (var pair in arguments) body[pair.Key] = pair.Value?.DeepClone();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "core/tools/call")
+        {
+            Content = JsonContent.Create(body)
+        };
+        request.Headers.Add("X-Bridge-Core-Token", _token);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_timeout);
+        try
+        {
+            using var response = await _http.SendAsync(request, timeout.Token);
+            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            JsonNode? answer;
+            try { answer = JsonNode.Parse(text); }
+            catch (JsonException) { return CoreAnswer.Fail("the core answered with something that is not JSON"); }
+
+            if (answer is JsonObject obj)
+            {
+                // A refusal from the gate is not a failure of the core: it is the owner being asked, and the sentence
+                // travels up unchanged so the caller can show it.
+                if (obj["error"] is JsonNode error && error.GetValueKind() == JsonValueKind.String)
+                    return CoreAnswer.Fail(error.GetValue<string>());
+                if (obj["ok"] is JsonNode ok && ok.GetValueKind() == JsonValueKind.False)
+                    return CoreAnswer.Fail(obj["error"]?.GetValue<string>() ?? "the core refused the call");
+                return new CoreAnswer(true, obj["data"]?.DeepClone(), null);
+            }
+            return CoreAnswer.Fail("the core answered with something that is not an answer");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return CoreAnswer.Fail("the message could not be written: the Rust core did not answer in time");
+        }
+        catch (HttpRequestException)
+        {
+            return CoreAnswer.Fail("the message could not be written: the Rust core is not answering");
+        }
+    }
+}

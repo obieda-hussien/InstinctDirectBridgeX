@@ -83,7 +83,7 @@ public static class AdminEndpoints
     }
 
     public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, AdminTokenRing tokens,
-        BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit)
+        BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null)
     {
         var prefix = options.Server.AdminPath.TrimEnd('/');
         var group = app.MapGroup(prefix);
@@ -124,10 +124,34 @@ public static class AdminEndpoints
             });
         });
 
-        group.MapPost("/chat", (ChatPost request) =>
+        group.MapPost("/chat", async (ChatPost request) =>
         {
             var text = (request?.Text ?? "").Trim();
             if (text.Length == 0) return Results.Json(new { error = "a message needs something in it" }, statusCode: 400);
+
+            // One writer of the conversation. When the core is running it owns the messages, so the dashboard and the
+            // phone ask it to write rather than writing beside it - and a core that cannot answer is a sentence the
+            // person reads, with the text still in their box, instead of a message that went somewhere else.
+            if (core is { IsConfigured: true })
+            {
+                var arguments = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["text"] = text,
+                    ["thread"] = request!.Thread,
+                    ["author"] = string.IsNullOrWhiteSpace(request.Author) ? "owner" : request.Author,
+                    ["file"] = request.File
+                };
+                var answer = await core.CallAsync("chat.post", arguments);
+                if (!answer.Ok)
+                {
+                    audit.Record("dashboard", "chat.post", "core-refused", target: request.Thread, detail: answer.Error ?? "");
+                    return Results.Json(new { error = answer.Error }, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+                audit.Record("dashboard", "chat.post", "posted-through-core", target: request.Thread,
+                    detail: answer.Data?["id"]?.ToString() ?? "");
+                return Results.Json(answer.Data);
+            }
+
             var message = Bridge.Core.Data.ChatStore.Add(db, request!.Thread,
                 string.IsNullOrWhiteSpace(request.Author) ? "owner" : request.Author!, text, DateTimeOffset.UtcNow);
             audit.Record("dashboard", "chat.post", "posted", target: message.Thread, detail: message.Id);

@@ -13,6 +13,7 @@ public sealed class BridgeOptions
     public TunnelOptions Tunnel { get; set; } = new();
     public RateLimitOptions RateLimits { get; set; } = new();
     public MobileOptions Mobile { get; set; } = new();
+    public CoreOptions Core { get; set; } = new();
 
     public static BridgeOptions CreateDefault() => new();
 }

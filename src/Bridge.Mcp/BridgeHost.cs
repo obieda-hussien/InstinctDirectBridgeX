@@ -390,7 +390,11 @@ public static class BridgeHost
             app.MapOpenAiTools(options);
         }
         var tokenRing = new AdminTokenRing(options.DataDirectory);
-        app.MapBridgeAdmin(options, tokenRing, db, runtime, audit);
+        // The core's door, for the calls the core owns. Nothing here starts the core: this is the host's end of a
+        // door somebody opened, and the options say whether it is there.
+        var coreDoor = Bridge.Mcp.Core.CoreDoor.From(options);
+        if (coreDoor.IsConfigured) logger.LogInformation("Chat writes go through the Rust core at {Url}", options.Core.Url);
+        app.MapBridgeAdmin(options, tokenRing, db, runtime, audit, coreDoor);
 
         return new BridgeHostResult
         {
