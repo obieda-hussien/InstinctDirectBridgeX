@@ -125,79 +125,20 @@ fn handle(
         ("GET", "/core/tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
         ("POST", "/core/tools/call") => {
             let tool = json::field(&body, "tool").unwrap_or_default();
-            if registry::Tool::find(&tool).is_none() {
-                record(journal, &tool, "not-in-this-core");
-                return reply(&mut stream, 404, &format!(
-                    "{{\"error\":\"not in this core\",\"tool\":{}}}", json::quote(&tool)));
-            }
-
-            // A path that cannot be written is refused before the owner is asked about it: a question about something
-            // that cannot happen spends his attention for nothing, and that is how the questions that matter get
-            // clicked through.
-            if takes_a_path(&tool) {
-                let path = json::field(&body, "path").unwrap_or_default();
-                // Listing the root is the one call that has no path of its own; everything else has to name one that
-                // stays inside.
-                let checked = if tool == "filesystem.list_directory" && path.trim().is_empty() {
-                    Ok(())
-                } else {
-                    filesystem::resolve(root, &path).map(|_| ())
-                };
-                if let Err(refusal) = checked {
-                    record(journal, &tool, "refused");
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
-                }
-            }
-
-            // A kill that cannot be carried out is refused before the owner is asked: pid 0 means every process, pid 1
-            // is the machine's own init, and this core's own pid is not a tool call's to take.
-            if tool == "process.kill" {
-                let pid = json::number_field(&body, "pid").unwrap_or(0) as u32;
-                if pid == 0 || pid == 1 || pid == std::process::id() {
-                    let refusal = process::kill(pid).err().unwrap_or_else(|| "that pid is refused".to_string());
-                    record(journal, &tool, "refused");
-                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
-                }
-            }
-
-            // The gate decides; the waiting list remembers. An approval is spent on the exact call it was granted for,
-            // so a client that retries with different arguments is asking a new question.
-            let command = json::field(&body, "command");
-            match bridge_core::gate::decide(&tool, command.as_deref()) {
-                Decision::Allow => {
-                    record(journal, &tool, "allowed");
-                    reply(&mut stream, 200, &run(&tool, &body, root))
-                }
-                Decision::Ask(reason) => {
-                    let target = json::field(&body, "path").or(command).unwrap_or_default();
-                    let hash = Waiting::args_hash(&body);
-                    let now = seconds();
-                    let approved = waiting.lock().map(|mut waiting| waiting.take(&tool, &target, &hash, now)).unwrap_or(false);
-                    if approved {
-                        record(journal, &tool, "allowed-after-approval");
-                        return reply(&mut stream, 200, &run(&tool, &body, root));
-                    }
-                    let pending = waiting
-                        .lock()
-                        .map(|mut waiting| waiting.ask(&tool, &target, &hash, &reason, now))
-                        .unwrap_or_else(|_| bridge_core::pending::Pending {
-                            id: "ask-0000".to_string(),
-                            tool: tool.clone(),
-                            target: target.clone(),
-                            args_hash: hash.clone(),
-                            reason: reason.clone(),
-                            created: now,
-                            expires: now + bridge_core::pending::LIFETIME_SECONDS,
-                        });
-                    record(journal, &tool, "asked-the-owner");
-                    reply(&mut stream, 428, &format!(
-                        "{{\"error\":\"waiting for the owner\",\"id\":{},\"reason\":{},\"expires_in\":{}}}",
-                        json::quote(&pending.id),
-                        json::quote(&pending.reason),
-                        pending.expires.saturating_sub(now)
-                    ))
-                }
-            }
+            let (code, answer) = dispatch(&tool, &body, root, waiting, journal);
+            reply(&mut stream, code, &answer)
+        }
+        // The MCP surface: the same tools, the same gate, the same journal, answered as JSON-RPC so an agent cannot
+        // tell which core it is talking to except by asking.
+        ("POST", "/mcp") => {
+            let journal_for_call = std::sync::Arc::clone(journal);
+            let waiting_for_call = std::sync::Arc::clone(waiting);
+            let root_for_call = root.to_path_buf();
+            let answer = bridge_core::mcp::handle(&body, &|tool: &str, arguments: &str| {
+                let (_, text) = dispatch(tool, arguments, &root_for_call, &waiting_for_call, &journal_for_call);
+                text
+            });
+            reply(&mut stream, answer.status, &answer.body)
         }
         ("GET", "/core/pending") => {
             let list = waiting.lock().map(|waiting| waiting.list()).unwrap_or_default();
@@ -250,6 +191,88 @@ fn reply(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     stream.write_all(head.as_bytes())?;
     stream.write_all(body.as_bytes())?;
     stream.flush()
+}
+
+/// Run one tool call through the whole path: the jail pre-check, the gate, the waiting list, the journal, and the tool.
+/// Both doors call this, so a rule added here is a rule on both of them.
+fn dispatch(
+    tool: &str,
+    body: &str,
+    root: &std::path::Path,
+    waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
+    journal: &std::sync::Arc<std::sync::Mutex<Journal>>,
+) -> (u16, String) {
+    if registry::Tool::find(tool).is_none() {
+        record(journal, tool, "not-in-this-core");
+        return (404, format!("{{\"error\":\"not in this core\",\"tool\":{}}}", json::quote(tool)));
+    }
+
+    // A path that cannot be written is refused before the owner is asked about it: a question about something that
+    // cannot happen spends his attention for nothing, and that is how the questions that matter get clicked through.
+    if takes_a_path(tool) {
+        let path = json::field(body, "path").unwrap_or_default();
+        // Listing the root is the one call that has no path of its own; everything else has to name one that stays inside.
+        let checked = if tool == "filesystem.list_directory" && path.trim().is_empty() {
+            Ok(())
+        } else {
+            filesystem::resolve(root, &path).map(|_| ())
+        };
+        if let Err(refusal) = checked {
+            record(journal, tool, "refused");
+            return (400, format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
+        }
+    }
+
+    // A kill that cannot be carried out is refused before the owner is asked: pid 0 means every process, pid 1 is the
+    // machine's own init, and this core's own pid is not a tool call's to take.
+    if tool == "process.kill" {
+        let pid = json::number_field(body, "pid").unwrap_or(0) as u32;
+        if pid == 0 || pid == 1 || pid == std::process::id() {
+            let refusal = process::kill(pid).err().unwrap_or_else(|| "that pid is refused".to_string());
+            record(journal, tool, "refused");
+            return (400, format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
+        }
+    }
+
+    let command = json::field(body, "command");
+    match bridge_core::gate::decide(tool, command.as_deref()) {
+        Decision::Allow => {
+            record(journal, tool, "allowed");
+            (200, run(tool, body, root))
+        }
+        Decision::Ask(reason) => {
+            let target = json::field(body, "path").or(command).unwrap_or_default();
+            let hash = Waiting::args_hash(body);
+            let now = seconds();
+            let approved = waiting.lock().map(|mut waiting| waiting.take(tool, &target, &hash, now)).unwrap_or(false);
+            if approved {
+                record(journal, tool, "allowed-after-approval");
+                return (200, run(tool, body, root));
+            }
+            let pending = waiting
+                .lock()
+                .map(|mut waiting| waiting.ask(tool, &target, &hash, &reason, now))
+                .unwrap_or_else(|_| bridge_core::pending::Pending {
+                    id: "ask-0000".to_string(),
+                    tool: tool.to_string(),
+                    target: target.clone(),
+                    args_hash: hash.clone(),
+                    reason: reason.clone(),
+                    created: now,
+                    expires: now + bridge_core::pending::LIFETIME_SECONDS,
+                });
+            record(journal, tool, "asked-the-owner");
+            (
+                428,
+                format!(
+                    "{{\"error\":\"waiting for the owner\",\"id\":{},\"reason\":{},\"expires_in\":{}}}",
+                    json::quote(&pending.id),
+                    json::quote(&pending.reason),
+                    pending.expires.saturating_sub(now)
+                ),
+            )
+        }
+    }
 }
 
 /// True for the tools whose arguments name a path. `filesystem.search` takes a pattern, not a path, and a pre-flight

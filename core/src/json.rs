@@ -78,3 +78,50 @@ pub fn bool_field(body: &str, name: &str) -> Option<bool> {
         None
     }
 }
+
+/// A top-level object field, as the text of the object. Used for JSON-RPC `params` and `arguments`, which are objects the
+/// call itself carries rather than fields this file reads one by one.
+pub fn object_field(body: &str, name: &str) -> Option<String> {
+    let key = format!("\"{}\"", name);
+    let at = body.find(&key)? + key.len();
+    let rest = body[at..].trim_start().strip_prefix(':')?.trim_start();
+    if !rest.starts_with('{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (index, c) in rest.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(rest[..=index].to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A top-level field as it appears in the JSON: a quoted string, a number, `true`/`false`, or an object. JSON-RPC ids
+/// arrive as either a string or a number, and echoing the wrong one back is a client that cannot match its request to
+/// its answer.
+pub fn raw_field(body: &str, name: &str) -> Option<String> {
+    let key = format!("\"{}\"", name);
+    let at = body.find(&key)? + key.len();
+    let rest = body[at..].trim_start().strip_prefix(':')?.trim_start();
+    if rest.starts_with('"') {
+        let end = rest[1..].find('"')? + 2;
+        return Some(rest[..end].to_string());
+    }
+    if rest.starts_with('{') || rest.starts_with('[') {
+        return object_field(body, name);
+    }
+    let token: String = rest.chars().take_while(|c| !c.is_whitespace() && *c != ',' && *c != '}').collect();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
+    }
+}

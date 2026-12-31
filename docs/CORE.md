@@ -13,6 +13,11 @@ can tell what is ported from what is planned without reading a diff.
 - **The registry.** `core/registry/tools.json` is the source of truth for a ported tool: name, summary, input schema,
   and the list of keys it returns. The Rust core reads it at compile time and serves it; the .NET host is checked
   against it. A tool cannot exist in two shapes.
+- **The MCP surface.** `POST /mcp` answers JSON-RPC: `initialize`, `tools/list` (with `inputSchema`, the same schema the
+  host serves), `tools/call`, and `ping`, in the stateless revision of the protocol. Notifications are accepted with 202
+  and no body. A call goes through the same gate, the same waiting list and the same journal as the HTTP door, because
+  both doors call one dispatch function - a rule added there is a rule on both. A refusal comes back with `isError: true`:
+  a tool that says "waiting for the owner" and is reported as a success is a call an agent believes it made.
 - **Process.** `process.list`, `process.info` and `process.kill`, reading the platform's own table (/proc on Linux,
   `tasklist` on Windows) rather than keeping a copy. Killing is the destructive one, so the gate asks first; and the pids
   that would stop the machine - 0, 1, and this core's own - are refused before the owner is asked, because a question

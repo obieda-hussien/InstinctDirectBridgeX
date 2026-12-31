@@ -7,6 +7,7 @@ pub mod filesystem;
 pub mod gate;
 pub mod journal;
 pub mod json;
+pub mod mcp;
 pub mod pending;
 pub mod sha256;
 pub mod shell;
