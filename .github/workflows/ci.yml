@@ -355,7 +355,10 @@ jobs:
           # the number is read, not whether a file happens to exist.
           case "$(uname -s)" in
             Linux*) grep VmRSS "/proc/$pid/status" || true ;;
-            *) tasklist //FI "PID eq $pid" //FO LIST 2>/dev/null || true ;;
+            # By image name, not by pid: the pid in this shell is the shell's, not Windows's, and the first version of
+            # this line asked tasklist for a pid that never existed and printed "No tasks are running" - a measurement
+            # that looked like a number nobody had.
+            *) tasklist //FI "IMAGENAME eq bridge-core.exe" //FO LIST 2>/dev/null | grep -i "mem usage" || true ;;
           esac
           kill "$pid" 2>/dev/null || true
 
