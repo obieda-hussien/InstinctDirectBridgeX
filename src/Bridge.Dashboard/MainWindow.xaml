@@ -782,8 +782,11 @@
                     </Grid.ColumnDefinitions>
 
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="CONVERSATIONS" Style="{StaticResource SectionTitle}" />
+                    <!-- The hint belongs to the conversation beside it, not to the window: right-aligned it read as a
+                         caption floating over the empty half of the tab. Left-aligned it sits over the message pane and
+                         reads as the first thing that pane says. -->
                     <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ChatHint}" Style="{StaticResource MutedText}"
-                               TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Right" />
+                               TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left" Margin="4,0,0,0" />
 
                     <!-- The rooms. A thread is where a message goes, so this is a list of addresses rather than a
                          filter: picking one changes what a post is addressed to, not only what is on screen. -->
