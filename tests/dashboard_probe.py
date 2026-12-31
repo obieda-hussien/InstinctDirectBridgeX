@@ -541,8 +541,25 @@ def main():
         if approve_at is not None:
             pressed = call(token, "desktop.uia_action",
                            {"window_handle": handle, "index": approve_at, "action": "invoke"})[1]
-            approved_after = wait_for_approval(asked_id, 12.0)
+            approved_after = wait_for_approval(asked_id, 4.0)
+            presses = 1
+            if approved_after is None:
+                # Invoking that button through UI Automation sometimes only puts the focus ring on it: the same
+                # frame shows it focused and the request still waiting (run 52929777022), and the identical press
+                # works on the next run (run 52933374035, recorded in 0.1s). That is the harness, not the gate - a
+                # person's click is a click - so press once more, freshly found, and keep the diagnostics for the
+                # case where two presses change nothing.
+                _, again = call(token, "desktop.uia_find",
+                                {"window_handle": handle, "name": "Approve", "control_type": "Button", "max": 5})
+                for element in (((again or {}).get("data") or {}).get("elements") or []):
+                    if str(element.get("name", "")).strip().lower() == "approve":
+                        call(token, "desktop.uia_action",
+                             {"window_handle": handle, "index": element.get("index"), "action": "invoke"})
+                        presses = 2
+                        break
+                approved_after = wait_for_approval(asked_id, 8.0)
             confirmation["approved_after_s"] = approved_after
+            confirmation["presses"] = presses
             if approved_after is None:
                 # Which half stayed quiet: the press, or the dashboard's post. The button's own enabled state
                 # is the difference between "he was never offered a working button" and "he pressed it and
@@ -551,7 +568,7 @@ def main():
                                       {"window_handle": handle, "name": "Approve", "control_type": "Button", "max": 5})
                 enabled = [element.get("isEnabled") for element in
                            (((buttons_now or {}).get("data") or {}).get("elements") or [])]
-                print("FAIL the dashboard never recorded the approval: still waiting after 12s"
+                print("FAIL the dashboard never recorded the approval after " + str(presses) + " presses"
                       " :: id=" + (asked_id or "unknown")
                       + " pressed=" + json.dumps(pressed)[:120]
                       + " approve_enabled=" + json.dumps(enabled)
