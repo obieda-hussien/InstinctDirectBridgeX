@@ -170,7 +170,8 @@ fn mobile_status(context: &Context, tunnel: Option<&Supervisor>) -> String {
         &settings,
         lan.as_deref(),
         tunnel_origin.as_deref(),
-        context.port,
+        // The page is the host's, so its port is the host's - never this core's own door.
+        if settings.server_port == 0 { context.port } else { settings.server_port },
     )
 }
 

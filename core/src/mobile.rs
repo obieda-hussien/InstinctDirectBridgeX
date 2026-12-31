@@ -17,11 +17,14 @@ pub struct Settings {
     pub lan_enabled: bool,
     pub lan_port: u16,
     pub token_lifetime_hours: i64,
+    /// The port the host serves the page on. The phone page is the host's, so a loopback address in an answer has to be
+    /// the host's port and not this core's own door - they are different doors, and only one of them is a page.
+    pub server_port: u16,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { enabled: false, lan_enabled: true, lan_port: 8788, token_lifetime_hours: 720 }
+        Settings { enabled: false, lan_enabled: true, lan_port: 8788, token_lifetime_hours: 720, server_port: 8787 }
     }
 }
 
@@ -31,7 +34,11 @@ pub fn settings_from(config: &str) -> Settings {
         .or_else(|| json::object_field(config, "mobile"))
         .unwrap_or_default();
     let defaults = Settings::default();
+    let server = json::object_field(config, "Server")
+        .or_else(|| json::object_field(config, "server"))
+        .unwrap_or_default();
     Settings {
+        server_port: number(&server, &["Port"]).unwrap_or(defaults.server_port as u64) as u16,
         enabled: flag(&section, &["Enabled"]).unwrap_or(defaults.enabled),
         lan_enabled: flag(&section, &["LanEnabled"]).unwrap_or(defaults.lan_enabled),
         lan_port: number(&section, &["LanPort"]).unwrap_or(defaults.lan_port as u64) as u16,
@@ -393,7 +400,7 @@ mod tests {
     fn the_answer_names_the_lan_address_first_and_falls_back_in_the_hosts_order() {
         let folder = a_folder("origin");
         let now = time::parse_iso8601("2026-12-31T09:00:00Z").expect("a time");
-        let settings = Settings { enabled: true, lan_enabled: true, lan_port: 8788, token_lifetime_hours: 720 };
+        let settings = Settings { enabled: true, lan_enabled: true, lan_port: 8788, token_lifetime_hours: 720, server_port: 8787 };
 
         let lan = status_json(&folder, now, &settings, Some("https://10.1.0.4:8788"), Some("https://abc.ngrok.app"), 8787);
         assert!(lan.contains("\"origin\":\"https://10.1.0.4:8788\""), "{}", lan);
