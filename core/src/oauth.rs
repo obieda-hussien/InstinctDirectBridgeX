@@ -291,6 +291,96 @@ impl Oauth {
         Ok(true)
     }
 
+    /// Registers a client. The record is the thing a card names and a revocation acts on, so it is created by the same
+    /// process that issues its tokens.
+    pub fn register_client(&self, name: &str, redirect_uris: &[String], now: i64) -> Result<String, String> {
+        if redirect_uris.is_empty() {
+            return Err("a client needs at least one redirect_uri".to_string());
+        }
+        for uri in redirect_uris {
+            if !uri.starts_with("https://") && !uri.starts_with("http://127.0.0.1") && !uri.starts_with("http://localhost") {
+                return Err("a redirect_uri must be https, or http on loopback".to_string());
+            }
+        }
+        let client_id = format!("bridge-{}", hex(&random::bytes(12).map_err(|error| format!("no randomness: {}", error))?));
+        let connection = self.db.open(true)?;
+        connection
+            .execute(
+                "INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at, kind, access) \
+                 VALUES (?1, ?2, ?3, ?4, 'remote', 'ask')",
+                rusqlite::params![
+                    client_id,
+                    if name.trim().is_empty() { "unnamed client" } else { name.trim() },
+                    redirect_uris.join("\n"),
+                    iso(now)
+                ],
+            )
+            .map_err(|error| format!("the client could not be stored: {}", error))?;
+        Ok(client_id)
+    }
+
+    /// A one-time pairing code. The code is shown to a person and typed into a client, so it is short and it is stored
+    /// hashed: the file is not a list of working codes.
+    pub fn create_pairing(&self, name: &str, window_seconds: i64, now: i64) -> Result<(String, i64), String> {
+        let code = hex(&random::bytes(9).map_err(|error| format!("no randomness: {}", error))?);
+        let window = window_seconds.clamp(1, 3600);
+        let connection = self.db.open(true)?;
+        connection
+            .execute(
+                "INSERT INTO pairing_secret (id, secret_hash, created_at, expires_at, client_name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![
+                    hex(&random::bytes(16).map_err(|error| format!("no randomness: {}", error))?),
+                    hash_token(&code),
+                    iso(now),
+                    iso(now + window),
+                    if name.trim().is_empty() { "paired client" } else { name.trim() }
+                ],
+            )
+            .map_err(|error| format!("the pairing code could not be stored: {}", error))?;
+        Ok((code, now + window))
+    }
+
+    /// Redeems a pairing code: one use, inside its window, and it creates the client it issues a token to.
+    pub fn redeem_pairing(&self, code: &str, name: &str, now: i64) -> Result<Issued, String> {
+        let connection = self.db.open(true)?;
+        let hash = hash_token(code.trim());
+        let row: Option<(String, String, Option<String>, Option<String>)> = connection
+            .query_row(
+                "SELECT id, expires_at, used_at, client_name FROM pairing_secret WHERE secret_hash = ?1",
+                rusqlite::params![hash],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .ok();
+        let (id, expires_at, used_at, stored_name) =
+            row.ok_or_else(|| "that pairing code is not one this bridge issued".to_string())?;
+        if used_at.is_some() {
+            return Err("that pairing code was already used".to_string());
+        }
+        if time::has_passed(&expires_at, now) {
+            return Err("that pairing code expired".to_string());
+        }
+        connection
+            .execute("UPDATE pairing_secret SET used_at = ?1 WHERE id = ?2", rusqlite::params![iso(now), id])
+            .map_err(|error| format!("the pairing code could not be spent: {}", error))?;
+
+        let chosen = if name.trim().is_empty() {
+            stored_name.unwrap_or_else(|| "paired client".to_string())
+        } else {
+            name.trim().to_string()
+        };
+        let client_id = format!("paired-{}", hex(&random::bytes(8).map_err(|error| format!("no randomness: {}", error))?));
+        connection
+            .execute(
+                "INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at, kind, access) \
+                 VALUES (?1, ?2, '', ?3, 'remote', 'ask')",
+                rusqlite::params![client_id, chosen, iso(now)],
+            )
+            .map_err(|error| format!("the paired client could not be stored: {}", error))?;
+        let family = hex(&random::bytes(8).map_err(|error| format!("no randomness: {}", error))?);
+        self.issue(&client_id, SCOPE, Some(&family), now)
+    }
+
     fn client(&self, client_id: &str) -> Result<Option<ClientRow>, String> {
         let connection = self.db.open(true)?;
         let row = connection
@@ -416,7 +506,9 @@ mod tests {
                  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);
                  CREATE TABLE oauth_token (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, \
                  client_id TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'bridge', issued_at TEXT NOT NULL, \
-                 expires_at TEXT NOT NULL, revoked_at TEXT, family_id TEXT);",
+                 expires_at TEXT NOT NULL, revoked_at TEXT, family_id TEXT);
+                 CREATE TABLE pairing_secret (id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, \
+                 created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, client_name TEXT);",
             )
             .unwrap();
         db
@@ -438,6 +530,38 @@ mod tests {
     }
 
     const VERIFIER: &str = "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    #[test]
+    fn a_registered_client_gets_an_id_and_an_unusable_redirect_is_refused() {
+        let db = database();
+        let oauth = Oauth::new(db);
+        let id = oauth
+            .register_client("ChatGPT", &["https://chatgpt.com/cb".to_string()], 1_000)
+            .unwrap();
+        assert!(id.starts_with("bridge-"));
+        assert!(oauth
+            .register_client("bad", &["http://example.test/cb".to_string()], 1_000)
+            .unwrap_err()
+            .contains("https, or http on loopback"));
+        assert!(oauth.register_client("empty", &[], 1_000).unwrap_err().contains("at least one"));
+    }
+
+    #[test]
+    fn a_pairing_code_is_one_use_inside_its_window_and_creates_its_client() {
+        let db = database();
+        let oauth = Oauth::new(db);
+        let (code, expires) = oauth.create_pairing("cli", 300, 1_000).unwrap();
+        assert_eq!(expires, 1_300);
+        let issued = oauth.redeem_pairing(&code, "", 1_001).unwrap();
+        assert!(issued.client_id.starts_with("paired-"));
+        assert!(oauth.validate(&issued.access_token, 1_002).valid);
+
+        assert!(oauth.redeem_pairing(&code, "", 1_003).unwrap_err().contains("already used"));
+
+        let (late, _) = oauth.create_pairing("cli", 300, 2_000).unwrap();
+        assert!(oauth.redeem_pairing(&late, "", 2_301).unwrap_err().contains("expired"));
+        assert!(oauth.redeem_pairing("not-a-code", "", 2_302).unwrap_err().contains("not one this bridge issued"));
+    }
 
     #[test]
     fn pkce_is_checked_by_computing_the_challenge_again() {

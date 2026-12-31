@@ -476,6 +476,68 @@ fn handle<S: Read + Write>(
         // OAuth. The store is the one the host made; these routes are the core's, so a token is issued, rotated and
         // revoked by one process. The host still owns the browser's half - register, consent, the redirect - and calls
         // these for the parts that are storage and cryptography.
+        Some("core.oauth.client.register") => {
+            let name = json::field(&body, "name").unwrap_or_default();
+            // One redirect per line, which is the shape the column already holds: a list the caller joins, not a JSON
+            // array this hand parser would have to learn to walk.
+            let uris: Vec<String> = json::field(&body, "uris")
+                .unwrap_or_default()
+                .split('\n')
+                .map(|uri| uri.trim().to_string())
+                .filter(|uri| !uri.is_empty())
+                .collect();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.register_client(&name, &uris, bridge_core::time::now()) {
+                Ok(client) => {
+                    return reply(&mut stream, 200, &format!("{{\"ok\":true,\"client\":{}}}", json::quote(&client)))
+                }
+                Err(refusal) => {
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
+        Some("core.oauth.pairing") => {
+            let name = json::field(&body, "name").unwrap_or_default();
+            let window: i64 = json::field(&body, "window").and_then(|text| text.parse().ok()).unwrap_or(300);
+            let now = bridge_core::time::now();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.create_pairing(&name, window, now) {
+                Ok((code, expires)) => {
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!("{{\"ok\":true,\"code\":{},\"expires\":{}}}", json::quote(&code), expires),
+                    )
+                }
+                Err(refusal) => {
+                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
+        Some("core.oauth.pairing.redeem") => {
+            let code = json::field(&body, "code").unwrap_or_default();
+            let name = json::field(&body, "name").unwrap_or_default();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.redeem_pairing(&code, &name, bridge_core::time::now()) {
+                Ok(issued) => {
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":true,\"access\":{},\"refresh\":{},\"expires_in\":{},\"scope\":{},\"client\":{}}}",
+                            json::quote(&issued.access_token),
+                            json::quote(&issued.refresh_token),
+                            issued.expires_in,
+                            json::quote(&issued.scope),
+                            json::quote(&issued.client_id)
+                        ),
+                    )
+                }
+                Err(refusal) => {
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
         Some("core.oauth.code") => {
             let client = json::field(&body, "client").unwrap_or_default();
             let redirect = json::field(&body, "redirect").unwrap_or_default();
