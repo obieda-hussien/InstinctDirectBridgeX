@@ -175,6 +175,92 @@ impl Provider {
     }
 }
 
+/// What a request to the public address actually reached.
+///
+/// The distinction is the whole point of asking: only the bridge's own health payload means the machine is reachable
+/// through that address, and an edge that answers with an error page means it is not - which is a different sentence to
+/// the owner, and on a free plan usually a quota rather than a dropped tunnel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeOutcome {
+    BridgeAnswered,
+    EdgeRefused,
+    Unreachable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeResult {
+    pub outcome: ProbeOutcome,
+    /// ngrok's own code (ERR_NGROK_4004 and so on) when the edge refused, because that is the one piece of information
+    /// that says "quota" rather than "broken".
+    pub edge_code: Option<String>,
+    pub detail: String,
+}
+
+impl ProbeResult {
+    /// The machine is reachable through the public address. Only the bridge answering qualifies.
+    pub fn still_up(&self) -> bool {
+        self.outcome == ProbeOutcome::BridgeAnswered
+    }
+}
+
+/// The verdict on one answer from the public address: the status code and the first part of the body.
+pub fn classify(status_code: u16, body: &str) -> ProbeResult {
+    if (200..300).contains(&status_code) && body.contains("\"status\":\"ok\"") {
+        return ProbeResult {
+            outcome: ProbeOutcome::BridgeAnswered,
+            edge_code: None,
+            detail: "the bridge answered /health".to_string(),
+        };
+    }
+    if let Some(code) = find_edge_code(body) {
+        return ProbeResult {
+            outcome: ProbeOutcome::EdgeRefused,
+            edge_code: Some(code.clone()),
+            detail: format!("the edge answered with {} and the bridge did not answer", code),
+        };
+    }
+    match status_code {
+        429 => refused("the edge answered 429 and the bridge did not answer"),
+        402 => refused("the edge answered 402 and the bridge did not answer"),
+        code if code >= 500 => ProbeResult {
+            outcome: ProbeOutcome::Unreachable,
+            edge_code: None,
+            detail: format!("the address answered {} and nothing of ours came back", code),
+        },
+        code if code >= 300 => refused(&format!("the address answered {} and the bridge did not answer", code)),
+        code => refused(&format!(
+            "something answered {} but it was not the bridge's health payload",
+            code
+        )),
+    }
+}
+
+fn refused(detail: &str) -> ProbeResult {
+    ProbeResult {
+        outcome: ProbeOutcome::EdgeRefused,
+        edge_code: None,
+        detail: detail.to_string(),
+    }
+}
+
+/// The ERR_NGROK_xxxx code in an edge error page, or None when there is none.
+pub fn find_edge_code(body: &str) -> Option<String> {
+    let at = find(body, "err_ngrok_")?;
+    let mut end = at;
+    for (offset, character) in body[at..].char_indices() {
+        if !(character.is_ascii_alphanumeric() || character == '_') {
+            break;
+        }
+        end = at + offset + character.len_utf8();
+    }
+    let code = &body[at..end];
+    if code.len() > "ERR_NGROK_".len() {
+        Some(code.to_uppercase())
+    } else {
+        None
+    }
+}
+
 /// A client that reported a public address and is still running.
 ///
 /// Holding the child here is the point: whoever owns this owns the tunnel, and dropping it without stopping it would
@@ -575,6 +661,42 @@ mod tests {
         let error = start(Provider::Ngrok, &client, &arguments, std::time::Duration::from_millis(700), "now")
             .expect_err("a failed start");
         assert!(error.contains("did not report a public address within"), "{}", error);
+    }
+
+    #[test]
+    fn only_the_bridges_own_health_payload_counts_as_reachable() {
+        let answered = classify(200, r#"{"status":"ok","version":"1.20.0"}"#);
+        assert!(answered.still_up());
+        assert_eq!(answered.outcome, ProbeOutcome::BridgeAnswered);
+
+        // A 200 that is not our payload is something else wearing the address.
+        let impostor = classify(200, "<html>welcome</html>");
+        assert!(!impostor.still_up());
+        assert_eq!(impostor.outcome, ProbeOutcome::EdgeRefused);
+    }
+
+    #[test]
+    fn an_edge_refusal_carries_the_code_that_says_quota_rather_than_broken() {
+        let refused = classify(404, "<html>ERR_NGROK_4004 - your account is out of requests</html>");
+        assert_eq!(refused.outcome, ProbeOutcome::EdgeRefused);
+        assert_eq!(refused.edge_code.as_deref(), Some("ERR_NGROK_4004"));
+        assert!(refused.detail.contains("ERR_NGROK_4004"), "{}", refused.detail);
+
+        assert_eq!(classify(429, "").outcome, ProbeOutcome::EdgeRefused);
+        assert_eq!(classify(402, "").outcome, ProbeOutcome::EdgeRefused);
+    }
+
+    #[test]
+    fn a_server_error_is_nothing_answered_and_a_redirect_is_the_edge_talking() {
+        assert_eq!(classify(502, "bad gateway").outcome, ProbeOutcome::Unreachable);
+        assert_eq!(classify(301, "").outcome, ProbeOutcome::EdgeRefused);
+    }
+
+    #[test]
+    fn the_edge_code_is_found_whatever_case_it_is_written_in() {
+        assert_eq!(find_edge_code("see err_ngrok_1234 for details").as_deref(), Some("ERR_NGROK_1234"));
+        assert_eq!(find_edge_code("ERR_NGROK_"), None);
+        assert_eq!(find_edge_code("nothing here"), None);
     }
 
     #[test]
