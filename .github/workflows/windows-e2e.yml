@@ -577,9 +577,31 @@ jobs:
           Say ("  journal rows before: " + $logBefore.Count + ", oldest " + $oldestTs + " by " + $oldestActor)
           Say ("  host left running with pid " + $oldProcess.Id)
 
+          # The installer writes its own record. Without printing it, a hang here is silence - which is exactly what
+          # three silent runs on the owner's machine produced, and what this step produced twice.
+          function Show-InstallerRecord {
+            foreach ($file in @("InstinctDirectBridgeX-install.log", "InstinctDirectBridgeX-install-error.txt")) {
+              $path = Join-Path $env:TEMP $file
+              if (Test-Path $path) {
+                Write-Host ("---- " + $file + " ----")
+                Get-Content $path | Select-Object -Last 40 | Write-Host
+              } else {
+                Write-Host ("---- " + $file + ": not written ----")
+              }
+            }
+          }
+
           Say "== upgrade over it with the new installer =="
           $new = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
-          Start-Process -FilePath $new -ArgumentList "/S" -Wait
+          try {
+            $upgrade = Start-Process -FilePath $new -ArgumentList "/S" -Wait -PassThru
+            Say ("  installer exit code: " + $upgrade.ExitCode)
+          } catch {
+            Say ("  the installer never returned: " + $_.Exception.Message)
+            Show-InstallerRecord
+            throw
+          }
+          Show-InstallerRecord
           Start-Sleep -Seconds 2
           $newHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
           Say ("  installed host sha256 after upgrade: " + $newHash)
