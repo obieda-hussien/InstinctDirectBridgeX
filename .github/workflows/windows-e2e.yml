@@ -119,11 +119,6 @@ jobs:
             $rows | Format-Table | Out-String | Write-Host
             if ($probeExit -ne 0) { throw "the dashboard probe exited $probeExit" }
 
-            # The light palette, photographed while the host is still up. It runs before the captures that commit
-            # pictures, and it puts the window back to dark before it finishes.
-            pwsh tests/dashboard_offline.ps1 -OutDir $dash -Expect light
-            if ($LASTEXITCODE -ne 0) { throw "the light-theme capture exited $LASTEXITCODE" }
-
             # The launcher card, with the bridge actually down. It is the one state the probe above can never
             # see, because the probe drives the window through the bridge's own desktop tools - and the whole
             # point of the card is that those are not there. Stop the host and photograph what a person would

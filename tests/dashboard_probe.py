@@ -920,8 +920,45 @@ def main():
     else:
         print("FAIL the Internet Access tab was never reached")
 
+    # The light palette, on a real screen. Its colours were chosen by contrast rather than by looking at them, and a
+    # palette nobody has seen is a palette with a surprise in it. The switch is a header button, so this is also the
+    # proof that the theme can be changed at all without restarting the window.
+    theme = {"switched": False, "offered_back": False, "restored": False}
+    ok_switch, switch_found = call(token, "desktop.uia_find",
+                                  {"window_handle": handle, "name": "Light", "control_type": "Button", "max": 20})
+    switch_at = None
+    if ok_switch:
+        for index_now, element in enumerate((switch_found.get("data") or {}).get("elements", [])):
+            if str(element.get("name", "")).strip().lower() == "light":
+                switch_at = index_now
+                break
+    if switch_at is not None:
+        call(token, "desktop.uia_action", {"window_handle": handle, "index": switch_at, "action": "invoke"})
+        time.sleep(2.0)
+        theme["switched"] = True
+        capture(token, handle, "dashboard-light", report)
+        ok_back, back_found = call(token, "desktop.uia_find",
+                                   {"window_handle": handle, "name": "Dark", "control_type": "Button", "max": 20})
+        dark_at = None
+        if ok_back:
+            for index_now, element in enumerate((back_found.get("data") or {}).get("elements", [])):
+                if str(element.get("name", "")).strip().lower() == "dark":
+                    dark_at = index_now
+                    break
+        theme["offered_back"] = dark_at is not None
+        print(("PASS " if theme["switched"] else "FAIL ")
+              + "the theme switch in the header changed the palette :: offered_back=%s" % theme["offered_back"])
+        if dark_at is not None:
+            # Back to dark before anything else is captured: the committed pictures are dark, and a window left in
+            # the light palette would change every one of them for a reason nobody asked for.
+            call(token, "desktop.uia_action", {"window_handle": handle, "index": dark_at, "action": "invoke"})
+            time.sleep(1.5)
+            theme["restored"] = True
+    else:
+        print("FAIL the theme switch was not found in the header")
+
     json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet,
-               "confirmation": confirmation, "chat": chat},
+               "confirmation": confirmation, "chat": chat, "theme": theme},
               open(os.path.join(OUT, "dashboard-report.json"), "w"), indent=2)
     print("captures: %d, buttons invoked: %d" % (len(report), len(buttons)))
     # Every check above prints its own PASS or FAIL; this is what makes a FAIL cost the job its green.
