@@ -20,11 +20,12 @@ public sealed class ChatSend : INotifyPropertyChanged
 
     private readonly Action<ChatSend> _retry;
 
-    internal ChatSend(string text, string thread, Action<ChatSend> retry)
+    internal ChatSend(string text, string thread, string? file, Action<ChatSend> retry)
     {
         Id = "local-" + Guid.NewGuid().ToString("n")[..8];
         Text = text;
         Thread = thread;
+        File = file;
         _retry = retry;
         RetryCommand = new Command(() => _retry(this));
     }
@@ -37,6 +38,9 @@ public sealed class ChatSend : INotifyPropertyChanged
     public string Text { get; }
 
     public string Thread { get; }
+
+    /// <summary>The file to send with it, or null. A retry sends the same file again.</summary>
+    public string? File { get; }
 
     private string _state = Sending;
     public string State
@@ -107,9 +111,9 @@ public sealed class ChatOutbox : ObservableCollection<ChatSend>
     public ChatOutbox(Func<ChatSend, Task> send) => _send = send;
 
     /// <summary>Take the text and start sending it. The row is on screen before the first byte goes out.</summary>
-    public ChatSend Enqueue(string text, string thread)
+    public ChatSend Enqueue(string text, string thread, string? file = null)
     {
-        var item = new ChatSend(text, thread, retry: again => { again.Reset(); _ = _send(again); });
+        var item = new ChatSend(text, thread, file, retry: again => { again.Reset(); _ = _send(again); });
         Add(item);
         _ = _send(item);
         return item;

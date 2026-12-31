@@ -3,19 +3,26 @@ namespace Bridge.Dashboard.ViewModels;
 /// <summary>One message in the window: who, when, and what they said.</summary>
 public sealed class ChatRow
 {
-    public ChatRow(Services.ChatMessageDto message)
+    public ChatRow(Services.ChatMessageDto message, Func<string, Task> open)
     {
         Id = message.Id;
         Author = string.IsNullOrWhiteSpace(message.Author) ? "unknown" : message.Author;
         Text = message.Text ?? "";
         When = DateTimeOffset.TryParse(message.At, out var at) ? at.ToLocalTime().ToString("HH:mm") : "";
         Thread = message.Thread ?? Bridge.Core.Data.ChatStore.DefaultThread;
+        Attachments = (message.Attachments ?? Array.Empty<Services.ChatAttachmentDto>())
+            .Select(a => new ChatAttachmentRow(a, open)).ToList();
     }
 
     public string Id { get; }
     public string Author { get; }
     public string When { get; }
     public string Thread { get; }
+
+    /// <summary>The files that came with this message, in the order they were attached.</summary>
+    public IReadOnlyList<ChatAttachmentRow> Attachments { get; }
+
+    public bool HasAttachments => Attachments.Count > 0;
     public string Text { get; }
 
     /// <summary>The owner's own words read differently from the agent's, so the window can tell them apart
@@ -49,6 +56,11 @@ public sealed class ChatThreadRow
     /// <summary>The id the bridge knows the thread by, which is what a post is addressed to.</summary>
     public string Thread { get; }
 
+    /// <summary>The files that came with this message, in the order they were attached.</summary>
+    public IReadOnlyList<ChatAttachmentRow> Attachments { get; }
+
+    public bool HasAttachments => Attachments.Count > 0;
+
     /// <summary>The same name, with a capital letter, for a person to read.</summary>
     public string Name => Thread.Length == 0 ? "Main" : char.ToUpperInvariant(Thread[0]) + Thread[1..];
 
@@ -57,4 +69,24 @@ public sealed class ChatThreadRow
     public string Summary => Messages == 0 ? "nothing yet" : Messages == 1 ? "1 message" : Messages + " messages";
 
     public string When { get; }
+}
+
+/// <summary>One file under a message: what it is called, how big it is, and a way to open it.</summary>
+public sealed class ChatAttachmentRow
+{
+    public ChatAttachmentRow(Services.ChatAttachmentDto attachment, Func<string, Task> open)
+    {
+        Id = attachment.Id;
+        Name = string.IsNullOrWhiteSpace(attachment.Name) ? "attachment" : attachment.Name;
+        Size = attachment.Size < 1024 ? attachment.Size + " B"
+            : attachment.Size < 1024 * 1024 ? (attachment.Size / 1024.0).ToString("0.#") + " KB"
+            : (attachment.Size / (1024.0 * 1024)).ToString("0.#") + " MB";
+        OpenCommand = new RelayCommand(() => _ = open(Id));
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string Size { get; }
+    public string Label => Name + " (" + Size + ")";
+    public RelayCommand OpenCommand { get; }
 }

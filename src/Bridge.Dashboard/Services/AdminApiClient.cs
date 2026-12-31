@@ -191,8 +191,25 @@ public sealed class AdminApiClient : IDisposable
         => GetAsync<ChatDto>("/chat?thread=" + Uri.EscapeDataString(thread ?? "") + "&limit=" + limit, ct);
 
     /// <summary>The owner writing into the conversation.</summary>
-    public Task<ChatPostResultDto?> PostChatAsync(string text, string? thread = null, CancellationToken ct = default)
-        => SendAsync<ChatPostResultDto>(HttpMethod.Post, "/chat", JsonContent.Create(new { text, thread, author = "owner" }), ct);
+    public Task<ChatPostResultDto?> PostChatAsync(string text, string? thread = null, string? file = null, CancellationToken ct = default)
+        => SendAsync<ChatPostResultDto>(HttpMethod.Post, "/chat", JsonContent.Create(new { text, thread, author = "owner", file }), ct);
+
+    /// <summary>The bytes of one attachment, written to a file the desktop can open.</summary>
+    public async Task<string?> SaveChatAttachmentAsync(string id, CancellationToken ct = default)
+    {
+        using var response = await _http.GetAsync("/chat/file/" + Uri.EscapeDataString(id), ct);
+        if (!response.IsSuccessStatusCode) return null;
+        var disposition = response.Content.Headers.ContentDisposition?.FileNameStar
+                          ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                          ?? "attachment";
+        var name = Path.GetFileName(disposition);
+        var folder = Path.Combine(Path.GetTempPath(), "bridge-chat");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        await using var target = File.Create(path);
+        await response.Content.CopyToAsync(target, ct);
+        return path;
+    }
 
     /// <summary>The browser half. Null on a host that has no /browser/status route.</summary>
     public Task<BrowserStatusDto?> GetBrowserAsync(CancellationToken ct = default)
@@ -515,7 +532,9 @@ public sealed record BrowserStatusDto(
     string? ManifestPath);
 
 /// <summary>One message in the conversation, as the dashboard shows it.</summary>
-public sealed record ChatMessageDto(string Id, string Author, string At, string Text, string? Thread = null);
+public sealed record ChatMessageDto(string Id, string Author, string At, string Text, string? Thread = null, ChatAttachmentDto[]? Attachments = null);
+
+public sealed record ChatAttachmentDto(string Id, string Name, long Size, string? Mime = null);
 
 public sealed record ChatThreadDto(string Thread, int Messages, string At);
 

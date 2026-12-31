@@ -106,6 +106,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Outbox = new Bridge.Core.Data.ChatOutbox(SendQueuedAsync);
         RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
         SendChatCommand = new RelayCommand(() => _ = SendChatAsync());
+        AttachCommand = new RelayCommand(PickAttachment);
+        ClearAttachmentCommand = new RelayCommand(ClearAttachment);
         ToggleTunnelCommand = new RelayCommand(() => _ = ToggleTunnelAsync());
         SaveTunnelTokenCommand = new RelayCommand(() => _ = SaveTunnelTokenAsync());
         RotateAdminTokenCommand = new RelayCommand(() => _ = RotateAdminTokenAsync());
@@ -167,6 +169,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// way, and one that fails stays there with its reason and a Retry instead of disappearing into a hint string.
     /// </summary>
     public Bridge.Core.Data.ChatOutbox Outbox { get; }
+
+    private string _chatAttachPath = "";
+    private string _chatAttachLabel = "";
+
+    /// <summary>The file the next message will carry, or an empty string. Set by the Attach button.</summary>
+    public string ChatAttachPath { get => _chatAttachPath; private set => Set(ref _chatAttachPath, value); }
+
+    /// <summary>What the composer says about it: the name and size, or why it will not be sent.</summary>
+    public string ChatAttachLabel { get => _chatAttachLabel; private set => Set(ref _chatAttachLabel, value); }
+
+    public RelayCommand AttachCommand { get; private set; } = null!;
+    public RelayCommand ClearAttachmentCommand { get; private set; } = null!;
 
     private string _chatText = "";
     private string _chatHint = "Say something to the agent. It reads this the next time it looks.";
@@ -930,7 +944,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 foreach (var thread in threads) ChatThreads.Add(thread);
             }
 
-            var rows = chat.Messages.Select(m => new ChatRow(m)).ToList();
+            var rows = chat.Messages.Select(m => new ChatRow(m, OpenAttachmentAsync)).ToList();
             var same = rows.Count == Chat.Count && rows.Select(r => r.Id).SequenceEqual(Chat.Select(r => r.Id));
             if (!same)
             {
@@ -962,9 +976,64 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return Task.CompletedTask;
         }
         ChatText = "";
-        Outbox.Enqueue(text, SelectedThread);
+        var file = ChatAttachPath;
+        ClearAttachment();
+        Outbox.Enqueue(text, SelectedThread, string.IsNullOrWhiteSpace(file) ? null : file);
         ChatHint = "Sending to " + SelectedThread + "...";
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Picks a file for the next message. The same refusals the bridge applies are applied here first, so the reason
+    /// appears beside the composer instead of the message failing after it is sent.
+    /// </summary>
+    private void PickAttachment()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Send a file with the message",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var refusal = Bridge.Core.Data.ChatAttachments.Refusal(dialog.FileName);
+        if (refusal.Length > 0)
+        {
+            ChatAttachLabel = refusal;
+            ChatAttachPath = "";
+            return;
+        }
+        ChatAttachPath = dialog.FileName;
+        ChatAttachLabel = Path.GetFileName(dialog.FileName) + " will go with the next message.";
+    }
+
+    private void ClearAttachment()
+    {
+        ChatAttachPath = "";
+        ChatAttachLabel = "";
+    }
+
+    /// <summary>
+    /// Opens an attachment: the bytes come from the bridge's own route, land in a temporary file, and are handed to
+    /// whatever the desktop opens that type with. The bridge never runs anything - the person double-clicks.
+    /// </summary>
+    private async Task OpenAttachmentAsync(string id)
+    {
+        try
+        {
+            var path = await _api.SaveChatAttachmentAsync(id);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                ChatHint = "That attachment is no longer in the bridge.";
+                return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception error)
+        {
+            ChatHint = "The attachment could not be opened: " + error.Message;
+        }
     }
 
     /// <summary>One attempt at one queued message. The outbox owns the state; this only knows how to talk to the API.</summary>
@@ -972,7 +1041,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var posted = await _api.PostChatAsync(item.Text, item.Thread);
+            var posted = await _api.PostChatAsync(item.Text, item.Thread, item.File);
             if (posted is null)
             {
                 Outbox.Fail(item, "the bridge did not accept it");

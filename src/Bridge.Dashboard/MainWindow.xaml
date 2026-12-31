@@ -671,6 +671,21 @@
                                             </StackPanel>
                                             <TextBlock Text="{Binding Text}" Foreground="{DynamicResource TextPrimary}"
                                                        TextWrapping="Wrap" MaxWidth="820" Margin="0,2,0,0" />
+                                            <ItemsControl ItemsSource="{Binding Attachments}" Margin="0,4,0,0"
+                                                          Visibility="{Binding HasAttachments, Converter={StaticResource BoolToVis}}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding Label}" Command="{Binding OpenCommand}"
+                                                                Margin="0,0,6,4" Padding="{DynamicResource PadControl}"
+                                                                ToolTip="Open this file" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -712,10 +727,15 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding ChatAttachLabel}"
+                                   Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,4" />
                         <TextBox Grid.Row="1" Text="{Binding ChatText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  VerticalContentAlignment="Center" MinHeight="34" />
-                        <Button Grid.Row="1" Grid.Column="1" Content="Send" Command="{Binding SendChatCommand}"
-                                Margin="8,0,0,0" MinWidth="90" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+                            <Button Content="Attach" Command="{Binding AttachCommand}" MinWidth="70"
+                                    ToolTip="Send a file with this message" />
+                            <Button Content="Send" Command="{Binding SendChatCommand}" Margin="6,0,0,0" MinWidth="80" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
             </TabItem>
