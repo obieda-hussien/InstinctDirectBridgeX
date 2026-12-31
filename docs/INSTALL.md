@@ -19,6 +19,23 @@ This is a **pre-release**. Read the "What is not verified yet" section at the bo
 4. Click **Install**. No UAC prompt appears at this point, by design.
 5. Leave **"Open the dashboard now"** ticked and click **Finish**.
 
+### Installing without a window (for an agent, or a script)
+
+The installer is NSIS, so the silent switch is `/S`. It installs to the same place, writes the same
+registry values, and exits with `0` on success and non-zero on failure - no window, no clicks.
+
+```
+InstinctDirectBridgeX-<version>-setup.exe /S
+```
+
+- `/D=<folder>` changes the install folder and **must be the last argument, unquoted**: `/S /D=C:\Tools\Bridge`.
+- No elevation is needed or asked for. It installs into your own user folder and writes `HKCU` only.
+- Inno Setup switches are not recognised: `/VERYSILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART` and `/SP-` are
+  ignored, and the installer opens its normal window instead. That is the usual reason a scripted install
+  "hangs" on a welcome page.
+- It stops a running bridge, dashboard and core first, so an update can be applied over a live install.
+  Your data directory, pairing and tokens are not touched.
+
 ## 2. First run
 
 The installer creates two desktop shortcuts:
