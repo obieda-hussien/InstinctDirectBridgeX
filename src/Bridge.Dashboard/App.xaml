@@ -15,14 +15,14 @@
              reads as an empty selection. The honest fix without shipping a hand-written template is to keep
              the native box and give it text that is legible on it. -->
         <Style TargetType="ComboBox">
-            <Setter Property="Foreground" Value="{StaticResource AppBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
         </Style>
 
         <Style TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource AppBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppBackground}" />
             <Setter Property="Background" Value="White" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -30,25 +30,25 @@
         </Style>
 
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
         </Style>
 
         <Style x:Key="MutedText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="12" />
         </Style>
 
         <Style x:Key="CardLabel" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontFamily" Value="Segoe UI" />
         </Style>
 
         <Style x:Key="CardValue" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
             <Setter Property="FontSize" Value="18" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -56,14 +56,14 @@
         </Style>
 
         <Style TargetType="DataGrid">
-            <Setter Property="Background" Value="{StaticResource PanelBackground}" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
+            <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="RowBackground" Value="{StaticResource FieldBackground}" />
-            <Setter Property="AlternatingRowBackground" Value="{StaticResource PanelAlt}" />
+            <Setter Property="RowBackground" Value="{DynamicResource FieldBackground}" />
+            <Setter Property="AlternatingRowBackground" Value="{DynamicResource PanelAlt}" />
             <Setter Property="GridLinesVisibility" Value="Horizontal" />
-            <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource GridLine}" />
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource GridLine}" />
             <Setter Property="HeadersVisibility" Value="Column" />
             <Setter Property="AutoGenerateColumns" Value="False" />
             <Setter Property="IsReadOnly" Value="True" />
@@ -74,13 +74,13 @@
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="{StaticResource HeaderBackground}" />
-            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Background" Value="{DynamicResource HeaderBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="8,6" />
-            <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="0,0,1,1" />
         </Style>
 
@@ -88,11 +88,11 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="8,2" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         </Style>
 
         <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Padding" Value="16,8" />
@@ -104,11 +104,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentCyan}" />
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentCyan}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -122,7 +122,7 @@
              window that is partly off screen does. The user saw two tabs at once. The window is dark,
              so the tab content is the window background colour and it is drawn. -->
         <Style TargetType="TabControl">
-            <Setter Property="Background" Value="{StaticResource AppBackground}" />
+            <Setter Property="Background" Value="{DynamicResource AppBackground}" />
             <Setter Property="BorderThickness" Value="0" />
         </Style>
 
@@ -130,9 +130,9 @@
              greys its text, which on this dark window came out as a white box with invisible writing.
              The template is spelled out here so the disabled state stays readable: dimmed, not blank. -->
         <Style TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource HeaderBackground}" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
+            <Setter Property="Background" Value="{DynamicResource HeaderBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="14,6" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -152,15 +152,15 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource HoverBackground}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HoverBackground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource PressedBackground}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBackground}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource DisabledBackground}" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource DisabledBorder}" />
-                                <Setter Property="Foreground" Value="{StaticResource DisabledText}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DisabledBackground}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DisabledBorder}" />
+                                <Setter Property="Foreground" Value="{DynamicResource DisabledText}" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>

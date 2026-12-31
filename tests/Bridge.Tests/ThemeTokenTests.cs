@@ -47,8 +47,10 @@ public sealed class ThemeTokenTests
             + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Dark.xaml"))
             + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Light.xaml"));
         var defined = Regex.Matches(dictionary, "x:Key=\"([A-Za-z0-9]+)\"").Select(match => match.Groups[1].Value).ToHashSet();
+        // Palette keys are DynamicResource, because a StaticResource is resolved once and a theme swap after that
+        // changes nothing: the switch moved the button's label and left every control the colour it was born with.
         var asked = Regex.Matches(File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml")),
-            "\\{StaticResource ([A-Za-z0-9]+)\\}").Select(match => match.Groups[1].Value).Distinct().ToList();
+            "\\{(?:Static|Dynamic)Resource ([A-Za-z0-9]+)\\}").Select(match => match.Groups[1].Value).Distinct().ToList();
 
         var missing = asked.Where(token => !defined.Contains(token)).ToList();
         Assert.True(missing.Count == 0, "the window asks for tokens that are not defined: " + string.Join(", ", missing));
