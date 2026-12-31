@@ -32,6 +32,13 @@ shell.
 - **The document's title was a leftover expression inside a raw string literal**, so it shipped as the literal text
   `# " + Bridge.Core.Runtime.BridgeIdentity.DisplayName + ...`. It is the product name now.
 
+- **A silent install no longer leaves the machine with no bridge.** It stops a running bridge and dashboard to
+  replace their files, and it now starts them again when it finishes, bridge first. An agent that updates the bridge
+  over its own connection used to cut the only line it had and leave it cut until a person opened the app.
+- **Coming back after a restart is a switch, off by default**: *Start with Windows* in the dashboard, or
+  `InstinctBridgeX.exe --register-startup` (`--startup-status`, `--unregister-startup`). It starts the bridge at
+  sign-in and nothing else; the tunnel keeps its own switch, so starting the bridge never exposes the machine.
+
 ## Also in this build
 
 Carried from v1.21.0, which was published the same day: the phone page keeps its own status line across a redraw and

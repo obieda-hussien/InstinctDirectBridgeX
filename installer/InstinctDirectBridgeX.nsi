@@ -165,6 +165,27 @@ Section "Bridge" SecBridge
   ; The files cannot be replaced while they are running. Stop both, then give Windows a moment to
   ; release the file handles. The data directory is not touched: config, token, pairing state,
   ; tasks and logs stay exactly where they are.
+  ; What was running when the installer arrived, so the same thing can be running when it leaves. An update
+  ; applied by an agent over the bridge's own connection kills the only line it has; a silent install that
+  ; stopped a bridge and did not start it again left the machine with no bridge until a person opened it,
+  ; which is exactly what an agent cannot do from outside. $R5 = the bridge was up, $R4 = the dashboard was up.
+  StrCpy $R5 "0"
+  StrCpy $R4 "0"
+  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /fi "IMAGENAME eq InstinctBridgeX.exe" /nh'
+  Pop $R9
+  Pop $R8
+  ${StrStr} $R6 $R8 "InstinctBridgeX.exe"
+  ${If} $R6 != ""
+    StrCpy $R5 "1"
+  ${EndIf}
+  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /fi "IMAGENAME eq InstinctBridgeXDashboard.exe" /nh'
+  Pop $R9
+  Pop $R8
+  ${StrStr} $R6 $R8 "InstinctBridgeXDashboard.exe"
+  ${If} $R6 != ""
+    StrCpy $R4 "1"
+  ${EndIf}
+
   !insertmacro StopBridgeProcess "InstinctBridgeXDashboard.exe" "The dashboard"
   !insertmacro StopBridgeProcess "InstinctBridgeX.exe" "The bridge"
   !insertmacro StopBridgeProcess "bridge-core.exe" "The Rust core"
@@ -287,6 +308,17 @@ Section "Bridge" SecBridge
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  ; Started again, in the order the install guide tells a person to use: the bridge first, then the
+  ; dashboard. Only what was already running is restarted - an installer that launches things nobody asked
+  ; for is its own surprise - and the bridge is given a moment to open its door before the dashboard polls it.
+  ${If} $R5 == "1"
+    Exec '"$INSTDIR\InstinctBridgeX.exe"'
+    Sleep 1500
+  ${EndIf}
+  ${If} $R4 == "1"
+    Exec '"$INSTDIR\InstinctBridgeXDashboard.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

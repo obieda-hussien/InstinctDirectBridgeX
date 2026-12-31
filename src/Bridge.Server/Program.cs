@@ -14,6 +14,35 @@ if (args.Contains("--print-admin-token"))
     return;
 }
 
+// Starting with Windows: the owner's switch, from a command line, so an agent can turn it on deliberately
+// instead of editing the registry itself. Off until someone asks for it, exactly like the dashboard's toggle -
+// starting the bridge never starts the tunnel, so this cannot expose the machine on its own.
+if (args.Contains("--register-startup", StringComparer.OrdinalIgnoreCase)
+    || args.Contains("--unregister-startup", StringComparer.OrdinalIgnoreCase)
+    || args.Contains("--startup-status", StringComparer.OrdinalIgnoreCase))
+{
+    if (!Bridge.Core.Domain.StartupRegistration.IsSupported)
+    {
+        Console.Error.WriteLine("a start-up entry is a Windows thing, and this build has none on this platform");
+        Environment.ExitCode = 1;
+        return;
+    }
+    if (args.Contains("--startup-status", StringComparer.OrdinalIgnoreCase))
+    {
+        Console.WriteLine(Bridge.Core.Domain.StartupRegistration.IsEnabled() ? "enabled" : "disabled");
+        return;
+    }
+    var started = args.Contains("--register-startup", StringComparer.OrdinalIgnoreCase)
+        ? Bridge.Core.Domain.StartupRegistration.Enable(
+            System.IO.Path.Combine(AppContext.BaseDirectory, "InstinctBridgeX.exe"))
+        : Bridge.Core.Domain.StartupRegistration.Disable();
+    Console.WriteLine((started ? "wrote " : "could not write ")
+        + Bridge.Core.Domain.StartupRegistration.ValueName + " in HKCU "
+        + Bridge.Core.Domain.StartupRegistration.RunKeyPath);
+    if (!started) Environment.ExitCode = 1;
+    return;
+}
+
 // Registering the browser half, done from the installer because it is the only moment the extension and the
 // executable are both in their final place. No web server is built for this: it writes one manifest and three
 // registry values and exits, which is why it cannot half-start a bridge.

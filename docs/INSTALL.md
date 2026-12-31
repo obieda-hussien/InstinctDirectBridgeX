@@ -35,6 +35,16 @@ InstinctDirectBridgeX-<version>-setup.exe /S
   "hangs" on a welcome page.
 - It stops a running bridge, dashboard and core first, so an update can be applied over a live install.
   Your data directory, pairing and tokens are not touched.
+- **What it stopped, it starts again.** If the bridge was running when the installer arrived, it is running
+  when the installer leaves, in the same order the guide gives: the bridge first, then the dashboard. If
+  nothing was running, nothing is started - an installer that launches what nobody asked for is its own
+  surprise.
+- **Coming back after a restart is a separate switch**, off by default: *Start with Windows* in the dashboard,
+  or from a command line `InstinctBridgeX.exe --register-startup` (`--startup-status` reads it,
+  `--unregister-startup` removes it). It starts the bridge at sign-in and nothing else; the tunnel keeps its
+  own switch, so starting the bridge never exposes the machine. An agent that updates the bridge over its own
+  connection gets the bridge back from the install itself; a machine that reboots needs this switch to bring it
+  back without a person.
 
 ## 2. First run
 
