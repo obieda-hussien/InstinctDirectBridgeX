@@ -39,6 +39,19 @@ shell.
   `InstinctBridgeX.exe --register-startup` (`--startup-status`, `--unregister-startup`). It starts the bridge at
   sign-in and nothing else; the tunnel keeps its own switch, so starting the bridge never exposes the machine.
 
+- **A silent install no longer hangs on a file it cannot replace.** NSIS's "Error opening file for writing" dialog is
+  modal, and in a silent run it has nowhere to draw: the install waits on it for ever, after it has already stopped the
+  bridge. Every copy is `File /nonfatal` now, so a locked file fails quietly, the shipped-version check catches it, and
+  the reason goes to `%TEMP%\InstinctDirectBridgeX-install.log`, the error file beside it, and a non-zero exit.
+- **The installer keeps a log.** Every stage, silent included: version and mode, install directory, each process found
+  and each taskkill exit code, "files copied", each verification, the browser-half registration, the relaunch.
+- **The public address is only taken from a host ngrok publishes on.** The reader used to take the first `https://` URL
+  on any announcement line, and ngrok prints `visit https://dashboard.ngrok.com/signup` in exactly that shape when it
+  cannot open a session - so the signup page became the public address and the prompt copied it.
+- **Reachable is earned.** The Internet Access tab has three states, not two: local only, reachable, and tunnel up but
+  the address is not answering. The third says the address may not work and tells him not to hand it out, and the agent
+  prompt copies the tunnel address only while the bridge's own probe says it answers.
+
 ## Also in this build
 
 Carried from v1.21.0, which was published the same day: the phone page keeps its own status line across a redraw and
