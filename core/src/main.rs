@@ -473,6 +473,100 @@ fn handle<S: Read + Write>(
                 }
             }
         }
+        // OAuth. The store is the one the host made; these routes are the core's, so a token is issued, rotated and
+        // revoked by one process. The host still owns the browser's half - register, consent, the redirect - and calls
+        // these for the parts that are storage and cryptography.
+        Some("core.oauth.code") => {
+            let client = json::field(&body, "client").unwrap_or_default();
+            let redirect = json::field(&body, "redirect").unwrap_or_default();
+            let challenge = json::field(&body, "challenge").unwrap_or_default();
+            let method = json::field(&body, "method").unwrap_or_else(|| "S256".to_string());
+            let scope = json::field(&body, "scope");
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.create_code(&client, &redirect, &challenge, &method, scope.as_deref(), bridge_core::time::now()) {
+                Ok(code) => return reply(&mut stream, 200, &format!("{{\"ok\":true,\"code\":{}}}", json::quote(&code))),
+                Err(refusal) => {
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
+        Some("core.oauth.token") => {
+            let grant = json::field(&body, "grant").unwrap_or_else(|| "authorization_code".to_string());
+            let client = json::field(&body, "client").unwrap_or_default();
+            let now = bridge_core::time::now();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            let outcome = if grant == "refresh_token" {
+                oauth.refresh(&json::field(&body, "refresh").unwrap_or_default(), &client, now)
+            } else {
+                oauth.exchange_code(
+                    &json::field(&body, "code").unwrap_or_default(),
+                    &client,
+                    &json::field(&body, "redirect").unwrap_or_default(),
+                    &json::field(&body, "verifier").unwrap_or_default(),
+                    now,
+                )
+            };
+            match outcome {
+                Ok(issued) => {
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":true,\"access\":{},\"refresh\":{},\"expires_in\":{},\"scope\":{},\"client\":{}}}",
+                            json::quote(&issued.access_token),
+                            json::quote(&issued.refresh_token),
+                            issued.expires_in,
+                            json::quote(&issued.scope),
+                            json::quote(&issued.client_id)
+                        ),
+                    );
+                }
+                Err(refusal) => {
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
+        Some("core.oauth.validate") => {
+            let token = json::field(&body, "token").unwrap_or_default();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            let validation = oauth.validate(&token, bridge_core::time::now());
+            let client = match &validation.client_id {
+                Some(id) => json::quote(id),
+                None => "null".to_string(),
+            };
+            let scope = match &validation.scope {
+                Some(scope) => json::quote(scope),
+                None => "null".to_string(),
+            };
+            let reason = match &validation.reason {
+                Some(reason) => json::quote(reason),
+                None => "null".to_string(),
+            };
+            return reply(
+                &mut stream,
+                200,
+                &format!(
+                    "{{\"ok\":true,\"valid\":{},\"client\":{},\"scope\":{},\"reason\":{}}}",
+                    validation.valid, client, scope, reason
+                ),
+            );
+        }
+        Some("core.oauth.revoke") => {
+            let token = json::field(&body, "token").unwrap_or_default();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            let revoked = oauth.revoke(&token, bridge_core::time::now());
+            return reply(&mut stream, 200, &format!("{{\"ok\":true,\"revoked\":{}}}", revoked));
+        }
+        Some("core.oauth.client.revoke") => {
+            let client = json::field(&body, "client").unwrap_or_default();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.revoke_client(&client, bridge_core::time::now()) {
+                Ok(revoked) => return reply(&mut stream, 200, &format!("{{\"ok\":true,\"revoked\":{}}}", revoked)),
+                Err(refusal) => {
+                    return reply(&mut stream, 500, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
         Some("core.mobile.seal") => {
             let html = json::field(&body, "html").unwrap_or_default();
             let key = if phone_key_header.is_empty() {

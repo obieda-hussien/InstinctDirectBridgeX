@@ -65,6 +65,13 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/core/mobile/command", name: "core.mobile.command" },
     Route { method: "POST", pattern: "/core/mobile/steer", name: "core.mobile.steer" },
     Route { method: "POST", pattern: "/core/mobile/push", name: "core.mobile.push" },
+    // OAuth: the same three tables the host made, written here now. The routes exist before the host calls them, so a
+    // token this core issues can be tested end to end without a browser in the way.
+    Route { method: "POST", pattern: "/core/oauth/code", name: "core.oauth.code" },
+    Route { method: "POST", pattern: "/core/oauth/token", name: "core.oauth.token" },
+    Route { method: "POST", pattern: "/core/oauth/validate", name: "core.oauth.validate" },
+    Route { method: "POST", pattern: "/core/oauth/revoke", name: "core.oauth.revoke" },
+    Route { method: "POST", pattern: "/core/oauth/client/revoke", name: "core.oauth.client.revoke" },
     Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
     Route { method: "POST", pattern: "/m/pair", name: "mobile.pair.redeem" },
     Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },
