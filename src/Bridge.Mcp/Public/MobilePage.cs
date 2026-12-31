@@ -471,7 +471,7 @@ public static class MobilePage
         // What the page shows, sealed to the phone's key. There is no plaintext variant: a cookie that
         // has not registered a key gets 409 and nothing else, because a fallback is exactly the door an
         // attacker holding a stolen cookie would use to read the page the way it used to be served.
-        app.MapGet(StatePath, (HttpContext context) =>
+        app.MapGet(StatePath, async (HttpContext context, CancellationToken cancellationToken) =>
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
@@ -489,7 +489,14 @@ public static class MobilePage
             var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel,
                 context.Request.Scheme + "://" + context.Request.Host.Value, browser);
             var html = Render(view);
-            return Results.Content(MobileStateEnvelope.Seal(html, phoneKey), "application/json; charset=utf-8");
+
+            // The core seals it. The view is still built here - it reads stores this core does not own yet - and the
+            // encryption is there, because the phone opens these bytes with the browser's own WebCrypto and one
+            // implementation of that format is one place for it to be wrong.
+            if (core is not { IsConfigured: true }) return CoreNotAnswering();
+            var sealedState = await core.SealAsync(html, session.StateKey!, context.RequestAborted);
+            if (sealedState is null) return CoreNotAnswering();
+            return Results.Content(sealedState, "application/json; charset=utf-8");
         });
 
         // The phone's key-agreement key, made in the browser and never exported. It cannot approve

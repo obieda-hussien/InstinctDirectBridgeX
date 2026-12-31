@@ -54,6 +54,42 @@ public sealed class CoreDoor
     }
 
     /// <summary>
+    /// Seals the phone's page for one phone: the envelope the browser opens, or null when the core did not answer.
+    /// </summary>
+    public async Task<string?> SealAsync(string html, string phoneKey, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return null;
+        // The document is sealed, not embedded in a page: without this the writer escapes every `<` and `"` in it as
+        // `\u003C`, and what the phone decrypts is a document full of escape sequences instead of tags.
+        var relaxed = new System.Text.Json.JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "core/mobile/seal")
+        {
+            Content = JsonContent.Create(new System.Text.Json.Nodes.JsonObject { ["html"] = html }, options: relaxed)
+        };
+        request.Headers.Add("X-Bridge-Core-Token", _token);
+        // The key rides in a header, not beside the page: the page is a document that talks about keys, and the core's
+        // field scanner took the first match it found and read the page instead of the key.
+        request.Headers.Add("X-Bridge-Phone-Key", phoneKey);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_timeout);
+        try
+        {
+            using var response = await _http.SendAsync(request, timeout.Token);
+            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            var answer = JsonNode.Parse(text) as JsonObject;
+            return answer?["envelope"]?.GetValue<string>();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Marks a note read, and waits for the answer.
     ///
     /// The one blocking call here, and it is here because its caller is a tool that answers in a string rather than a

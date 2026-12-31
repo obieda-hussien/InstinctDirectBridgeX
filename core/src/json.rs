@@ -46,6 +46,17 @@ pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
                 Some('r') => out.push('\r'),
                 Some('"') => out.push('"'),
                 Some('\\') => out.push('\\'),
+                Some('u') => {
+                    // A `\uXXXX` escape, which a JSON writer uses for `<`, `>` and `&` by default. A reader that dropped
+                    // the escape would hand back a document with `u003C` where its tag should be, and the page would be
+                    // sealed corrupt - which is exactly what happened once.
+                    let mut code = 0u32;
+                    for _ in 0..4 {
+                        let digit = chars.next()?.to_digit(16)?;
+                        code = code * 16 + digit;
+                    }
+                    out.push(char::from_u32(code)?);
+                }
                 Some(other) => out.push(other),
                 None => return None,
             },

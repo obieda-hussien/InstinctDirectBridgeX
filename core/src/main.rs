@@ -235,6 +235,7 @@ fn handle<S: Read + Write>(
 
     let mut header_token = String::new();
     let mut admin_token = String::new();
+    let mut phone_key_header = String::new();
     let mut content_length = 0usize;
     for line in lines {
         if line.is_empty() {
@@ -247,6 +248,11 @@ fn handle<S: Read + Write>(
             }
             if name == "x-bridge-admin-token" {
                 admin_token = value.trim().to_string();
+            }
+            // The phone's key for the sealed page travels in a header rather than in the body beside a page that talks
+            // about keys: a field scanner cannot confuse a header with a document.
+            if name == "x-bridge-phone-key" {
+                phone_key_header = value.trim().to_string();
             }
             if name == "content-length" {
                 content_length = value.trim().parse().unwrap_or(0);
@@ -392,7 +398,11 @@ fn handle<S: Read + Write>(
         // this core does not own yet - and the core encrypts it, so the one implementation of the format is here.
         Some("core.mobile.seal") => {
             let html = json::field(&body, "html").unwrap_or_default();
-            let key = json::field(&body, "key").unwrap_or_default();
+            let key = if phone_key_header.is_empty() {
+                json::field(&body, "key").unwrap_or_default()
+            } else {
+                phone_key_header.clone()
+            };
             match bridge_core::state::phone_key(&key) {
                 Some(phone) => match bridge_core::state::seal(&html, &phone) {
                     Ok(envelope) => reply(&mut stream, 200, &format!("{{\"envelope\":{}}}", json::quote(&envelope))),

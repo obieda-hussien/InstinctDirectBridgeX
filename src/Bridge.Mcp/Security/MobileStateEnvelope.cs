@@ -62,35 +62,9 @@ public static class MobileStateEnvelope
         }
     }
 
-    /// <summary>The sealed payload as JSON, ready to hand to the page.</summary>
-    public static string Seal(string plaintext, ECParameters phoneKey)
-    {
-        using var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        using var phone = ECDiffieHellman.Create(phoneKey);
-
-        var shared = ephemeral.DeriveRawSecretAgreement(phone.PublicKey);
-        var key = HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, KeyBytes, salt: null, info: Info);
-        CryptographicOperations.ZeroMemory(shared);
-
-        var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
-        var body = Encoding.UTF8.GetBytes(plaintext);
-        var cipher = new byte[body.Length];
-        var tag = new byte[TagBytes];
-        using (var aes = new AesGcm(key, TagBytes))
-            aes.Encrypt(nonce, body, cipher, tag);
-        CryptographicOperations.ZeroMemory(key);
-
-        var point = ephemeral.ExportParameters(false).Q;
-        return JsonSerializer.Serialize(new
-        {
-            v = 1,
-            alg = Algorithm,
-            epk = new { kty = "EC", crv = "P-256", x = ToBase64Url(point.X!), y = ToBase64Url(point.Y!) },
-            iv = ToBase64Url(nonce),
-            // WebCrypto expects the tag appended to the ciphertext, so the envelope carries one blob.
-            ct = ToBase64Url([.. cipher, .. tag])
-        });
-    }
+    // Sealing moved to the core with the rest of the phone's page: the envelope's one implementation is
+    // `core/src/state.rs`, proved there against the browser's own WebCrypto. What stays here is the key check, because a
+    // route that has to answer 409 for a phone that never registered a key still needs to know what a key is.
 
     internal static string ToBase64Url(byte[] bytes)
         => Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
