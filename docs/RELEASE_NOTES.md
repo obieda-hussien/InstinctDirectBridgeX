@@ -1,3 +1,70 @@
+# Release notes - v1.20.0
+
+Published 2026-12-31 as tag `v1.20.0`, cut from `main`.
+
+## What this one is for
+
+The bridge is Rust now, in the part that matters: the tools, the gate, the journal and the conversation are served by a
+second process that the host starts, and the host asks it rather than doing the work itself.
+
+- **Twenty-eight tools in the Rust core.** Status, twelve filesystem tools, `shell.run`, `process.list` / `details` /
+  `kill`, nine browser tools over the native-host pipe, and `chat.post` / `read` / `threads`. The same HTTP door and the
+  same MCP surface (`POST /mcp`, JSON-RPC: initialize, tools/list, tools/call, ping), both through one dispatch, so the
+  gate, the waiting list and the audit journal are one implementation rather than two.
+- **One writer of the conversation.** Chat writes go through the core: the dashboard and the phone ask it, and so do the
+  host's MCP chat tools. Attachments came first, with the host's own rules (25 MB, nothing empty, the inbox's refused
+  extensions, bytes stored under their SHA-256), so retiring the host's write path took nothing away from anyone.
+- **The host starts the core.** At boot the host generates a token it never writes down, picks a free port, starts the
+  core from its own folder, waits for `/core/health`, and stops it on exit. The core ships in the installer, so the
+  installed layout always has one.
+- **The registry is the contract.** `core/registry/tools.json` is read by the core at compile time and checked against the
+  host's own tool surface by a test. That test found ten tools whose arguments had drifted apart during the port -
+  `content` against `text`, `timeout_seconds` against `timeout_ms`, `max` against `cap` - and they are reconciled: a call
+  written from the registry works on either core.
+- **What "the core is down" means.** It is a child of the host, so it means the host is down. The one exception is a build
+  with no core binary beside the host (a dashboard-only or development build): there the host says so in its log and
+  serves the conversation itself. In the shipped installer the binary is always there.
+
+## Measured, not estimated
+
+Both cores, measured on the Windows runner in the same CI run that built this installer, and the Rust core on Linux too.
+These are the numbers the port is worth arguing about:
+
+| | Rust core (Windows) | Rust core (Linux) | .NET host (Windows) |
+|---|---|---|---|
+| Shipped binary | 1,462,272 bytes (1.39 MiB) | 1,632,784 bytes (1.56 MiB) | 40,811,804 bytes (38.9 MiB) in its folder |
+| Startup to first answer | 79 ms | 6 ms | 1,755 ms |
+| Idle memory | 6,128 K | 2,828 K | 93,822,976 bytes (89.5 MiB) |
+
+The core is about 1/28th of the host's bytes, starts in about a twentieth of its time, and idles at about 1/15th of its
+memory. It is also not doing everything yet: the host still serves the tools that were never in the port order, and the
+window, the tunnel and the phone page are still .NET.
+
+## What the tests proved
+
+- The core's own suite: 28 tools, the registry, the gate, the journal, the pending list, the pipes, the store. On both
+  platforms, in the same job that measures it.
+- The migration is proven on a real file, not a fresh one: `core/tests/fixtures/chat-before-the-port.db` was written by
+  the .NET host's own migrations and its own `ChatStore.Add`, and a test reads a message out of it, then posts beside it
+  and checks the old message is still first and still whole.
+- The cutover: a write that goes through the core leaves the host's chat table empty, a core that refuses or does not
+  answer returns a sentence and writes nothing, and a message that cannot be written never disappears.
+- End to end with the real binary: the host starts the core, a dashboard post goes through it, the core writes it into the
+  shared `bridge.db`, and the host reads it back.
+- The installer installs, upgrades and uninstalls with the core in it, and the uninstall takes the core with it.
+
+## What this one does not do
+
+- **Not every tool is in the core.** The catalog is larger than the port order; what is not ported is served by the host,
+  and the split is visible: a tool the core does not carry answers `404 not in this core`.
+- **A few arguments are refused rather than honoured by the core.** A named search root, a chosen shell, a working
+  directory, a whole process tree to kill, a process name filter, and a hash inside `stat`. Each says so in a sentence
+  instead of quietly doing something else; they are on the list for the next pass.
+- **The name and the icon are still the owner's pick.** Nothing is renamed in the repository, the installer, the window
+  title or the executable, and no icon is set.
+- **The OpenAI door on the tunnel origin, phone-side changes to the confirmation gate, and a public address on by
+  default** are all still in their safe state, waiting for his word.
+
 # Release notes - v1.19.0
 
 Published 2026-12-31 as tag `v1.19.0`, cut from `main`.
