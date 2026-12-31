@@ -305,16 +305,40 @@
             </TabItem>
 
             <TabItem Header="Connections">
-                <DataGrid ItemsSource="{Binding Connections}" Margin="4,10,4,4">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="TIME" Binding="{Binding Ts}" Width="150" />
-                        <DataGridTextColumn Header="CLIENT" Binding="{Binding ClientId}" Width="180" />
-                        <DataGridTextColumn Header="KIND" Binding="{Binding Kind}" Width="110" />
-                        <DataGridTextColumn Header="REMOTE" Binding="{Binding RemoteAddress}" Width="130" />
-                        <DataGridTextColumn Header="OUTCOME" Binding="{Binding Outcome}" Width="110" />
-                        <DataGridTextColumn Header="DETAIL" Binding="{Binding Detail}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                <Grid Margin="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- What this tab is, said first. A grid of rows with no sentence above it makes the reader work out
+                         what they are looking at, and this tab is the one that answers "is anything talking to my machine". -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="WHO HAS CALLED THIS BRIDGE" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="760" Margin="0,4,0,0"
+                                   Text="Newest first. One row per connection: which client, from where, and whether it was let in. The Execution Log has every call those connections made." />
+                    </StackPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Connections}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="TIME" Binding="{Binding Ts}" Width="150" />
+                            <DataGridTextColumn Header="CLIENT" Binding="{Binding ClientId}" Width="180" />
+                            <DataGridTextColumn Header="KIND" Binding="{Binding Kind}" Width="110" />
+                            <DataGridTextColumn Header="REMOTE" Binding="{Binding RemoteAddress}" Width="130" />
+                            <DataGridTextColumn Header="OUTCOME" Binding="{Binding Outcome}" Width="110" />
+                            <DataGridTextColumn Header="DETAIL" Binding="{Binding Detail}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <!-- The quiet state, said as a sentence with the next step in it. -->
+                    <Border Grid.Row="1" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource AccentCyan}"
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10"
+                            VerticalAlignment="Top" Margin="0,0,0,10"
+                            Visibility="{Binding NoConnections, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="NOTHING HAS CONNECTED YET" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                                       Text="This list fills the first time an agent or a phone reaches the bridge. Pairing &amp; Access gives an agent access; the call it makes after that appears here within a few seconds." />
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Permissions">

@@ -487,6 +487,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsFirstRun => Bridge.Core.Runtime.FirstRun.IsFresh(_hasRecordedAnything);
 
+    /// <summary>
+    /// True when nothing has called this bridge yet. The Connections tab says so in a sentence instead of showing a
+    /// bare header row over an empty grid, which reads as a broken table rather than as a quiet machine.
+    /// </summary>
+    public bool NoConnections => Connections.Count == 0;
+
     private string _classification = "-";
     public string Classification { get => _classification; private set => Set(ref _classification, value); }
 
@@ -1290,6 +1296,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (_tick == 1 || _tick % 5 == 0)
             {
                 Replace(Connections, await _api.GetConnectionsAsync());
+                Raise(nameof(NoConnections));
                 Replace(Permissions, await _api.GetPermissionsAsync());
                 Replace(Tasks, await _api.GetTasksAsync());
                 await RefreshChatAsync();
