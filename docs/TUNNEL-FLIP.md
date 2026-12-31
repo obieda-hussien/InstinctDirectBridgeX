@@ -42,6 +42,31 @@ not mounted there, which is what stops a public visitor reaching the dashboard's
 host's today and stays the host's until the routes themselves move - the tunnel does not care who serves the port it
 forwards to.
 
+## What the host keeps composing, and what it takes from the core
+
+The dashboard reads about twenty fields from `/admin/tunnel`, and most of them are not the tunnel's state at all - they
+are the machine's: whether an authtoken is stored, which agent version the installer pins, the certificate's thumbprint,
+the auto-connect flag, the configured hostname, the origin port. Those stay the host's, because the host owns the config,
+the certificate store and the installer.
+
+Six fields become the core's, because they are the tunnel's own state:
+
+| Field the dashboard reads | Where it comes from after the flip |
+|---|---|
+| `Running` | the core's `running` |
+| `PublicUrl` | the core's `publicUrl` |
+| `StartedAt` | the core's `startedAt` |
+| `LastError` | the core's `lastError` |
+| `CrashGuardActive` | the core's `crashGuard` - and it is reported honestly when the platform has no job object |
+| `AddressAnswering` | the core's `reachable` |
+
+The host keeps its route and its shape, and asks the core for those six. A core that is not answering is not a tunnel
+that is down: the route says the state could not be read rather than showing a stopped tunnel, because those two are
+different sentences to the person deciding whether his machine is reachable.
+
+`ClientFound`, `AgentPath` and `Provider` come from the core's settings and lookup once the host stops resolving them,
+but they can stay the host's for one release without anybody being misled - they describe the machine, not the tunnel.
+
 ## What has to be proven at each step
 
 - **The kill switch.** Kill the core process outright and assert the tunnel client is gone and the public address stops
