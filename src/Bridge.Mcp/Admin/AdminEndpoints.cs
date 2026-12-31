@@ -111,7 +111,7 @@ public static class AdminEndpoints
                 }),
                 messages = messages.Select(m => new
                 {
-                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body
+                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body, thread = m.Thread
                 })
             });
         });

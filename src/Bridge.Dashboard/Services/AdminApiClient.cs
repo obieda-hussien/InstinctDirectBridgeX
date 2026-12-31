@@ -515,7 +515,7 @@ public sealed record BrowserStatusDto(
     string? ManifestPath);
 
 /// <summary>One message in the conversation, as the dashboard shows it.</summary>
-public sealed record ChatMessageDto(string Id, string Author, string At, string Text);
+public sealed record ChatMessageDto(string Id, string Author, string At, string Text, string? Thread = null);
 
 public sealed record ChatThreadDto(string Thread, int Messages, string At);
 

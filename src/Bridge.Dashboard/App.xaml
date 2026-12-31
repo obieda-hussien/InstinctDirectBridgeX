@@ -136,6 +136,44 @@
             </Setter>
         </Style>
 
+        <!-- A list of things to pick from: the conversations, and whatever else grows a list later. The stock
+             ListBoxItem paints the system's blue selection on a dark window, so the template is spelled out:
+             hover is a lift, selection is the panel colour with the accent down the side. -->
+        <Style TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        </Style>
+
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="Padding" Value="{DynamicResource PadControl}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Chrome" Background="Transparent" BorderThickness="2,0,0,0" BorderBrush="Transparent"
+                                CornerRadius="{DynamicResource RadiusSmall}" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PanelAlt}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentCyan}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Opaque, not transparent. The tab content host used to inherit a transparent background, so
              the area under the current tab was never painted over: whatever the previous tab had drawn
              stayed in the frame whenever the compositor did not repaint it - which is exactly what a

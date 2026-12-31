@@ -132,4 +132,65 @@ public class ChatRoutesTests : IDisposable
             await built.App.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task A_thread_is_an_address_the_route_honours()
+    {
+        // The window shows one conversation at a time and posts into the one it is showing, so the route has to do
+        // two things: return only that thread's messages, and say which thread each one belongs to. A window that
+        // guessed would post a message into the wrong room and nobody would notice until the agent answered it.
+        BridgeHostResult built;
+        var port = FreePort();
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = _directory;
+            options.Server.Port = port;
+            options.Tunnel.OriginPort = FreePort();
+            options.Mobile.LanPort = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = true;
+            options.Mobile.Enabled = false;
+            built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                break;
+            }
+            catch (IOException) when (attempt < 6)
+            {
+                await built.App.DisposeAsync();
+                port = FreePort();
+            }
+        }
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", built.AdminToken);
+            var baseUrl = "http://127.0.0.1:" + port;
+
+            Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(baseUrl + "/admin/chat",
+                new { text = "the deploy went out", author = "owner", thread = "deploys" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(baseUrl + "/admin/chat",
+                new { text = "just chatting", author = "owner" })).StatusCode);
+
+            var read = await http.GetAsync(baseUrl + "/admin/chat?thread=deploys");
+            using var document = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+            var messages = document.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            Assert.Single(messages);
+            Assert.Equal("the deploy went out", messages[0].GetProperty("text").GetString());
+            Assert.Equal("deploys", messages[0].GetProperty("thread").GetString());
+
+            var threads = document.RootElement.GetProperty("threads").EnumerateArray().ToList();
+            Assert.Contains(threads, t => t.GetProperty("thread").GetString() == "deploys");
+            Assert.Contains(threads, t => t.GetProperty("thread").GetString() == "main");
+            Assert.All(threads, t => Assert.True(t.GetProperty("messages").GetInt32() >= 1));
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
 }

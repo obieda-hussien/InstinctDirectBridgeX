@@ -169,6 +169,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string ChatHint { get => _chatHint; private set => Set(ref _chatHint, value); }
 
+    /// <summary>Every conversation the bridge knows about, newest first.</summary>
+    public ObservableCollection<ChatThreadRow> ChatThreads { get; } = new();
+
+    private string _selectedThread = Bridge.Core.Data.ChatStore.DefaultThread;
+
+    /// <summary>
+    /// The conversation on screen. A thread is a room, and a message posted while looking at one belongs in it - so
+    /// the selection is the address a post carries, not a filter applied afterwards.
+    ///
+    /// An empty value is ignored rather than turned into the main thread: the list is rebuilt on every refresh, and a
+    /// rebuilt ListBox briefly reports no selection. Treating that as "the owner chose main" would move him out of the
+    /// thread he was reading every few seconds.
+    /// </summary>
+    public string SelectedThread
+    {
+        get => _selectedThread;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value) || value == _selectedThread) return;
+            if (!Set(ref _selectedThread, value)) return;
+            _ = RefreshChatAsync();
+        }
+    }
+
     public RelayCommand SendChatCommand { get; private set; } = null!;
 
     private string _browserState = "not read yet";
@@ -877,12 +901,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var chat = await _api.GetChatAsync();
+            var chat = await _api.GetChatAsync(SelectedThread);
             if (chat is null)
             {
                 ChatHint = "This bridge build has no chat route.";
                 return;
             }
+
+            // The list of rooms first, and only rebuilt when it actually changed - a collection that is cleared and
+            // refilled on every tick is a list that steals the click somebody was making.
+            var threads = chat.Threads.Select(t => new ChatThreadRow(t)).ToList();
+            var sameThreads = threads.Count == ChatThreads.Count
+                && threads.Select(t => (t.Thread, t.Messages, t.When))
+                    .SequenceEqual(ChatThreads.Select(t => (t.Thread, t.Messages, t.When)));
+            if (!sameThreads)
+            {
+                ChatThreads.Clear();
+                foreach (var thread in threads) ChatThreads.Add(thread);
+            }
+
             var rows = chat.Messages.Select(m => new ChatRow(m)).ToList();
             var same = rows.Count == Chat.Count && rows.Select(r => r.Id).SequenceEqual(Chat.Select(r => r.Id));
             if (!same)
@@ -891,8 +928,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 foreach (var row in rows) Chat.Add(row);
             }
             ChatHint = rows.Count == 0
-                ? "Nothing here yet. Say something and the agent reads it the next time it looks."
-                : "The agent reads this the next time it looks. " + rows.Count + " message(s).";
+                ? "Nothing in " + SelectedThread + " yet. Say something and the agent reads it the next time it looks."
+                : "In " + SelectedThread + ". The agent reads this the next time it looks. " + rows.Count
+                  + (rows.Count == 1 ? " message." : " messages.");
         }
         catch (Exception error)
         {
@@ -911,7 +949,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         try
         {
-            var posted = await _api.PostChatAsync(text);
+            var posted = await _api.PostChatAsync(text, SelectedThread);
             if (posted is null)
             {
                 ChatHint = "The bridge did not accept the message.";

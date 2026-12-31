@@ -625,14 +625,39 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-                    <TextBlock Text="CONVERSATION" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Grid.Row="0" Text="{Binding ChatHint}" Style="{StaticResource MutedText}"
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="CONVERSATIONS" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ChatHint}" Style="{StaticResource MutedText}"
                                TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Right" />
+
+                    <!-- The rooms. A thread is where a message goes, so this is a list of addresses rather than a
+                         filter: picking one changes what a post is addressed to, not only what is on screen. -->
+                    <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Width="Auto" Height="Auto"
+                            Margin="0,8,12,0" Padding="{DynamicResource PadControl}">
+                        <ListBox ItemsSource="{Binding ChatThreads}"
+                                 SelectedValue="{Binding SelectedThread, Mode=TwoWay}"
+                                 SelectedValuePath="Thread">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2">
+                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimary}"
+                                                   FontWeight="{DynamicResource WeightSemiBold}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" />
+                                        <TextBlock Text="{Binding When}" Style="{StaticResource MutedText}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
 
                     <!-- The bridge is the record, so this list is replaced on every refresh rather than appended
                          to: a message an agent wrote over MCP or from the command line appears here too. -->
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Width="Auto" Height="Auto" Margin="0,8,0,0">
+                    <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Card}" Width="Auto" Height="Auto" Margin="0,8,0,0">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding Chat}">
                                 <ItemsControl.ItemTemplate>
@@ -653,7 +678,7 @@
                         </ScrollViewer>
                     </Border>
 
-                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                    <Grid Grid.Row="2" Grid.Column="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
