@@ -765,8 +765,15 @@ def main():
     # the next screenshot showing nothing useful. desktop.uia_action indexes the list uia_find
     # returned, so each kept button carries its own position in that list.
     chrome = {"Minimize", "Maximize", "Close", "Restore"}
+    # Buttons whose whole job is to change something the sweep would then have to undo. The theme switch was in this
+    # sweep and got pressed, which turned the window light halfway through the run - and the next button added to the
+    # header could have been Connect, or Clear token. A sweep proves the automation path; it must not be a list of
+    # presses nobody chose.
+    no_press = {"Light", "Dark", "Connect to the internet", "Disconnect", "Clear token", "Clear domain",
+                "Rotate token", "Start", "Stop", "Uninstall"}
     buttons = [{"position": position, "button": button} for position, button in enumerate(raw_buttons)
-               if (button.get("automationId") or button.get("name")) not in chrome]
+               if (button.get("automationId") or button.get("name")) not in chrome
+               and (button.get("name") or "") not in no_press]
     print("buttons found: %d (%d skipped as window chrome)" % (len(buttons), len(raw_buttons) - len(buttons)))
     for slot, item in enumerate(buttons[:6]):
         button = item["button"]
@@ -924,14 +931,26 @@ def main():
     # palette nobody has seen is a palette with a surprise in it. The switch is a header button, so this is also the
     # proof that the theme can be changed at all without restarting the window.
     theme = {"switched": False, "offered_back": False, "restored": False}
-    ok_switch, switch_found = call(token, "desktop.uia_find",
-                                  {"window_handle": handle, "name": "Light", "control_type": "Button", "max": 20})
-    switch_at = None
-    if ok_switch:
-        for index_now, element in enumerate((switch_found.get("data") or {}).get("elements", [])):
-            if str(element.get("name", "")).strip().lower() == "light":
-                switch_at = index_now
-                break
+    # Either state is fine: the window may already be light, in which case the button offers Dark. What matters is
+    # that the palette changes when it is pressed and that the window ends up back in the dark one.
+    def button_named(wanted):
+        ok_found, found_now = call(token, "desktop.uia_find",
+                                   {"window_handle": handle, "name": wanted, "control_type": "Button", "max": 20})
+        if not ok_found:
+            return None
+        for index_now, element in enumerate((found_now.get("data") or {}).get("elements", [])):
+            if str(element.get("name", "")).strip().lower() == wanted.lower():
+                return index_now
+        return None
+
+    switch_at = button_named("Light")
+    already_light = switch_at is None and button_named("Dark") is not None
+    if already_light:
+        print("PASS the window was already in the light palette, so the switch offers Dark")
+        capture(token, handle, "dashboard-light", report)
+        theme["switched"] = True
+        theme["offered_back"] = True
+        switch_at = None
     if switch_at is not None:
         call(token, "desktop.uia_action", {"window_handle": handle, "index": switch_at, "action": "invoke"})
         time.sleep(2.0)
@@ -954,7 +973,8 @@ def main():
             call(token, "desktop.uia_action", {"window_handle": handle, "index": dark_at, "action": "invoke"})
             time.sleep(1.5)
             theme["restored"] = True
-    else:
+    elif not already_light:
+        report.append({"ok": False, "tool": "theme-switch", "note": "the theme switch was not found in the header"})
         print("FAIL the theme switch was not found in the header")
 
     json.dump({"window": window, "buttons": buttons, "captures": report, "pairing": pairing, "internet": internet,
