@@ -157,8 +157,11 @@ mod tests {
 
     #[test]
     fn a_call_to_a_tool_this_core_does_not_have_is_an_error_not_an_empty_success() {
+        // The name has to be one that will never be a tool. This test used `chat.post` while chat was unported, and the
+        // night chat landed it started asserting the opposite of what it was written to assert: a test about the split
+        // that quietly became a test about a tool that exists.
         let answer = handle(
-            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"chat.post\",\"arguments\":{}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"not.a.tool\",\"arguments\":{}}}",
             &call,
         );
         assert!(answer.body.contains("\"error\""));
