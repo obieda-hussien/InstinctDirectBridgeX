@@ -352,12 +352,16 @@ Section "Bridge" SecBridge
   ; Started again, in the order the install guide tells a person to use: the bridge first, then the
   ; dashboard. Only what was already running is restarted - an installer that launches things nobody asked
   ; for is its own surprise - and the bridge is given a moment to open its door before the dashboard polls it.
+  ; Launched through the shell, not as a child of the installer. A child would be part of the installer's process
+  ; tree, and PowerShell's `Start-Process -Wait` - which is how an agent runs a silent update - waits for the whole
+  ; tree: the installer would never look finished, which is the same hang as a dialog, one layer out. ExecShell
+  ; starts it detached, so the installer exits and the bridge keeps running.
   ${If} $R5 == "1"
-    Exec '"$INSTDIR\InstinctBridgeX.exe"'
+    ExecShell "open" "$INSTDIR\InstinctBridgeX.exe"
     Sleep 1500
   ${EndIf}
   ${If} $R4 == "1"
-    Exec '"$INSTDIR\InstinctBridgeXDashboard.exe"'
+    ExecShell "open" "$INSTDIR\InstinctBridgeXDashboard.exe"
   ${EndIf}
   !insertmacro Log "=== install ${VERSION} complete; restarted bridge=$R5 dashboard=$R4 ==="
 SectionEnd
