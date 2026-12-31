@@ -102,6 +102,8 @@ public static class AdminEndpoints
         group.MapGet("/chat", (string? thread, int? limit) =>
         {
             var messages = Bridge.Core.Data.ChatStore.Read(db, thread, limit ?? 50);
+            var files = Bridge.Core.Data.ChatAttachments.ForThread(db,
+                string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread!.Trim().ToLowerInvariant());
             return Results.Json(new
             {
                 thread = string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread,
@@ -111,7 +113,10 @@ public static class AdminEndpoints
                 }),
                 messages = messages.Select(m => new
                 {
-                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body, thread = m.Thread
+                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body, thread = m.Thread,
+                    attachments = files.TryGetValue(m.Id, out var attached)
+                        ? attached.Select(a => new { id = a.Id, name = a.Filename, size = a.ByteSize, mime = a.MimeType })
+                        : Enumerable.Empty<object>()
                 })
             });
         });
@@ -123,7 +128,34 @@ public static class AdminEndpoints
             var message = Bridge.Core.Data.ChatStore.Add(db, request!.Thread,
                 string.IsNullOrWhiteSpace(request.Author) ? "owner" : request.Author!, text, DateTimeOffset.UtcNow);
             audit.Record("dashboard", "chat.post", "posted", target: message.Thread, detail: message.Id);
-            return Results.Json(new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") });
+
+            if (string.IsNullOrWhiteSpace(request.File))
+                return Results.Json(new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") });
+
+            var (attachment, refusal) = Bridge.Core.Data.ChatAttachments.Attach(db,
+                Bridge.Core.Data.ChatAttachments.DataDirectoryOf(db), message.Id, request.File!, message.At);
+            if (attachment is null)
+            {
+                audit.Record("dashboard", "chat.post", "attachment-refused", target: message.Thread, detail: refusal);
+                return Results.Json(new { id = message.Id, thread = message.Thread, at = message.At.ToString("O"), attachment_refused = refusal });
+            }
+            audit.Record("dashboard", "chat.post", "attached", target: message.Thread, detail: attachment.Id + ", " + attachment.ByteSize + " bytes");
+            return Results.Json(new
+            {
+                id = message.Id, thread = message.Thread, at = message.At.ToString("O"),
+                attachment = new { id = attachment.Id, name = attachment.Filename, size = attachment.ByteSize }
+            });
+        });
+
+        // One attachment, as bytes. The dashboard opens it; nothing on the tunnel origin can, because the phone page's
+        // route list is a separate allow-list and this is not on it.
+        group.MapGet("/chat/file/{id}", (string id) =>
+        {
+            var attachment = Bridge.Core.Data.ChatAttachments.ById(db, id);
+            if (attachment is null) return Results.NotFound();
+            var path = Bridge.Core.Data.ChatAttachments.PathOf(Bridge.Core.Data.ChatAttachments.DataDirectoryOf(db), attachment);
+            if (path.Length == 0) return Results.NotFound();
+            return Results.File(path, attachment.MimeType, attachment.Filename);
         });
 
         // The browser half, as a state: whether a browser with the extension is attached right now, and where
@@ -856,4 +888,4 @@ public sealed record DisconnectRequest(string? Peer);
 public sealed record GroupSwitchRequest(bool? Allowed);
 
 /// <summary>One message the owner is sending into the conversation.</summary>
-public sealed record ChatPost(string? Text, string? Thread, string? Author);
+public sealed record ChatPost(string? Text, string? Thread, string? Author, string? File = null);

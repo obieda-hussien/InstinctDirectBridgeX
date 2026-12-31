@@ -9,7 +9,7 @@ public sealed class ChatRow
         Author = string.IsNullOrWhiteSpace(message.Author) ? "unknown" : message.Author;
         Text = message.Text ?? "";
         When = DateTimeOffset.TryParse(message.At, out var at) ? at.ToLocalTime().ToString("HH:mm") : "";
-        Thread = message.Thread;
+        Thread = message.Thread ?? Bridge.Core.Data.ChatStore.DefaultThread;
     }
 
     public string Id { get; }

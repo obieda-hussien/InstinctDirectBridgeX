@@ -33,13 +33,30 @@ public sealed class ChatTools
     public string Post(
         [Description("The message. Plain text; it is shown as written.")] string text,
         [Description("The thread to post in. Empty posts in the main thread.")] string? thread = null,
-        [Description("Who is speaking: your own name for the owner to see.")] string author = "agent")
+        [Description("Who is speaking: your own name for the owner to see.")] string author = "agent",
+        [Description("Optional path to a file on this machine to send with the message, such as a screenshot or a log. Up to 25 MB; executables and scripts are refused. The file is copied into the bridge's data directory.")] string? file = null)
         => ToolResult.Guard(() =>
         {
             var message = ChatStore.Add(_db, thread, author, text, DateTimeOffset.UtcNow);
             _audit.Record("tool", "chat.post", "posted", toolName: "chat.post", target: message.Thread,
                 detail: message.Id + ", " + message.Body.Length + " chars");
-            return new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") };
+
+            if (string.IsNullOrWhiteSpace(file)) return (object)new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") };
+
+            var (attachment, refusal) = ChatAttachments.Attach(_db, ChatAttachments.DataDirectoryOf(_db), message.Id, file, message.At);
+            if (attachment is null)
+            {
+                _audit.Record("tool", "chat.post", "attachment-refused", toolName: "chat.post", target: message.Thread,
+                    detail: refusal);
+                return new { id = message.Id, thread = message.Thread, at = message.At.ToString("O"), attachment_refused = refusal };
+            }
+            _audit.Record("tool", "chat.post", "attached", toolName: "chat.post", target: message.Thread,
+                detail: attachment.Id + ", " + attachment.ByteSize + " bytes");
+            return (object)new
+            {
+                id = message.Id, thread = message.Thread, at = message.At.ToString("O"),
+                attachment = new { id = attachment.Id, name = attachment.Filename, size = attachment.ByteSize }
+            };
         });
 
     [McpServerTool(Name = "chat.read"),
@@ -54,7 +71,11 @@ public sealed class ChatTools
             {
                 thread = string.IsNullOrWhiteSpace(thread) ? ChatStore.DefaultThread : thread!.Trim().ToLowerInvariant(),
                 count = messages.Count,
-                messages = messages.Select(m => new { id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body })
+                messages = messages.Select(m => new
+                {
+                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body,
+                    attachments = ChatAttachments.For(_db, m.Id).Select(a => new { id = a.Id, name = a.Filename, size = a.ByteSize })
+                })
             };
         });
 

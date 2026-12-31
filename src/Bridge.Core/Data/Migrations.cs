@@ -233,6 +233,22 @@ public static class Migrations
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS ix_chat_thread ON chat_message(thread_id, created_at DESC);
+            """),
+
+        new(10, "chat-attachments", """
+            -- A file that came with a message. The bytes live in the data directory addressed by their hash, so the
+            -- same file attached twice is one file on disk, and the name a person sees is a column here rather than a
+            -- path anybody can steer.
+            CREATE TABLE IF NOT EXISTS chat_attachment (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_chat_attachment_message ON chat_attachment(message_id);
             """)
     };
 

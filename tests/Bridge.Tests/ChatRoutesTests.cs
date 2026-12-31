@@ -193,4 +193,66 @@ public class ChatRoutesTests : IDisposable
             await built.App.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task A_file_posted_with_a_message_comes_back_from_the_route()
+    {
+        // The dashboard shows an attachment as a chip and opens it by id. Both halves are checked here: the message
+        // knows what came with it, and the bytes come back when asked for by that id.
+        BridgeHostResult built;
+        var port = FreePort();
+        for (var attempt = 1; ; attempt++)
+        {
+            var options = BridgeOptions.CreateDefault();
+            options.DataDirectory = _directory;
+            options.Server.Port = port;
+            options.Tunnel.OriginPort = FreePort();
+            options.Mobile.LanPort = FreePort();
+            options.Server.RequireHttps = false;
+            options.Server.EnableDashboardApi = true;
+            options.Mobile.Enabled = false;
+            built = BridgeHost.Build(Array.Empty<string>(), options: options);
+            try
+            {
+                await built.App.StartAsync();
+                break;
+            }
+            catch (IOException) when (attempt < 6)
+            {
+                await built.App.DisposeAsync();
+                port = FreePort();
+            }
+        }
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.Add("X-Bridge-Admin-Token", built.AdminToken);
+            var baseUrl = "http://127.0.0.1:" + port;
+
+            var log = Path.Combine(_directory, "probe.log");
+            await File.WriteAllTextAsync(log, "the build passed");
+
+            var posted = await http.PostAsJsonAsync(baseUrl + "/admin/chat",
+                new { text = "the log", author = "owner", thread = "deploys", file = log });
+            Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+
+            var read = await http.GetAsync(baseUrl + "/admin/chat?thread=deploys");
+            using var document = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+            var message = document.RootElement.GetProperty("messages").EnumerateArray().Single();
+            var attachments = message.GetProperty("attachments").EnumerateArray().ToList();
+            Assert.Single(attachments);
+            Assert.Equal("probe.log", attachments[0].GetProperty("name").GetString());
+
+            var id = attachments[0].GetProperty("id").GetString();
+            var bytes = await http.GetAsync(baseUrl + "/admin/chat/file/" + id);
+            Assert.Equal(HttpStatusCode.OK, bytes.StatusCode);
+            Assert.Equal("the build passed", await bytes.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            await built.App.StopAsync();
+            await built.App.DisposeAsync();
+        }
+    }
 }
