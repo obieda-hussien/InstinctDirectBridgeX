@@ -13,6 +13,12 @@ can tell what is ported from what is planned without reading a diff.
 - **The registry.** `core/registry/tools.json` is the source of truth for a ported tool: name, summary, input schema,
   and the list of keys it returns. The Rust core reads it at compile time and serves it; the .NET host is checked
   against it. A tool cannot exist in two shapes.
+- **Process.** `process.list`, `process.info` and `process.kill`, reading the platform's own table (/proc on Linux,
+  `tasklist` on Windows) rather than keeping a copy. Killing is the destructive one, so the gate asks first; and the pids
+  that would stop the machine - 0, 1, and this core's own - are refused before the owner is asked, because a question
+  about something that cannot happen is noise.
+- **Shell.** `shell.run`, with a deadline, a ceiling on what it may answer with, and the exit code and both streams.
+  It does not judge the command; the gate has already done that.
 - **The filesystem group, mostly.** `write_text`, `read_text` (with a byte limit and a truncated flag),
   `list_directory` (optional recursion, a cap), `create_directory`, and `delete` (file, empty folder, or a whole tree
   when asked). All of them inside one root: the core writes in `<data>/files` and has no way out of it. That is a

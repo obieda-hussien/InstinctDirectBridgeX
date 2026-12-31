@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, registry, shell, status};
+use bridge_core::{filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -144,6 +144,17 @@ fn handle(
                     filesystem::resolve(root, &path).map(|_| ())
                 };
                 if let Err(refusal) = checked {
+                    record(journal, &tool, "refused");
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
+                }
+            }
+
+            // A kill that cannot be carried out is refused before the owner is asked: pid 0 means every process, pid 1
+            // is the machine's own init, and this core's own pid is not a tool call's to take.
+            if tool == "process.kill" {
+                let pid = json::number_field(&body, "pid").unwrap_or(0) as u32;
+                if pid == 0 || pid == 1 || pid == std::process::id() {
+                    let refusal = process::kill(pid).err().unwrap_or_else(|| "that pid is refused".to_string());
                     record(journal, &tool, "refused");
                     return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
                 }
@@ -405,6 +416,38 @@ fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
                     output.truncated,
                     output.timed_out
                 ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "process.list" => {
+            let cap = json::number_field(body, "cap").unwrap_or(200) as usize;
+            match process::list(cap) {
+                Ok(list) => {
+                    let items: Vec<String> = list
+                        .iter()
+                        .map(|entry| format!("{{\"pid\":{},\"name\":{}}}", entry.pid, json::quote(&entry.name)))
+                        .collect();
+                    format!("{{\"ok\":true,\"data\":{{\"processes\":[{}]}}}}", items.join(","))
+                }
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "process.info" => {
+            let pid = json::number_field(body, "pid").unwrap_or(0) as u32;
+            match process::info(pid) {
+                Ok(Some(found)) => format!(
+                    "{{\"ok\":true,\"data\":{{\"pid\":{},\"name\":{}}}}}",
+                    found.pid,
+                    json::quote(&found.name)
+                ),
+                Ok(None) => "{\"ok\":false,\"error\":\"no process with that pid is running\"}".to_string(),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "process.kill" => {
+            let pid = json::number_field(body, "pid").unwrap_or(0) as u32;
+            match process::kill(pid) {
+                Ok(()) => format!("{{\"ok\":true,\"data\":{{\"pid\":{},\"stopped\":true}}}}", pid),
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }
         }

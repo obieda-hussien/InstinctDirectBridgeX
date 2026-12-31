@@ -310,6 +310,65 @@
         "timed_out"
       ],
       "ported": true
+    },
+    {
+      "name": "process.list",
+      "summary": "What is running on this machine, up to a cap.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "cap": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returns": [
+        "processes"
+      ],
+      "ported": true
+    },
+    {
+      "name": "process.info",
+      "summary": "One process by pid, or nothing when it is not running.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "returns": [
+        "pid",
+        "name"
+      ],
+      "ported": true
+    },
+    {
+      "name": "process.kill",
+      "summary": "Stops one process. Refuses pid 0, pid 1 and this core's own pid.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid"
+        ],
+        "additionalProperties": false
+      },
+      "returns": [
+        "pid",
+        "stopped"
+      ],
+      "ported": true
     }
   ]
 }
