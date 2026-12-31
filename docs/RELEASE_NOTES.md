@@ -1,3 +1,34 @@
+# Release notes - v1.21.3
+
+Published 2027-01-01 as tag `v1.21.3`, cut from `main`. Supersedes v1.21.2, which stays published as it was.
+
+## What this one is for
+
+The dashboard stops being a set of bare grids, the client record gets a card where the owner already looks, and the
+OAuth logic starts moving into the Rust core.
+
+- **Every list tab says what it is.** Connections, Tasks and the Execution Log open with a heading and one sentence that
+  says what the rows mean - for Tasks, that a row stuck in running is a call that has not come back; for the log, that a
+  refusal is in there with its reason. Tasks and Connections have a quiet state ("NOTHING HAS RUN YET", "NOTHING HAS
+  CONNECTED YET") instead of an empty rectangle that reads as a broken table.
+- **The Connections row names the client.** It used to show the MCP session id, because the row was written by the
+  session middleware before the bearer check. It is written from the bearer check now, once per session, and
+  `/admin/connections` resolves the client id to its name; a client the bridge does not know keeps its identifier rather
+  than being given a guessed name.
+- **CLIENTS on the Permissions tab**, first, above administrator actions: one row per client with its kind, what it may
+  do, live tokens, when it was last seen, and its own Revoke button. The answer says what the revoke stopped - how many
+  calls were in flight, that the write did not finish, how many waiting requests were closed.
+- **Pairing & Access reads as one column**: its four cards share a width instead of four ragged blocks against an empty
+  half-window.
+- **The OAuth logic moves into the Rust core.** `core/src/oauth.rs` carries PKCE S256 only, single-use codes bound to
+  their client and redirect, tokens stored as lowercase hex SHA-256 in the same `bridge.db` the host made, refresh
+  rotation where a replayed token ends the family, and `validate` answering token_expired, token_revoked or
+  client_revoked. Five routes on the core's door - `/core/oauth/code`, `/core/oauth/token`, `/core/oauth/validate`,
+  `/core/oauth/revoke`, `/core/oauth/client/revoke` - proved against a running core and a real database before anything
+  called them. The host does not call them yet: that delegation has to move issue, refresh and revoke together.
+
+182 core tests and 756 host tests pass.
+
 # Release notes - v1.21.2
 
 Published 2026-12-31 as tag `v1.21.2`, cut from `main`. Supersedes v1.21.1, which stays published as it was.
