@@ -458,12 +458,8 @@ public static class MobilePage
 
         // The page's script, served from this origin so the policy can name 'self' and refuse everything
         // else. No build step, no bundler, no third-party code: what is in this string is what runs.
-        app.MapGet(ScriptPath, (HttpContext context) =>
-        {
-            Harden(context.Response);
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            return Results.Content(Script, "application/javascript; charset=utf-8");
-        });
+        app.MapGet(ScriptPath, (HttpContext context, CancellationToken cancellationToken) =>
+            FromCore(context, core, ScriptPath, cancellationToken));
 
         // The phone registers the public half of a key it made and will never export. This route cannot
         // approve anything: it records a key against the session, and the key only matters when a signature
@@ -920,7 +916,7 @@ public static class MobilePage
             return Results.Json(new { id = subscription.Id });
         });
 
-        app.MapGet(Path, (HttpContext context) =>
+        app.MapGet(Path, async (HttpContext context, CancellationToken cancellationToken) =>
         {
             Harden(context.Response);
             var now = DateTimeOffset.UtcNow;
@@ -929,9 +925,10 @@ public static class MobilePage
             if (session is null)
                 return Results.Text("Open the pairing code the dashboard showed you.", "text/plain; charset=utf-8", statusCode: 401);
             MobileSessionStore.Touch(options.DataDirectory, token, now);
-            // A shell, and only a shell: the contents arrive sealed on the next request. Serving them
-            // here would put them in the clear through a provider that terminates TLS.
-            return Results.Content(Shell(), "text/html; charset=utf-8");
+            // A shell, and only a shell: the contents arrive sealed on the next request, rendered here and sealed to the
+            // phone's key. The shell itself is the core's bytes now - the same bytes for every phone, which is what makes
+            // it safe to serve through a provider that terminates TLS.
+            return await FromCore(context, core, Path, cancellationToken);
         });
     }
 
