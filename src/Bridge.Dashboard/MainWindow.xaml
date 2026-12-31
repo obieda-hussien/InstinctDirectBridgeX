@@ -351,7 +351,59 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
+                    <!-- Who may act comes first on this tab: the client is the broader question than the tool, and revoking
+                         one is the answer a person reaches for first when something is wrong. -->
                     <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10"
+                            VerticalAlignment="Top">
+                        <StackPanel>
+                        <!-- Who may act, above what they may do without asking: the client is the broader question, and
+                             revoking one is the answer a person reaches for first when something is wrong. -->
+                        <TextBlock Text="CLIENTS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
+                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0"
+                                   Text="Every client that may act through this bridge. Revoking one stops it and only it: its tokens stop working, any call it has inside a tool is cancelled, and anything it left waiting for you is closed." />
+                        <ItemsControl ItemsSource="{Binding Clients}" Margin="0,10,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
+                                            BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="560" Margin="0,2,0,0">
+                                                    <Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" - " /><Run Text="{Binding Access, Mode=OneWay}" />
+                                                </TextBlock>
+                                                <TextBlock Style="{StaticResource MutedText}" Margin="0,2,0,0">
+                                                    <Run Text="{Binding Tokens, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Seen, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Created, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding State}" Style="{StaticResource CardLabel}"
+                                                       VerticalAlignment="Center" Margin="10,0,10,0" />
+                                            <Button Grid.Column="2" Content="Revoke" Command="{Binding RevokeCommand}"
+                                                    VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8"
+                                Visibility="{Binding NoClients, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="820"
+                                       Text="No client has been added yet. Pairing &amp; Access creates the first one; the machine's own client is created the first time a local tool asks for it." />
+                        </Border>
+                        <TextBlock Text="{Binding ClientsHint}" Style="{StaticResource MutedText}"
+                                   TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                             BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10">
                         <StackPanel>
                             <TextBlock Text="ADMINISTRATOR ACTIONS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
@@ -395,8 +447,8 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Row="1" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,10,0,0">
+                    <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
+                            BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,10,0,0" VerticalAlignment="Top">
                         <StackPanel>
                             <TextBlock Text="WAITING FOR YOU" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
                             <CheckBox Content="Ask me before a delete, a file write or a settings change"
@@ -473,54 +525,10 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
+                    <Border Grid.Row="3" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                             BorderThickness="1" CornerRadius="{DynamicResource RadiusMedium}" Padding="14,10" Margin="0,10,0,0">
                         <StackPanel>
-                            <!-- Who may act, above what they may do without asking: the client is the broader question, and
-                                 revoking one is the answer a person reaches for first when something is wrong. -->
-                            <TextBlock Text="CLIENTS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0"
-                                       Text="Every client that may act through this bridge. Revoking one stops it and only it: its tokens stop working, any call it has inside a tool is cancelled, and anything it left waiting for you is closed." />
-                            <ItemsControl ItemsSource="{Binding Clients}" Margin="0,10,0,0">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="0,0,0,6">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WeightSemiBold}" FontSize="{DynamicResource FontSizeBody}"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="560" Margin="0,2,0,0">
-                                                        <Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" - " /><Run Text="{Binding Access, Mode=OneWay}" />
-                                                    </TextBlock>
-                                                    <TextBlock Style="{StaticResource MutedText}" Margin="0,2,0,0">
-                                                        <Run Text="{Binding Tokens, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Seen, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Created, Mode=OneWay}" />
-                                                    </TextBlock>
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="1" Text="{Binding State}" Style="{StaticResource CardLabel}"
-                                                           VerticalAlignment="Center" Margin="10,0,10,0" />
-                                                <Button Grid.Column="2" Content="Revoke" Command="{Binding RevokeCommand}"
-                                                        VerticalAlignment="Center" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Border Background="{DynamicResource FieldBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                                    BorderThickness="1" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8"
-                                    Visibility="{Binding NoClients, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="820"
-                                           Text="No client has been added yet. Pairing &amp; Access creates the first one; the machine's own client is created the first time a local tool asks for it." />
-                            </Border>
-                            <TextBlock Text="{Binding ClientsHint}" Style="{StaticResource MutedText}"
-                                       TextWrapping="Wrap" MaxWidth="860" Margin="0,4,0,0" />
-
-                            <TextBlock Text="STANDING GRANTS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" Margin="0,14,0,0" />
+                            <TextBlock Text="STANDING GRANTS" Foreground="{DynamicResource AccentCyan}" FontSize="{DynamicResource FontSizeSmall}" FontWeight="{DynamicResource WeightSemiBold}" />
                             <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="860" Margin="0,6,0,0"
                                        Text="A grant lets one tool write to one named place without asking you each time. It stops at the time you set, at most four hours, and every use is written in the log. A grant never covers a delete or a command." />
                             <ItemsControl ItemsSource="{Binding Grants}" Margin="0,10,0,0">
