@@ -61,7 +61,16 @@ ${StrStr}
 Function LogLine
   Exch $0
   Push $1
+  ; A log that cannot be opened must not become the failure it is meant to record. FileWrite on a handle that was
+  ; never opened is an NSIS error, and in silent mode that error has no window to appear in - which is the same trap
+  ; as the file-in-use dialog. ClearErrors, write only on a real handle, and carry on either way.
+  ClearErrors
   FileOpen $1 "${INSTALL_LOG}" a
+  ${If} ${Errors}
+    Pop $1
+    Pop $0
+    Return
+  ${EndIf}
   FileWrite $1 "$0$\r$\n"
   FileClose $1
   Pop $1
