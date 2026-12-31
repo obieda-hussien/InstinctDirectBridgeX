@@ -1622,7 +1622,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// rather than lingering until the next tick and looking unclicked.</summary>
     private async Task AnswerConfirmationAsync(WaitingConfirmation row, bool approve)
     {
-        var answer = await _api.AnswerConfirmationAsync(row.Id, approve);
+        // The row's command is fire-and-forget (`_ = answer(...)`), so an exception thrown in here used to
+        // vanish: the button took the click, nothing was sent, and the row stayed where it was with no word
+        // about it. A request the owner pressed and the bridge never heard is the worst version of this
+        // screen, so every way of failing lands on the same line of text.
+        ConfirmationAnswerDto? answer;
+        try
+        {
+            answer = await _api.AnswerConfirmationAsync(row.Id, approve);
+        }
+        catch (Exception error)
+        {
+            ErrorText = "Could not answer that request: " + error.Message
+                + " - it may have expired; the list will refresh.";
+            return;
+        }
         if (answer is null)
         {
             ErrorText = "Could not answer that request: " + (_api.LastError ?? "no answer")

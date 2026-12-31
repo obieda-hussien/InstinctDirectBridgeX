@@ -82,6 +82,31 @@ def get(path, headers):
         return json.loads(response.read().decode())
 
 
+def waiting_confirmations():
+    """What the gate says is still waiting for the owner, straight from the bridge."""
+    return get("/admin/confirmations", {"X-Bridge-Admin-Token": read_admin_token()}).get("waiting") or []
+
+
+def wait_for_approval(asked_id, seconds):
+    """How long the dashboard took to record the approval, or None when it never did.
+
+    The promise is "after he approves, the same call runs". Pressing the button is only half of it: the
+    dashboard still has to post the answer. A fixed sleep and an immediate retry measured the runner's speed
+    instead - on a slow runner the retry arrived first, asked a second time, and the run failed with a new
+    request id (run 52929777022, job 163869467509), which reads like a broken gate and was not one.
+    """
+    started = time.time()
+    while time.time() - started < seconds:
+        try:
+            ids = [str(row.get("id") or "") for row in waiting_confirmations()]
+        except Exception:
+            ids = None
+        if ids is not None and (asked_id not in ids if asked_id else not ids):
+            return round(time.time() - started, 1)
+        time.sleep(0.5)
+    return None
+
+
 def pair():
     admin_token = read_admin_token()
     code = post("/admin/pairing", {}, {"X-Bridge-Admin-Token": admin_token})["code"]
@@ -485,6 +510,8 @@ def main():
         ok_ask, asked = call(token, "filesystem.write_text", {"path": target, "content": "confirmation probe\n"})
         detail = "" if ok_ask else str(((asked or {}).get("error") or {}).get("detail") or "")
         confirmation["refused"] = "owner confirmation required" in detail
+        # The id the gate handed out, so the wait below can ask about this request and not just "any".
+        asked_id = detail.rsplit(":", 1)[-1].strip() if confirmation["refused"] else ""
         print(("PASS " if confirmation["refused"] else "FAIL ")
               + "a file write is refused until the owner answers :: " + detail[:160])
 
@@ -512,12 +539,28 @@ def main():
                     approve_at = index_now
                     break
         if approve_at is not None:
-            call(token, "desktop.uia_action", {"window_handle": handle, "index": approve_at, "action": "invoke"})
-            time.sleep(2.5)
+            pressed = call(token, "desktop.uia_action",
+                           {"window_handle": handle, "index": approve_at, "action": "invoke"})[1]
+            approved_after = wait_for_approval(asked_id, 12.0)
+            confirmation["approved_after_s"] = approved_after
+            if approved_after is None:
+                # Which half stayed quiet: the press, or the dashboard's post. The button's own enabled state
+                # is the difference between "he was never offered a working button" and "he pressed it and
+                # nothing was sent", and those are different bugs.
+                _, buttons_now = call(token, "desktop.uia_find",
+                                      {"window_handle": handle, "name": "Approve", "control_type": "Button", "max": 5})
+                enabled = [element.get("isEnabled") for element in
+                           (((buttons_now or {}).get("data") or {}).get("elements") or [])]
+                print("FAIL the dashboard never recorded the approval: still waiting after 12s"
+                      " :: id=" + (asked_id or "unknown")
+                      + " pressed=" + json.dumps(pressed)[:120]
+                      + " approve_enabled=" + json.dumps(enabled)
+                      + " waiting=" + json.dumps([row.get("tool") for row in waiting_confirmations()])[:160])
             ok_ran, ran = call(token, "filesystem.write_text", {"path": target, "content": "confirmation probe\n"})
             confirmation["ran"] = bool(ok_ran)
             print(("PASS " if ok_ran else "FAIL ")
-                  + "after the owner approves, the same call runs :: " + json.dumps(ran)[:160])
+                  + "after the owner approves, the same call runs :: " + json.dumps(ran)[:160]
+                  + (" (recorded after " + str(approved_after) + "s)" if approved_after is not None else ""))
             time.sleep(1.5)
             capture(token, handle, "confirmation-02-approved", report,
                     must_differ_from=waiting_frame.get("sha256"))
