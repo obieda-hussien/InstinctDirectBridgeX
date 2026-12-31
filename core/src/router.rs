@@ -51,6 +51,8 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },
     // The phone's own pages: the pairing page a phone opens before it has a session, and the files that make it an app
     // on a phone screen. The host's paths, so the link the dashboard hands over opens the same page it opened before.
+    Route { method: "GET", pattern: "/m", name: "mobile.page" },
+    Route { method: "GET", pattern: "/m/app.js", name: "mobile.script" },
     Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
     Route { method: "POST", pattern: "/m/pair", name: "mobile.pair.redeem" },
     Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },

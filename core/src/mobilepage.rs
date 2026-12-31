@@ -23,22 +23,20 @@ const PAIR_SPENT: &str = include_str!("../assets/mobile/pair-spent.html");
 /// The script behind the pairing page. It is also what the policy hashes, so it is here as its own bytes.
 const PAIR_SCRIPT: &str = include_str!("../assets/mobile/pair.js");
 
+/// The page a paired phone opens. The same bytes for every phone: it carries no device name, no session and no request,
+/// which is what makes it safe to serve through a provider that terminates TLS. What it shows arrives afterwards, sealed
+/// to the phone's key.
+const PAGE: &str = include_str!("../assets/mobile/page.html");
+
+/// The page's own script. It is also one of the two inline scripts the page carries, and the policy hashes both.
+const PAGE_SCRIPT: &str = include_str!("../assets/mobile/app.js");
+
 const MANIFEST: &str = include_str!("../assets/mobile/manifest.webmanifest");
 const SERVICE_WORKER: &str = include_str!("../assets/mobile/sw.js");
 const ICON_192: &[u8] = include_bytes!("../assets/mobile/icon-192.png");
 const ICON_512: &[u8] = include_bytes!("../assets/mobile/icon-512.png");
 const ICON_512_MASKABLE: &[u8] = include_bytes!("../assets/mobile/icon-512-maskable.png");
 const ICON_180: &[u8] = include_bytes!("../assets/mobile/icon-180.png");
-
-/// The hash of the shell watchdog the host inlines on its shell page, which its policy names on every response.
-///
-/// It stays a constant because the script itself is still the host's: the policy is one header for the whole mobile
-/// surface, so a page served from here has to name a script served from there. The day the shell page moves, this becomes
-/// a hash taken from the bytes, the way the pairing script already is.
-const WATCHDOG_HASH: &str = "sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=";
-
-/// The hash of the page's own script, which is still the host's for the same reason.
-const PAGE_SCRIPT_HASH: &str = "sha256-XvBObthKEH5ywUQkw58npwJWF+4EmDPdJwEJnBBFQec=";
 
 /// An answer that is a page or a file rather than JSON: the status, the type, and the bytes.
 pub struct Answer {
@@ -50,14 +48,38 @@ pub struct Answer {
 /// The policy every mobile response carries. Same header the host sends, built the same way: `script-src` names the hash
 /// of each inline script, and nothing else may run.
 pub fn policy() -> String {
+    // Every inline script the page carries, hashed from the document itself, in the order it appears - then the pairing
+    // page's script, which is the third document. Nothing here is a number somebody typed: a script that changes and a
+    // policy that does not is a page whose script the browser refuses, which is how the pairing page once sat on
+    // "Reading the code you scanned" with its script present and never run.
+    let mut hashes: Vec<String> = inline_scripts(PAGE).iter().map(|script| hash_of(script)).collect();
+    hashes.push(pair_script_hash());
     format!(
-        "default-src 'none'; script-src 'self' '{}' '{}' '{}'; style-src 'unsafe-inline'; img-src 'self'; \
+        "default-src 'none'; script-src 'self' {}; style-src 'unsafe-inline'; img-src 'self'; \
          manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; \
          frame-ancestors 'none'",
-        WATCHDOG_HASH,
-        PAGE_SCRIPT_HASH,
-        pair_script_hash()
+        hashes.iter().map(|hash| format!("'{}'", hash)).collect::<Vec<String>>().join(" ")
     )
+}
+
+/// The text of every `<script>...</script>` in a document, in order. A document that inlines its scripts is a document
+/// with nothing for a middlebox to replace, and this is how the policy names them.
+fn inline_scripts(document: &str) -> Vec<String> {
+    let mut scripts = Vec::new();
+    let mut rest = document;
+    while let Some(open) = rest.find("<script>") {
+        let after = &rest[open + "<script>".len()..];
+        let Some(close) = after.find("</script>") else { break };
+        scripts.push(after[..close].to_string());
+        rest = &after[close + "</script>".len()..];
+    }
+    scripts
+}
+
+/// The hash a browser computes for an inline script: sha256 over the text with every line ending a plain LF.
+pub fn hash_of(script: &str) -> String {
+    let text = script.replace("\r\n", "\n").replace('\r', "\n");
+    format!("sha256-{}", base64::encode(&sha256::digest(text.as_bytes())))
 }
 
 /// The hash a browser computes for an inline script: sha256 over the text with every line ending a plain LF.
@@ -67,8 +89,7 @@ pub fn policy() -> String {
 /// an injection. That is not hypothetical: it is how the pairing page once sat on "Reading the code you scanned" with the
 /// script that spends the code present in the document and never run.
 pub fn pair_script_hash() -> String {
-    let text = PAIR_SCRIPT.replace("\r\n", "\n").replace('\r', "\n");
-    format!("sha256-{}", base64::encode(&sha256::digest(text.as_bytes())))
+    hash_of(PAIR_SCRIPT)
 }
 
 /// The one place a scanned code is spent.
@@ -117,6 +138,14 @@ pub fn answer(name: &str, parameter: Option<&str>, data_dir: &Path, now: i64) ->
                 _ => page(401, PAIR_SPENT.to_string()),
             }
         }
+        // The page itself. The host still decides who may see it - a phone with no session is a 401 there, before this is
+        // ever asked - and the bytes are here.
+        "mobile.page" => page(200, PAGE.to_string()),
+        "mobile.script" => Answer {
+            status: 200,
+            content_type: "application/javascript; charset=utf-8",
+            body: PAGE_SCRIPT.as_bytes().to_vec(),
+        },
         "mobile.pair.script" => Answer {
             status: 200,
             content_type: "application/javascript; charset=utf-8",
@@ -455,6 +484,20 @@ mod tests {
         assert!(String::from_utf8(answer.body).unwrap().contains("the code was not JSON"));
         // A body that is JSON but carries no code is a wrong code, not a malformed request.
         assert_eq!(redeem(&dir, "{}", 1_800_000_000).status, 401);
+    }
+
+    /// The two inline scripts the page carries are the watchdog and the page's own script, and the policy names both of
+    /// them plus the pairing script - the same three hashes, in the same order, that the host's policy named.
+    #[test]
+    fn the_policy_names_every_script_the_page_carries() {
+        let scripts = inline_scripts(PAGE);
+        assert_eq!(scripts.len(), 2, "the page inlines its watchdog and its script");
+        assert_eq!(hash_of(&scripts[0]), "sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=");
+        assert_eq!(hash_of(&scripts[1]), "sha256-XvBObthKEH5ywUQkw58npwJWF+4EmDPdJwEJnBBFQec=");
+        // And the second one is the script served at /m/app.js, byte for byte: a page whose inline copy differs from the
+        // file it also loads is two scripts where the policy allows one.
+        assert_eq!(hash_of(PAGE_SCRIPT), hash_of(&scripts[1]));
+        assert!(PAGE.contains("<script src=") == false, "the page has no script subresource to replace");
     }
 
     #[test]
