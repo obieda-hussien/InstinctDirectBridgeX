@@ -148,6 +148,28 @@ public sealed class ClientAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectionRowCarriesTheClientsNameNotJustItsIdentifier()
+    {
+        var started = await StartAsync();
+        try
+        {
+            // One call, so there is a connection to read back.
+            await CallAsync(started, "filesystem.read_text",
+                "{\"path\":\"" + Path.Combine(_directory, "nothing.txt").Replace("\\", "\\\\") + "\"}");
+
+            using var rows = new HttpRequestMessage(HttpMethod.Get, started.Origin + "/admin/connections?limit=20");
+            rows.Headers.Add("X-Bridge-Admin-Token", started.Built.AdminToken);
+            var payload = JsonDocument.Parse(await (await started.Http.SendAsync(rows)).Content.ReadAsStringAsync()).RootElement;
+            var mine = payload.EnumerateArray()
+                .FirstOrDefault(r => r.GetProperty("clientId").GetString() == started.ClientId);
+            Assert.Equal(JsonValueKind.Object, mine.ValueKind);
+            Assert.Equal("access-test", mine.GetProperty("clientName").GetString());
+            Assert.Equal("access-test", mine.GetProperty("clientLabel").GetString());
+        }
+        finally { await started.Built.App.StopAsync(); }
+    }
+
+    [Fact]
     public async Task AWaitingRequestNamesTheClientItCameFrom()
     {
         var started = await StartAsync();

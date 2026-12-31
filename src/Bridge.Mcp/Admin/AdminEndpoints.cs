@@ -328,12 +328,22 @@ public static class AdminEndpoints
 
         group.MapGet("/connections", (int? limit) =>
         {
+            // The client's name travels with the row. A connection card that shows only an identifier makes the reader
+            // look it up somewhere else; the name is what makes "who is talking to my machine" answerable at a glance.
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (app.Services.GetService(typeof(OAuthService)) is OAuthService oauth)
+            {
+                foreach (var client in oauth.ListClients(500))
+                    names[client.ClientId] = client.ClientName;
+            }
             var rows = Sql.Query(db.Open(), """
                 SELECT ts, client_id, kind, remote_address, outcome, detail
                 FROM connection_event ORDER BY id DESC LIMIT $limit
                 """, r => new ConnectionRowDto(
                     r.GetString(0), r.GetStringOrNull("client_id"), r.GetString(2), r.GetStringOrNull("remote_address"),
-                    r.GetString(4), r.GetString(5)), ("$limit", Math.Clamp(limit ?? 100, 1, 1000)));
+                    r.GetString(4), r.GetString(5),
+                    r.GetStringOrNull("client_id") is { } id && names.TryGetValue(id, out var name) ? name : null),
+                ("$limit", Math.Clamp(limit ?? 100, 1, 1000)));
             return Results.Json(rows);
         });
 

@@ -45,7 +45,16 @@ public sealed record ConnectionRowDto(
     string Kind,
     string? RemoteAddress,
     string Outcome,
-    string Detail);
+    string Detail,
+    string? ClientName = null)
+{
+    /// <summary>
+    /// What a person can read: the client's name when the bridge knows it, and the identifier when it does not. A card
+    /// that shows only an identifier makes the reader go and look it up, and a card that shows a name it invented is
+    /// worse - so an unknown client keeps its identifier rather than being given a guess.
+    /// </summary>
+    public string ClientLabel => string.IsNullOrWhiteSpace(ClientName) ? (ClientId ?? "-") : ClientName!;
+}
 
 public sealed record PermissionRowDto(
     string ToolName,

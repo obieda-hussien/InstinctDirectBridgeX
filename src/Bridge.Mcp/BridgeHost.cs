@@ -238,6 +238,7 @@ public static class BridgeHost
         // without a restart.
         builder.Services.AddSingleton<ElevationGate>();
         builder.Services.AddSingleton<ConfirmationGate>();
+        builder.Services.AddSingleton<Bridge.Mcp.BridgeHost.ConnectionRecorder>();
         // What is running right now, by client, so a revocation stops that client and only that client.
         builder.Services.AddSingleton<Bridge.Mcp.Security.ClientCallRegistry>();
         builder.Services.AddSingleton(sp => new OAuthService(db, options.Security));
@@ -340,8 +341,10 @@ public static class BridgeHost
                 try
                 {
                     var sessionId = context.Request.Headers["Mcp-Session-Id"].ToString();
-                    if (!string.IsNullOrEmpty(sessionId) && runtime.RegisterSession(sessionId))
-                        RecordConnection(db, sessionId, context);
+                    // The session is counted here; who it belongs to is recorded once the bearer check has run, because
+                    // at this point in the pipeline nobody knows which client this is yet.
+                    if (!string.IsNullOrEmpty(sessionId))
+                        runtime.RegisterSession(sessionId);
                     await next(context);
                 }
                 finally
@@ -550,6 +553,44 @@ public static class BridgeHost
         return typeof(BridgeHost).Assembly.GetTypes()
             .SelectMany(type => type.GetMethods())
             .Count(method => method.GetCustomAttributes(attribute, inherit: false).Length > 0);
+    }
+
+    /// <summary>
+    /// Writes the "who connected" row, once per session, at the point in the pipeline where the client is known.
+    ///
+    /// The connection row used to be written by the session middleware, before the bearer check, so its client column
+    /// held the MCP session id - an identifier nobody can place, on the one card that is supposed to answer "who is
+    /// talking to my machine". The row is written from the bearer check now, keyed by the session, and the session id
+    /// travels in the detail.
+    /// </summary>
+    public sealed class ConnectionRecorder
+    {
+        private readonly BridgeDatabase _db;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
+
+        public ConnectionRecorder(BridgeDatabase db) => _db = db;
+
+        public void Record(string? sessionId, string? clientId, HttpContext context)
+        {
+            var key = string.IsNullOrWhiteSpace(sessionId) ? "" : sessionId!;
+            if (key.Length > 0 && !_seen.TryAdd(key, 0)) return;
+            try
+            {
+                var remote = context.Connection.RemoteIpAddress?.ToString();
+                var agent = context.Request.Headers.UserAgent.ToString();
+                using var conn = _db.Open();
+                Sql.Exec(conn, """
+                    INSERT INTO connection_event (ts, client_id, kind, remote_address, user_agent, outcome, detail)
+                    VALUES ($ts, $client, 'mcp_session', $remote, $agent, 'accepted', $detail)
+                    """,
+                    ("$ts", DateTimeOffset.UtcNow.ToString("O")),
+                    ("$client", clientId),
+                    ("$remote", remote),
+                    ("$agent", string.IsNullOrWhiteSpace(agent) ? null : agent),
+                    ("$detail", key.Length == 0 ? "streamable http session" : "streamable http session " + key));
+            }
+            catch { /* connection logging must never break a request */ }
+        }
     }
 
     private static void RecordConnection(BridgeDatabase db, string sessionId, HttpContext context)

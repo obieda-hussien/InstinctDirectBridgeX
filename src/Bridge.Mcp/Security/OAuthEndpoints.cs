@@ -506,6 +506,11 @@ public static class BearerAuth
             }
         }
 
+        // The connection row, written here because here is where the client is known.
+        (context.RequestServices.GetService(typeof(Bridge.Mcp.BridgeHost.ConnectionRecorder))
+            as Bridge.Mcp.BridgeHost.ConnectionRecorder)?.Record(
+                context.Request.Headers["Mcp-Session-Id"].ToString(), validation.ClientId, context);
+
         // Who is acting, for the audit journal: the client this token was issued to, and a short
         // fingerprint of the token itself, so two clients of the same kind are distinguishable without
         // ever writing a usable token into a log.

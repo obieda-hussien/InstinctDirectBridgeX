@@ -321,7 +321,7 @@
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Connections}">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="TIME" Binding="{Binding Ts}" Width="150" />
-                            <DataGridTextColumn Header="CLIENT" Binding="{Binding ClientId}" Width="180" />
+                            <DataGridTextColumn Header="CLIENT" Binding="{Binding ClientLabel}" Width="180" />
                             <DataGridTextColumn Header="KIND" Binding="{Binding Kind}" Width="110" />
                             <DataGridTextColumn Header="REMOTE" Binding="{Binding RemoteAddress}" Width="130" />
                             <DataGridTextColumn Header="OUTCOME" Binding="{Binding Outcome}" Width="110" />
