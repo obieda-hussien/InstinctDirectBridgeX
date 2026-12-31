@@ -231,11 +231,16 @@ Section "Bridge" SecBridge
 
   !insertmacro Log "install directory: $INSTDIR"
   SetOverwrite on
-  File "${SERVER_EXE}"
-  File "${CORE_EXE}"
-  File "${DASHBOARD_EXE}"
-  File "${ELEVATED_EXE}"
-  File "${INSTALL_MD}"
+  ; /nonfatal on every copy: a file still held by a running process makes NSIS show its "Error opening file for
+  ; writing" dialog with Retry, and in silent mode that dialog has nowhere to appear - the install waits on an
+  ; invisible box for ever. That is what three silent runs on the owner's machine did, and what his by-hand run
+  ; showed as the same dialog on InstinctBridgeX.exe. With /nonfatal the copy fails quietly, VerifyShippedBinary
+  ; below catches the stale version, and FailInstall writes the sentence and the exit code.
+  File /nonfatal "${SERVER_EXE}"
+  File /nonfatal "${CORE_EXE}"
+  File /nonfatal "${DASHBOARD_EXE}"
+  File /nonfatal "${ELEVATED_EXE}"
+  File /nonfatal "${INSTALL_MD}"
 
   ; The browser half. The extension is copied, not registered with Chrome: installing an unpacked extension is
   ; the browser's own decision, and the one step the owner takes. What is done here is everything around that

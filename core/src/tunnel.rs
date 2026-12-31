@@ -57,7 +57,13 @@ impl Provider {
                 if !announced {
                     return None;
                 }
-                find(line, "https://").and_then(|start| trim_url(line, start))
+                // A URL in an announcement line is only this tunnel's if it is on a host ngrok hands out. The agent
+                // prints "visit https://dashboard.ngrok.com/signup" when it cannot open a session, and taking that as
+                // the public address told the owner his machine was reachable from the internet when nothing was
+                // answering - the dashboard showed ngrok's own signup page as his public address.
+                find(line, "https://")
+                    .and_then(|start| trim_url(line, start))
+                    .filter(|url| is_public_ngrok_host(url))
             }
             Provider::Tailscale => {
                 let start = find(line, "https://")?;
@@ -375,6 +381,36 @@ fn split(url: &str) -> Result<(String, u16, String), String> {
 }
 
 /// Ask the public address for the bridge's health payload and read the answer into a verdict.
+/// True when a URL is on a host ngrok actually publishes a tunnel on.
+///
+/// The agent's own log carries other URLs - the signup page, documentation, its API - and any of them taken as the
+/// public address is a screen that says the machine is reachable when nothing is listening on it. That is exactly what
+/// the owner saw: "REACHABLE FROM THE INTERNET" with the public address set to ngrok's signup page, while the old
+/// reserved domain answered 404. Only the hosts ngrok hands out count.
+fn is_public_ngrok_host(url: &str) -> bool {
+    let rest = match url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) {
+        Some(rest) => rest,
+        None => return false,
+    };
+    let host = rest
+        .split(['/', ':', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 3 {
+        return false;
+    }
+    // A tunnel host has a label of its own in front of the domain: abc123.ngrok-free.app. "ngrok.com" and
+    // "dashboard.ngrok.com" do not.
+    let domain = format!("{}.{}", labels[labels.len() - 2], labels[labels.len() - 1]);
+    let first = labels[labels.len() - 3];
+    matches!(domain.as_str(), "ngrok-free.app" | "ngrok-free.dev" | "ngrok.app" | "ngrok.dev" | "ngrok.io")
+        && first != "dashboard"
+        && first != "www"
+}
+
 pub fn probe_health(public_url: &str, timeout: std::time::Duration) -> ProbeResult {
     let mut store = rustls::RootCertStore::empty();
     store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -1108,6 +1144,24 @@ fn trim_url(line: &str, start: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_help_line_offering_the_signup_page_is_not_this_tunnels_address() {
+        // The agent prints this when it cannot open a session. Taking it as the public address told the owner his
+        // machine was reachable from the internet while nothing answered on the address he was given, and the agent
+        // prompt copied ngrok's own signup page as the place to connect to.
+        let line = "ERR_NGROK_8012: visit https://dashboard.ngrok.com/signup to start a free account";
+        assert_eq!(Provider::Ngrok.parse_public_url(line), None);
+        assert_eq!(
+            Provider::Ngrok.parse_public_url("started tunnel url=https://abc123.ngrok-free.dev"),
+            Some("https://abc123.ngrok-free.dev".to_string())
+        );
+        // A reserved domain on the account's own subdomain is a real address and still reads.
+        assert_eq!(
+            Provider::Ngrok.parse_public_url("started tunnel url=https://unvocal-bubbly-glare.ngrok-free.dev"),
+            Some("https://unvocal-bubbly-glare.ngrok-free.dev".to_string())
+        );
+    }
 
     #[test]
     fn the_ngrok_json_line_names_the_address() {
