@@ -159,6 +159,25 @@ public static class MobilePage
     /// <summary>The 180-pixel icon iOS asks for when a page is added to the home screen.</summary>
     internal const string Icon180 = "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";
 
+    /// <summary>
+    /// The page's palette and measurements, in one place.
+    ///
+    /// Every colour and distance the phone page draws is a variable defined here, and the pages below ask for the
+    /// variable instead of writing the value. Two things cannot use a CSS variable and keep a literal: the manifest's
+    /// colours and the theme-color meta tags, which a browser reads before any style is parsed. Those are held to the
+    /// palette by a test that reads them out of the file, so they cannot drift away from --bg either.
+    /// </summary>
+    internal const string Tokens = """
+        :root{--bg:#0e1114;--card:#161a20;--card2:#1b2128;--line:#252c34;--text:#e9edf1;--text-soft:#e6edf3;
+        --text-quiet:#d7dee7;--dim:#8f9aa6;--dim2:#a9b4c0;--code:#c8d1da;--ink:#1a1205;--accent:#5ad4d4;
+        --link:#7fd3e0;--ok:#4ecb71;--warn:#e8b13f;--bad:#f0706a;--approve-ink:#c3f4d1;--deny-ink:#f7c8c5;
+        --field:#0e1319;--log:#0b0e12;--skel1:#171c22;--skel2:#20262e;--bar:rgba(14,17,20,.88);
+        --bar2:rgba(14,17,20,.92);--ok-tint:rgba(78,203,113,.15);--ok-bg:rgba(78,203,113,.16);
+        --ok-line:rgba(78,203,113,.45);--warn-tint:rgba(232,177,63,.15);--warn-glow:rgba(232,177,63,.18);
+        --bad-tint:rgba(240,112,106,.15);--bad-bg:rgba(240,112,106,.12);--bad-line:rgba(240,112,106,.4);
+        --radius:16px;--radius-sm:10px;--radius-lg:18px;--pill:999px;--space5:24px}
+        """;
+
     public const string Manifest = """
         {
           "id": "/m",
@@ -323,10 +342,12 @@ public static class MobilePage
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="theme-color" content="#0e1114">
         <title>That link is spent</title><style>
-        body{margin:0;background:#0e1114;color:#e6edf3;font:16px/1.55 ui-sans-serif,system-ui;padding:24px}
+        """ + Tokens + """
+        body{margin:0;background:var(--bg);color:var(--text-soft);font:16px/1.55 ui-sans-serif,system-ui;
+        padding:var(--space5)}
         h1{font-size:19px;margin:0 0 10px}
-        p{margin:0 0 12px;color:#a9b4c0}
-        a{color:#7fd3e0}
+        p{margin:0 0 12px;color:var(--dim2)}
+        a{color:var(--link)}
         </style></head><body>
         <h1>That pairing link is spent</h1>
         <p>The code in it has been used, or it expired. A code works once and lives ten minutes.</p>
@@ -352,17 +373,20 @@ public static class MobilePage
         <meta name="theme-color" content="#0e1114">
         <meta name="color-scheme" content="dark">
         <title>Pair this phone</title><style>
+        """ + Tokens + """
         *{box-sizing:border-box}
         body{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;margin:0;min-height:100vh;
-        display:flex;align-items:center;justify-content:center;padding:24px;background:#0e1114;color:#e9edf1;
+        display:flex;align-items:center;justify-content:center;padding:var(--space5);background:var(--bg);
+        color:var(--text);
         -webkit-text-size-adjust:100%}
-        .card{width:100%;max-width:380px;background:#161a20;border:1px solid #252c34;border-radius:18px;padding:22px}
+        .card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);
+        border-radius:var(--radius-lg);padding:22px}
         img{width:52px;height:52px;border-radius:14px;display:block;margin:0 auto 14px}
         h1{font-size:18px;font-weight:600;margin:0 0 6px;text-align:center}
-        p{color:#8f9aa6;margin:0;text-align:center;font-size:14.5px}
-        p.bad{color:#f0706a}
-        a{display:block;text-align:center;color:#5ad4d4;text-decoration:none;min-height:46px;line-height:46px;
-        margin-top:14px;border:1px solid #252c34;border-radius:12px;background:#1b2128;font-weight:600}
+        p{color:var(--dim);margin:0;text-align:center;font-size:14.5px}
+        p.bad{color:var(--bad)}
+        a{display:block;text-align:center;color:var(--accent);text-decoration:none;min-height:46px;line-height:46px;
+        margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--card2);font-weight:600}
         /* display:block above beats the browser's own [hidden] rule, and the retry link is meant to stay
            out of sight until there is something to retry. */
         a[hidden]{display:none}
@@ -469,10 +493,10 @@ public static class MobilePage
         "window.setTimeout(function(){var a=document.getElementById('app');" +
         "if(!a||a.getAttribute('data-loading')!=='1'){return;}" +
         "a.setAttribute('data-loading','0');a.removeAttribute('aria-busy');" +
-        "a.innerHTML='<div style=\"padding:18px;font:15px/1.5 ui-sans-serif,system-ui;color:#d7dee7\">" +
+        "a.innerHTML='<div style=\"padding:18px;font:15px/1.5 ui-sans-serif,system-ui;color:var(--text-quiet)\">" +
         "<b>This page did not finish loading.</b><br>Its data never arrived. If a tunnel is in front of the " +
         "bridge, open the bridge address once in this browser and tap through the warning, then reload." +
-        "<br><br><a style=\"color:#7fd3e0\" href=\"' + location.pathname + '\">Reload</a></div>';},6000);";
+        "<br><br><a style=\"color:var(--link)\" href=\"' + location.pathname + '\">Reload</a></div>';},6000);";
 
     /// <summary>
     /// The bytes a browser hashes for an inline script.
@@ -2174,61 +2198,59 @@ public static class MobilePage
     /// The page's stylesheet. In one place because the shell and the fragment it receives are rendered at
     /// different times: the shell is served, the fragment arrives encrypted.
     /// </summary>
-    public const string Styles = """
-        :root{--bg:#0e1114;--card:#161a20;--card2:#1b2128;--line:#252c34;--text:#e9edf1;--dim:#8f9aa6;
-        --ok:#4ecb71;--warn:#e8b13f;--bad:#f0706a;--accent:#5ad4d4;--radius:16px}
+    public const string Styles = Tokens + """
         *{box-sizing:border-box}
         html{-webkit-text-size-adjust:100%;background:var(--bg)}
         body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
         padding:0 0 calc(env(safe-area-inset-bottom) + 20px)}
         .wrap{max-width:640px;margin:0 auto;padding:0 14px}
         header.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:11px;
-        padding:calc(env(safe-area-inset-top) + 12px) 14px 12px;background:rgba(14,17,20,.88);
+        padding:calc(env(safe-area-inset-top) + 12px) 14px 12px;background:var(--bar);
         -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
         header.bar img{width:34px;height:34px;border-radius:10px;flex:0 0 auto}
         .who{min-width:0;flex:1}
         .who b{display:block;font-size:16.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .who span{font-size:12.5px;color:var(--dim)}
-        .badge{flex:0 0 auto;min-width:26px;height:26px;border-radius:999px;background:var(--warn);color:#1a1205;
+        .badge{flex:0 0 auto;min-width:26px;height:26px;border-radius:999px;background:var(--warn);color:var(--ink);
         font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 8px}
         .tabs{position:sticky;top:var(--header-h, 73px);z-index:4;display:flex;gap:7px;overflow-x:auto;padding:9px 0 8px;margin:0 -14px;
-        padding-left:14px;padding-right:14px;background:rgba(14,17,20,.92);border-bottom:1px solid var(--line);
+        padding-left:14px;padding-right:14px;background:var(--bar2);border-bottom:1px solid var(--line);
         -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);scrollbar-width:none}
         .tabs::-webkit-scrollbar{display:none}
         .tabs a{flex:0 0 auto;text-decoration:none;color:var(--dim);font-size:12.5px;letter-spacing:.04em;
         text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:5px 11px;background:var(--card)}
-        .tabs a b{color:#1a1205;background:var(--warn);border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}
+        .tabs a b{color:var(--ink);background:var(--warn);border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}
         .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:12px 0}
         .card:target{outline:2px solid var(--accent);outline-offset:2px}
         .card h2{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;font-weight:600;
         letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
-        .count{background:var(--warn);color:#1a1205;border-radius:999px;padding:1px 8px;font-size:11px;letter-spacing:0}
+        .count{background:var(--warn);color:var(--ink);border-radius:999px;padding:1px 8px;font-size:11px;letter-spacing:0}
         .kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0;font-size:14px}
         .kv dt{color:var(--dim);white-space:nowrap}
         .kv dd{margin:0;overflow-wrap:anywhere}
         .kv dd.ok{color:var(--ok)}.kv dd.bad{color:var(--bad)}.kv dd.warn{color:var(--warn)}
-        code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c8d1da;overflow-wrap:anywhere}
+        code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--code);overflow-wrap:anywhere}
         .task,.req{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
         .task:first-of-type,.req:first-of-type{border-top:0;padding-top:0;margin-top:0}
         .head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .name{font-size:15px;font-weight:600}
         .meta{color:var(--dim);font-size:12.5px}
         .pill{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--card2);color:var(--dim)}
-        .pill.ok{background:rgba(78,203,113,.15);color:var(--ok)}
-        .pill.warn{background:rgba(232,177,63,.15);color:var(--warn)}
-        .pill.bad{background:rgba(240,112,106,.15);color:var(--bad)}
+        .pill.ok{background:var(--ok-tint);color:var(--ok)}
+        .pill.warn{background:var(--warn-tint);color:var(--warn)}
+        .pill.bad{background:var(--bad-tint);color:var(--bad)}
         ol.steps{list-style:none;margin:11px 0 0;padding:0 0 0 19px;position:relative;font-size:14px}
         ol.steps:before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;background:var(--line)}
         ol.steps li{position:relative;padding:3px 0}
         ol.steps li:before{content:"";position:absolute;left:-18px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--line)}
         ol.steps li.ok:before{background:var(--ok)}
-        ol.steps li.warn:before{background:var(--warn);box-shadow:0 0 0 3px rgba(232,177,63,.18)}
+        ol.steps li.warn:before{background:var(--warn);box-shadow:0 0 0 3px var(--warn-glow)}
         ol.steps li.bad:before{background:var(--bad)}
         /* A task's own progress: the bar is the glance, the counter is the fact. Named pbar because the
            page header is the element called "bar", and a progress rule on that name would shrink it to six
            pixels and hide the device name. */
         .pbar{height:6px;border-radius:999px;background:var(--card2);overflow:hidden;margin:10px 0 4px}
-        .pbar>span{display:block;height:100%;border-radius:999px;background:#5ad4d4}
+        .pbar>span{display:block;height:100%;border-radius:999px;background:var(--accent)}
         .pbar.done>span{background:var(--ok)}
         .pbar.failed>span{background:var(--bad)}
         .progress{font-size:12.5px;color:var(--dim);margin:0 0 2px}
@@ -2250,8 +2272,8 @@ public static class MobilePage
         details.log summary::-webkit-details-marker{display:none}
         details.log summary:before{content:"\25B8";margin-right:7px;color:var(--dim)}
         details.log[open] summary:before{content:"\25BE"}
-        pre.log{margin:6px 0 0;padding:10px;background:#0b0e12;border:1px solid var(--line);border-radius:10px;
-        font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#a9b4c0;white-space:pre-wrap;
+        pre.log{margin:6px 0 0;padding:10px;background:var(--log);border:1px solid var(--line);border-radius:10px;
+        font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim2);white-space:pre-wrap;
         overflow-wrap:anywhere;max-height:190px;overflow:auto}
         p.ask{font-size:16.5px;line-height:1.55;margin:0 0 6px}
         p.note{margin:0 0 4px;font-size:15px}
@@ -2260,18 +2282,18 @@ public static class MobilePage
         button{min-height:46px;padding:10px 16px;font:600 15.5px/1.2 inherit;border-radius:12px;
         border:1px solid var(--line);background:var(--card2);color:var(--text);font-family:inherit}
         button:active{transform:scale(.985)}
-        button.ap[data-decision=approve]{background:rgba(78,203,113,.16);border-color:rgba(78,203,113,.45);color:#c3f4d1}
-        button.ap[data-decision=deny]{background:rgba(240,112,106,.12);border-color:rgba(240,112,106,.4);color:#f7c8c5}
+        button.ap[data-decision=approve]{background:var(--ok-bg);border-color:var(--ok-line);color:var(--approve-ink)}
+        button.ap[data-decision=deny]{background:var(--bad-bg);border-color:var(--bad-line);color:var(--deny-ink)}
         button[disabled]{opacity:.55}
         form.noteform{display:flex;gap:8px;margin-top:10px}
-        input{min-height:44px;font-size:16px;width:100%;padding:9px 11px;background:#0e1319;color:var(--text);
+        input{min-height:44px;font-size:16px;width:100%;padding:9px 11px;background:var(--field);color:var(--text);
         border:1px solid var(--line);border-radius:11px;font-family:inherit}
         form.noteform button{flex:0 0 auto;min-width:64px}
         .empty{color:var(--dim);font-size:14px;margin:2px 0}
         .hint{color:var(--dim);font-size:12.5px;margin:12px 2px 0}
         footer{color:var(--dim);font-size:12px;text-align:center;margin:22px 0 0;padding:0 14px}
         .skel{padding:16px}
-        .skel span{display:block;height:14px;margin:10px 0;border-radius:7px;background:linear-gradient(90deg,#171c22,#20262e,#171c22);
+        .skel span{display:block;height:14px;margin:10px 0;border-radius:7px;background:linear-gradient(90deg,var(--skel1),var(--skel2),var(--skel1));
         background-size:220% 100%}
         .skel span:nth-child(2){width:82%}.skel span:nth-child(3){width:64%}
         @media (prefers-reduced-motion:no-preference){

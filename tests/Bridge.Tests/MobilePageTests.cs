@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Bridge.Core.Configuration;
 using Bridge.Core.Security;
 using Bridge.Mcp.Public;
@@ -19,6 +20,94 @@ public sealed class MobilePageTests : IDisposable
 
     /// <summary>What an HTML parser makes of the newlines before a script's text is hashed.</summary>
     private static string Lf(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    [Fact]
+    public void The_page_writes_no_colour_of_its_own()
+    {
+        // The same rule the dashboard lives by, on the surface the owner actually carries: one palette, and every
+        // page asks it. Two things cannot use a CSS variable - the manifest's colours and the theme-color meta tags,
+        // which a browser reads before it parses a style - so those may keep a literal, and only the background one.
+        var source = Source();
+        var tokens = TokensBlock(source);
+        var rest = source.Replace(tokens, string.Empty, StringComparison.Ordinal);
+        var background = Background(tokens);
+
+        var offenders = Regex.Matches(rest, "#[0-9A-Fa-f]{6}\\b").Select(match => match.Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(colour => !string.Equals(colour, background, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.True(offenders.Count == 0, "the page writes these colours instead of asking the palette: " + string.Join(", ", offenders));
+        Assert.DoesNotContain("rgba(", rest);      // every translucent colour is a token too
+    }
+
+    [Fact]
+    public void Every_variable_the_page_asks_for_is_defined()
+    {
+        // A var(--name) with no definition is a property the browser silently drops: the rule survives, the colour
+        // does not, and the page looks like a different design rather than a broken one.
+        var source = Source();
+        var tokens = TokensBlock(source);
+        var defined = Regex.Matches(tokens, "--([a-z0-9-]+):").Select(match => match.Groups[1].Value).ToHashSet();
+        Assert.True(defined.Count >= 25, "expected a full palette and scale, saw " + defined.Count);
+
+        // --header-h is set by the page's own script from the measured header, not by the palette.
+        var asked = Regex.Matches(source, "var\\(--([a-z0-9-]+)")
+            .Select(match => match.Groups[1].Value)
+            .Where(name => name != "header-h")
+            .Distinct()
+            .ToList();
+        var missing = asked.Where(name => !defined.Contains(name)).ToList();
+        Assert.True(missing.Count == 0, "the page asks for variables the palette does not define: " + string.Join(", ", missing));
+        Assert.True(asked.Count >= 20, "expected the page to use the palette, saw " + asked.Count);
+    }
+
+    [Fact]
+    public void The_colour_a_browser_reads_before_any_style_is_the_page_background()
+    {
+        // The manifest and the meta tags are read before a stylesheet exists, so they cannot ask the palette. They
+        // are held to it here instead: a phone whose splash is one shade and whose page is another looks unfinished.
+        var source = Source();
+        var background = Background(TokensBlock(source));
+
+        var meta = Regex.Matches(source, "<meta name=\"theme-color\" content=\"(#[0-9A-Fa-f]{6})\"")
+            .Select(match => match.Groups[1].Value).ToList();
+        Assert.True(meta.Count >= 3, "expected a theme colour on every page, saw " + meta.Count);
+        foreach (var colour in meta) Assert.Equal(background, colour, ignoreCase: true);
+
+        var manifest = Regex.Matches(source, "\"(?:background|theme)_color\": \"(#[0-9A-Fa-f]{6})\"")
+            .Select(match => match.Groups[1].Value).ToList();
+        Assert.Equal(2, manifest.Count);
+        foreach (var colour in manifest) Assert.Equal(background, colour, ignoreCase: true);
+    }
+
+    private static string Source() =>
+        File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Mcp", "Public", "MobilePage.cs"));
+
+    /// <summary>The palette block, from its declaration to its closing quotes.</summary>
+    private static string TokensBlock(string source)
+    {
+        var start = source.IndexOf("internal const string Tokens = \"\"\"", StringComparison.Ordinal);
+        Assert.True(start >= 0, "the palette block is not in MobilePage.cs any more");
+        var body = source.IndexOf("\n", start) + 1;
+        var end = source.IndexOf("\"\"\";", body, StringComparison.Ordinal);
+        return source[body..end];
+    }
+
+    private static string Background(string tokens)
+    {
+        var match = Regex.Match(tokens, "--bg:(#[0-9A-Fa-f]{6})");
+        Assert.True(match.Success, "the palette does not define --bg");
+        return match.Groups[1].Value;
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "InstinctDirectBridgeX.slnx")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("the repository root was not found");
+    }
+
 
     public void Dispose()
     {
