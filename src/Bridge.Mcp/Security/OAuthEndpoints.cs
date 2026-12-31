@@ -478,7 +478,8 @@ public static class BearerAuth
             await context.Response.WriteAsJsonAsync(new
             {
                 error = "invalid_token",
-                error_description = validation.Reason ?? "a valid bearer token is required"
+                error_description = Sentence(oauth, validation),
+                reason = validation.Reason
             });
             return;
         }
@@ -490,6 +491,30 @@ public static class BearerAuth
         context.Items[TokenItem] = Fingerprint(token);
 
         await next(context);
+    }
+
+    /// <summary>
+    /// What the caller is told, in words. "token_revoked" is a code for a log; a person or an agent that has just been
+    /// cut off needs to know whether to wait, refresh, or ask for a new pairing code - and whether somebody decided
+    /// this or it simply ran out.
+    /// </summary>
+    public static string Sentence(OAuthService oauth, TokenValidation validation)
+    {
+        switch (validation.Reason)
+        {
+            case "client_revoked":
+            case "token_revoked":
+            {
+                var client = string.IsNullOrWhiteSpace(validation.ClientId) ? null : oauth.GetClient(validation.ClientId);
+                var who = client is null ? "this client" : "the client \"" + client.ClientName + "\"";
+                return who + " was revoked on this machine, so its tokens stop working. Nothing was run; "
+                       + "ask the owner for a new pairing code if it should be allowed back.";
+            }
+            case "token_expired":
+                return "this token expired. Refresh it, or ask the owner for a new pairing code.";
+            default:
+                return "a valid bearer token is required. Ask the owner for a pairing code.";
+        }
     }
 
     public const string ClientItem = "bridge.client_id";

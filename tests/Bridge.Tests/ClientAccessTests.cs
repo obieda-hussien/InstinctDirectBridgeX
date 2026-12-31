@@ -139,6 +139,10 @@ public sealed class ClientAccessTests : IDisposable
             var body = await after.Content.ReadAsStringAsync();
             Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
             Assert.Contains("invalid_token", body);
+            // The sentence says what happened and what to do, and names the client so the person knows which one.
+            Assert.Contains("was revoked on this machine", body);
+            Assert.Contains("access-test", body);
+            Assert.Contains("Nothing was run", body);
         }
         finally { await started.Built.App.StopAsync(); }
     }
