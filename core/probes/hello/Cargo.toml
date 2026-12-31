@@ -1,0 +1,14 @@
+[package]
+name = "hello"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The baseline a dependency's cost is measured against: the same profile as the core, so the only difference between
+# the two binaries is the dependency.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

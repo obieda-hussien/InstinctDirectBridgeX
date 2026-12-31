@@ -1,0 +1,24 @@
+[package]
+name = "jobobject"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The probe's whole point. windows-sys is extern declarations rather than an implementation, so the expectation is that
+# it costs almost nothing - which is exactly why it is measured instead of assumed.
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    # CreateJobObjectW is behind this one in windows-sys: the job's name and attributes are SECURITY_ATTRIBUTES, so the
+    # module that declares it only exists with Security enabled. The probe is what showed that, rather than the docs.
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

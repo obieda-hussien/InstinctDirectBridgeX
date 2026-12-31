@@ -333,6 +333,22 @@ jobs:
         run: cargo test --manifest-path core/Cargo.toml --locked
       - name: the release binary
         run: cargo build --release --manifest-path core/Cargo.toml --locked
+      - name: what a kill-on-close job object costs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # The tunnel supervisor has to put the tunnel client in a job the kernel kills when the core dies: a crash must
+        # not leave the machine reachable from the internet, and that cannot be built from the standard library alone.
+        # The owner hears the number before the dependency is taken, so it is measured here - on the platform where it
+        # shows, beside a hello-world built with the core's own profile - rather than estimated.
+        run: |
+          cargo build --release --manifest-path core/probes/hello/Cargo.toml
+          cargo build --release --manifest-path core/probes/jobobject/Cargo.toml
+          $hello = (Get-Item core/probes/hello/target/release/hello.exe).Length
+          $job = (Get-Item core/probes/jobobject/target/release/jobobject.exe).Length
+          "hello bytes: $hello"
+          "job object bytes: $job"
+          "cost of the job object: $($job - $hello) bytes"
+          core/probes/jobobject/target/release/jobobject.exe
       - name: the numbers, measured
         shell: bash
         run: |
