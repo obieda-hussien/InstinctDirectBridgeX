@@ -43,7 +43,9 @@ public sealed class ThemeTokenTests
         var root = RepositoryRoot();
         // Both dictionaries count: the palette in App.xaml, and the window's own styles and converter key.
         var dictionary = File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "App.xaml"))
-            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml"));
+            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml"))
+            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Dark.xaml"))
+            + File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Light.xaml"));
         var defined = Regex.Matches(dictionary, "x:Key=\"([A-Za-z0-9]+)\"").Select(match => match.Groups[1].Value).ToHashSet();
         var asked = Regex.Matches(File.ReadAllText(Path.Combine(root, "src", "Bridge.Dashboard", "MainWindow.xaml")),
             "\\{StaticResource ([A-Za-z0-9]+)\\}").Select(match => match.Groups[1].Value).Distinct().ToList();
@@ -52,6 +54,61 @@ public sealed class ThemeTokenTests
         Assert.True(missing.Count == 0, "the window asks for tokens that are not defined: " + string.Join(", ", missing));
         Assert.True(asked.Count > 10, "expected the window to use the tokens, saw " + asked.Count);
     }
+
+    [Fact]
+    public void The_two_palettes_define_the_same_keys()
+    {
+        // A key in one palette and not the other is a window that half-changes when the theme switches: the controls
+        // that ask for the missing key keep the old colour, and nothing says so until somebody looks.
+        var root = RepositoryRoot();
+        var dark = Keys(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Dark.xaml"));
+        var light = Keys(Path.Combine(root, "src", "Bridge.Dashboard", "Theme", "Light.xaml"));
+        Assert.True(dark.Count > 15, "expected a full palette, saw " + dark.Count);
+
+        var onlyDark = dark.Except(light).OrderBy(key => key).ToList();
+        var onlyLight = light.Except(dark).OrderBy(key => key).ToList();
+        Assert.True(onlyDark.Count == 0, "in the dark palette only: " + string.Join(", ", onlyDark));
+        Assert.True(onlyLight.Count == 0, "in the light palette only: " + string.Join(", ", onlyLight));
+    }
+
+    [Fact]
+    public void The_palette_is_the_only_place_a_colour_is_written()
+    {
+        // Both palettes hold the hex values; nothing else in the dashboard does, including the styles.
+        var root = Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard");
+        var offenders = new List<string>();
+        foreach (var file in Directory.GetFiles(root, "*.*", SearchOption.AllDirectories))
+        {
+            if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)
+                || file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)) continue;
+            var name = Path.GetFileName(file);
+            if (name is "Dark.xaml" or "Light.xaml") continue;
+            if (!name.EndsWith(".xaml") && !name.EndsWith(".cs")) continue;
+            if (HexColour.IsMatch(File.ReadAllText(file))) offenders.Add(name);
+        }
+        Assert.True(offenders.Count == 0, "these files write colours outside the palette: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void The_theme_choice_outlives_the_window()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "bridge-theme-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Assert.Equal(Bridge.Core.Runtime.ThemePreference.Dark, Bridge.Core.Runtime.ThemePreference.Read(directory));
+            Bridge.Core.Runtime.ThemePreference.Write(directory, Bridge.Core.Runtime.ThemePreference.Light);
+            Assert.Equal(Bridge.Core.Runtime.ThemePreference.Light, Bridge.Core.Runtime.ThemePreference.Read(directory));
+            Bridge.Core.Runtime.ThemePreference.Write(directory, Bridge.Core.Runtime.ThemePreference.Dark);
+            Assert.Equal(Bridge.Core.Runtime.ThemePreference.Dark, Bridge.Core.Runtime.ThemePreference.Read(directory));
+        }
+        finally
+        {
+            try { Directory.Delete(directory, true); } catch (Exception) { }
+        }
+    }
+
+    private static HashSet<string> Keys(string path) =>
+        Regex.Matches(File.ReadAllText(path), "x:Key=\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
 
     private static string RepositoryRoot()
     {

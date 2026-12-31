@@ -68,6 +68,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The switch that replaces a hand edit of bridge.config.json and a restart.</summary>
     public RelayCommand EnablePhonePageCommand { get; }
     public RelayCommand AddSavedTaskCommand { get; }
+    /// <summary>Dark or light: the choice is his, and it outlives the window.</summary>
+    public RelayCommand ToggleThemeCommand { get; }
+
+    private string _theme = Bridge.Dashboard.Theme.ThemeManager.Dark;
+    public string Theme => _theme;
+    /// <summary>The word on the button: what pressing it gives you, not what you are looking at.</summary>
+    public string ThemeButtonText => _theme == Bridge.Dashboard.Theme.ThemeManager.Light ? "Dark" : "Light";
+
+    /// <summary>Applies the saved theme. Called once when the window opens.</summary>
+    public void ApplySavedTheme()
+    {
+        _theme = Bridge.Dashboard.Theme.ThemeManager.Read(DataDirectory);
+        Bridge.Dashboard.Theme.ThemeManager.Apply(_theme);
+        Raise(nameof(Theme));
+        Raise(nameof(ThemeButtonText));
+    }
+
+    private void ToggleTheme()
+    {
+        _theme = _theme == Bridge.Dashboard.Theme.ThemeManager.Light
+            ? Bridge.Dashboard.Theme.ThemeManager.Dark
+            : Bridge.Dashboard.Theme.ThemeManager.Light;
+        Bridge.Dashboard.Theme.ThemeManager.Apply(_theme);
+        Bridge.Dashboard.Theme.ThemeManager.Write(DataDirectory, _theme);
+        Raise(nameof(Theme));
+        Raise(nameof(ThemeButtonText));
+    }
     /// <summary>The launcher: the window that says the bridge is not running is the window that starts it.</summary>
     public RelayCommand StartBridgeCommand { get; }
     public ObservableCollection<string> Profiles { get; } = new();
@@ -94,6 +121,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SignOutEveryPhoneCommand = new RelayCommand(() => _ = SignOutEveryPhoneAsync());
         EnablePhonePageCommand = new RelayCommand(() => _ = EnablePhonePageAsync());
         AddSavedTaskCommand = new RelayCommand(() => _ = AddSavedTaskAsync());
+        ToggleThemeCommand = new RelayCommand(ToggleTheme);
         StartBridgeCommand = new RelayCommand(() => _ = StartBridgeAsync());
         DataDirectory = _api.DataDirectory;
         EndpointHint = _api.BaseUrl;

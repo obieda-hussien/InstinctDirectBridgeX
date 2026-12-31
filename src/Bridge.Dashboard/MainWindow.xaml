@@ -39,6 +39,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="INSTINCT" Foreground="{StaticResource AccentCyan}" FontSize="15" FontWeight="Bold" />
@@ -49,7 +50,9 @@
                 </Border>
                 <TextBlock Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource MutedText}"
                            Text="{Binding Endpoint, StringFormat=MCP endpoint: {0}}" />
-                <Button Grid.Column="3" Content="Refresh" Command="{Binding RefreshCommand}" />
+                <Button Grid.Column="3" Content="{Binding ThemeButtonText}" Command="{Binding ToggleThemeCommand}"
+                        Padding="12,5" Margin="0,0,8,0" ToolTip="Switch between the dark and light palette" />
+                <Button Grid.Column="4" Content="Refresh" Command="{Binding RefreshCommand}" />
             </Grid>
         </Border>
 

@@ -3,21 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <SolidColorBrush x:Key="AppBackground" Color="#0B1220" />
-        <SolidColorBrush x:Key="PanelBackground" Color="#111C2E" />
-        <SolidColorBrush x:Key="PanelBorder" Color="#1E3050" />
-        <SolidColorBrush x:Key="AccentCyan" Color="#22D3EE" />
-        <SolidColorBrush x:Key="AccentViolet" Color="#A78BFA" />
-        <SolidColorBrush x:Key="TextPrimary" Color="#E7EEF9" />
-        <SolidColorBrush x:Key="TextMuted" Color="#8FA3BF" />
-        <SolidColorBrush x:Key="OkGreen" Color="#34D399" />
-        <SolidColorBrush x:Key="WarnAmber" Color="#FBBF24" />
-        <SolidColorBrush x:Key="BadRed" Color="#F87171" />
-        <!-- The tokens that used to be written into the window itself. Nothing draws a raw hex: a colour that is
-             not in this dictionary is a colour a theme cannot change. -->
-        <SolidColorBrush x:Key="FieldBackground" Color="#0E1828" />
-        <SolidColorBrush x:Key="BadPanel" Color="#3B0D0D" />
-        <SolidColorBrush x:Key="BadText" Color="#FCA5A5" />
+        <ResourceDictionary>
+        <!-- The palette lives in a dictionary of its own, one per theme, and the window only ever asks for keys.
+             Merged first so the styles below can resolve them at parse time. -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Theme/Dark.xaml" />
+        </ResourceDictionary.MergedDictionaries>
 
         <!-- The permission dropdown: WPF's default ComboBox template draws its own white box and ignores
              Background/BorderBrush setters, so a theme setter only ever produced white-on-white text - which
@@ -69,10 +60,10 @@
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="RowBackground" Value="#0E1828" />
-            <Setter Property="AlternatingRowBackground" Value="#111C2E" />
+            <Setter Property="RowBackground" Value="{StaticResource FieldBackground}" />
+            <Setter Property="AlternatingRowBackground" Value="{StaticResource PanelAlt}" />
             <Setter Property="GridLinesVisibility" Value="Horizontal" />
-            <Setter Property="HorizontalGridLinesBrush" Value="#1A2740" />
+            <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource GridLine}" />
             <Setter Property="HeadersVisibility" Value="Column" />
             <Setter Property="AutoGenerateColumns" Value="False" />
             <Setter Property="IsReadOnly" Value="True" />
@@ -83,7 +74,7 @@
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#16233A" />
+            <Setter Property="Background" Value="{StaticResource HeaderBackground}" />
             <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
             <Setter Property="FontFamily" Value="Segoe UI" />
             <Setter Property="FontSize" Value="11" />
@@ -139,7 +130,7 @@
              greys its text, which on this dark window came out as a white box with invisible writing.
              The template is spelled out here so the disabled state stays readable: dimmed, not blank. -->
         <Style TargetType="Button">
-            <Setter Property="Background" Value="#16233A" />
+            <Setter Property="Background" Value="{StaticResource HeaderBackground}" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="BorderBrush" Value="{StaticResource PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -161,15 +152,15 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#1D2E4C" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource HoverBackground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#0C1524" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource PressedBackground}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Chrome" Property="Background" Value="#101A29" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#1B2739" />
-                                <Setter Property="Foreground" Value="#5C6C84" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource DisabledBackground}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource DisabledBorder}" />
+                                <Setter Property="Foreground" Value="{StaticResource DisabledText}" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -177,5 +168,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
