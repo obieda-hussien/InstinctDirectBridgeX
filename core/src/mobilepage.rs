@@ -1,0 +1,412 @@
+//! The phone's own pages, answered here: the pairing page a phone opens before it has a session, and the files that make
+//! the page an app on a phone screen.
+//!
+//! These are the host's bytes, captured from the running host and kept beside this module, because the page a phone shows
+//! has to be the same page on the day this core answers it. The one thing that is computed rather than copied is the
+//! policy header: a content security policy names the hash of every inline script it allows, so the hash of the pairing
+//! script is taken here, from these bytes, and the other two are the host's inline scripts until they move with the page.
+//!
+//! Nothing here writes. A pairing page reads the code the owner minted and says whether it is still good; the page that
+//! spends the code, and the session it leaves behind, are still the host's until that slice moves.
+
+use crate::base64;
+use crate::mobile;
+use crate::sha256;
+use std::path::Path;
+
+/// The pairing page with its script already inlined, exactly as the host served it.
+const PAIR_PAGE: &str = include_str!("../assets/mobile/pair.html");
+
+/// The page that answers a code that has expired or was already spent.
+const PAIR_SPENT: &str = include_str!("../assets/mobile/pair-spent.html");
+
+/// The script behind the pairing page. It is also what the policy hashes, so it is here as its own bytes.
+const PAIR_SCRIPT: &str = include_str!("../assets/mobile/pair.js");
+
+const MANIFEST: &str = include_str!("../assets/mobile/manifest.webmanifest");
+const SERVICE_WORKER: &str = include_str!("../assets/mobile/sw.js");
+const ICON_192: &[u8] = include_bytes!("../assets/mobile/icon-192.png");
+const ICON_512: &[u8] = include_bytes!("../assets/mobile/icon-512.png");
+const ICON_512_MASKABLE: &[u8] = include_bytes!("../assets/mobile/icon-512-maskable.png");
+const ICON_180: &[u8] = include_bytes!("../assets/mobile/icon-180.png");
+
+/// The hash of the shell watchdog the host inlines on its shell page, which its policy names on every response.
+///
+/// It stays a constant because the script itself is still the host's: the policy is one header for the whole mobile
+/// surface, so a page served from here has to name a script served from there. The day the shell page moves, this becomes
+/// a hash taken from the bytes, the way the pairing script already is.
+const WATCHDOG_HASH: &str = "sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=";
+
+/// The hash of the page's own script, which is still the host's for the same reason.
+const PAGE_SCRIPT_HASH: &str = "sha256-XvBObthKEH5ywUQkw58npwJWF+4EmDPdJwEJnBBFQec=";
+
+/// An answer that is a page or a file rather than JSON: the status, the type, and the bytes.
+pub struct Answer {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+/// The policy every mobile response carries. Same header the host sends, built the same way: `script-src` names the hash
+/// of each inline script, and nothing else may run.
+pub fn policy() -> String {
+    format!(
+        "default-src 'none'; script-src 'self' '{}' '{}' '{}'; style-src 'unsafe-inline'; img-src 'self'; \
+         manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; \
+         frame-ancestors 'none'",
+        WATCHDOG_HASH,
+        PAGE_SCRIPT_HASH,
+        pair_script_hash()
+    )
+}
+
+/// The hash a browser computes for an inline script: sha256 over the text with every line ending a plain LF.
+///
+/// An HTML parser turns every newline into LF before it builds the script's text, so a hash taken over CRLF bytes never
+/// matches on a checkout with Windows line endings - and the browser then refuses the script exactly as it would refuse
+/// an injection. That is not hypothetical: it is how the pairing page once sat on "Reading the code you scanned" with the
+/// script that spends the code present in the document and never run.
+pub fn pair_script_hash() -> String {
+    let text = PAIR_SCRIPT.replace("\r\n", "\n").replace('\r', "\n");
+    format!("sha256-{}", base64::encode(&sha256::digest(text.as_bytes())))
+}
+
+/// Answers one of the phone's page routes by name, or None when the name is not one of them.
+pub fn answer(name: &str, parameter: Option<&str>, data_dir: &Path, now: i64) -> Option<Answer> {
+    let page = |status: u16, body: String| Answer {
+        status,
+        content_type: "text/html; charset=utf-8",
+        body: body.into_bytes(),
+    };
+    Some(match name {
+        // The page a QR code opens, and the page a pasted link opens. The code is not in the address of the first one
+        // at all, because a code in a path ends up in the tunnel provider's request log.
+        "mobile.pair" => page(200, PAIR_PAGE.to_string()),
+        // Opening the link does not spend the code: a browser prefetches a URL pasted into the address bar, so a GET that
+        // redeemed it would be spent by a request the owner never saw. This page is served and the code is spent by the
+        // POST it makes, which is still the host's.
+        "mobile.pair.code" => {
+            let offered = parameter.map(unescape).unwrap_or_default().trim().to_string();
+            let live = mobile::pairing_code(data_dir, now);
+            match live {
+                Some(current) if current.code.eq_ignore_ascii_case(&offered) && !offered.is_empty() => {
+                    page(200, with_code(&offered))
+                }
+                _ => page(401, PAIR_SPENT.to_string()),
+            }
+        }
+        "mobile.pair.script" => Answer {
+            status: 200,
+            content_type: "application/javascript; charset=utf-8",
+            body: PAIR_SCRIPT.as_bytes().to_vec(),
+        },
+        "mobile.manifest" => Answer {
+            status: 200,
+            content_type: "application/manifest+json; charset=utf-8",
+            body: MANIFEST.as_bytes().to_vec(),
+        },
+        "mobile.service_worker" => Answer {
+            status: 200,
+            content_type: "application/javascript; charset=utf-8",
+            body: SERVICE_WORKER.as_bytes().to_vec(),
+        },
+        "mobile.icon.192" => icon(ICON_192),
+        "mobile.icon.512" => icon(ICON_512),
+        "mobile.icon.512.maskable" => icon(ICON_512_MASKABLE),
+        "mobile.icon.180" => icon(ICON_180),
+        _ => return None,
+    })
+}
+
+fn icon(bytes: &[u8]) -> Answer {
+    Answer { status: 200, content_type: "image/png", body: bytes.to_vec() }
+}
+
+/// The page with the code from the address in it, which is what the script reads when the code came in a link rather than
+/// in a fragment. The host splices it into the body tag; this does the same, once.
+fn with_code(code: &str) -> String {
+    PAIR_PAGE.replacen("<body>", &format!("<body data-code=\"{}\">", escape(code)), 1)
+}
+
+/// The escaping the host's page uses: the five characters that can leave an attribute, and nothing else.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// One path segment as the browser sent it. A code is eight characters from a readable alphabet, so this only has to
+/// undo the percent-escapes a client may have applied; anything malformed stays as it was, which then fails to match a
+/// code and answers the spent page rather than an error.
+fn unescape(segment: &str) -> String {
+    let bytes = segment.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The policy this core sends is the policy the host sent, character for character, for the same scripts. The string
+    /// on the right was read off a running host's response headers.
+    #[test]
+    fn the_policy_is_the_hosts_policy() {
+        assert_eq!(
+            policy(),
+            "default-src 'none'; script-src 'self' 'sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=' \
+             'sha256-XvBObthKEH5ywUQkw58npwJWF+4EmDPdJwEJnBBFQec=' 'sha256-kOa1U7LlG1VhlyQmRYO6pxuE3UyZD2RPspwD8olc4aQ='; \
+             style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; \
+             form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        );
+    }
+
+    /// The hash is taken here from the bytes rather than copied, and it lands on the value the host's browser was already
+    /// checking: sha256 over the script with LF endings.
+    #[test]
+    fn the_pairing_script_hashes_to_the_value_the_host_publishes() {
+        assert_eq!(pair_script_hash(), "sha256-kOa1U7LlG1VhlyQmRYO6pxuE3UyZD2RPspwD8olc4aQ=");
+    }
+
+    /// A checkout with Windows line endings must hash the same as one with Unix ones, or the browser refuses the script
+    /// on the machine that has the bug and runs it on the one that does not.
+    #[test]
+    fn a_crlf_checkout_hashes_the_same_as_an_lf_one() {
+        let text = PAIR_SCRIPT.replace("\r\n", "\n").replace('\n', "\r\n");
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        assert_eq!(
+            format!("sha256-{}", base64::encode(&sha256::digest(normalized.as_bytes()))),
+            pair_script_hash()
+        );
+    }
+
+    fn data_dir(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("bridge-mobilepage-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_code(dir: &Path, code: &str, expires_at: &str) {
+        std::fs::write(dir.join("mobile.pairing"), format!("{}\n{}\n", code, expires_at)).unwrap();
+    }
+
+    #[test]
+    fn the_pairing_page_carries_its_script_and_no_code() {
+        let dir = data_dir("plain");
+        let answer = answer("mobile.pair", None, &dir, 0).unwrap();
+        let body = String::from_utf8(answer.body).unwrap();
+        assert_eq!(answer.status, 200);
+        assert!(body.contains("<script>"), "the script has to ride in the document");
+        assert!(body.contains("Reading the code you scanned"));
+        assert!(!body.contains("data-code=\""));
+    }
+
+    #[test]
+    fn a_live_code_goes_into_the_page_and_a_spent_one_answers_401() {
+        let dir = data_dir("code");
+        write_code(&dir, "2RVQ9TEL", "2099-01-01T00:00:00Z");
+        let now = 1_800_000_000;
+
+        let good = answer("mobile.pair.code", Some("2RVQ9TEL"), &dir, now).unwrap();
+        assert_eq!(good.status, 200);
+        let body = String::from_utf8(good.body).unwrap();
+        assert!(body.contains("<body data-code=\"2RVQ9TEL\">"), "the code goes in the body tag once");
+        assert_eq!(body.matches("data-code=\"").count(), 1);
+
+        // A code is typed by a person and compared without case, the way the host compares it.
+        let lower = answer("mobile.pair.code", Some("2rvq9tel"), &dir, now).unwrap();
+        assert_eq!(lower.status, 200);
+
+        let wrong = answer("mobile.pair.code", Some("AAAAAAAA"), &dir, now).unwrap();
+        assert_eq!(wrong.status, 401);
+        assert!(String::from_utf8(wrong.body).unwrap().contains("That link is spent"));
+    }
+
+    #[test]
+    fn a_code_that_has_expired_is_no_code_at_all() {
+        let dir = data_dir("expired");
+        write_code(&dir, "2RVQ9TEL", "2020-01-01T00:00:00Z");
+        let answer = answer("mobile.pair.code", Some("2RVQ9TEL"), &dir, 1_800_000_000).unwrap();
+        assert_eq!(answer.status, 401);
+    }
+
+    #[test]
+    fn no_code_file_means_the_link_is_spent_rather_than_an_error() {
+        let dir = data_dir("nocode");
+        let answer = answer("mobile.pair.code", Some("2RVQ9TEL"), &dir, 1_800_000_000).unwrap();
+        assert_eq!(answer.status, 401);
+    }
+
+    #[test]
+    fn a_code_with_a_quote_in_it_cannot_leave_the_attribute() {
+        let dir = data_dir("quote");
+        write_code(&dir, "AB\"CD'EF", "2099-01-01T00:00:00Z");
+        let answer = answer("mobile.pair.code", Some("AB\"CD'EF"), &dir, 1_800_000_000).unwrap();
+        let body = String::from_utf8(answer.body).unwrap();
+        assert!(body.contains("data-code=\"AB&quot;CD&#39;EF\""));
+        assert!(!body.contains("AB\"CD"));
+    }
+
+    #[test]
+    fn a_percent_escaped_code_is_read_as_the_code_it_stands_for() {
+        let dir = data_dir("escaped");
+        write_code(&dir, "2RVQ9TEL", "2099-01-01T00:00:00Z");
+        let answer = answer("mobile.pair.code", Some("2RVQ9%54EL"), &dir, 1_800_000_000).unwrap();
+        assert_eq!(answer.status, 200);
+    }
+
+    #[test]
+    fn the_files_a_phone_installs_are_the_bytes_the_host_served() {
+        let dir = data_dir("files");
+        for (name, content_type) in [
+            ("mobile.pair.script", "application/javascript; charset=utf-8"),
+            ("mobile.manifest", "application/manifest+json; charset=utf-8"),
+            ("mobile.service_worker", "application/javascript; charset=utf-8"),
+            ("mobile.icon.192", "image/png"),
+            ("mobile.icon.512", "image/png"),
+            ("mobile.icon.512.maskable", "image/png"),
+            ("mobile.icon.180", "image/png"),
+        ] {
+            let answer = answer(name, None, &dir, 0).unwrap_or_else(|| panic!("{} is not answered", name));
+            assert_eq!(answer.content_type, content_type, "{}", name);
+            assert!(!answer.body.is_empty(), "{} is empty", name);
+        }
+        assert_eq!(&ICON_192[..4], b"\x89PNG");
+        assert_eq!(ICON_512.len(), 16_909);
+    }
+
+    /// What a phone needs to put this page on its home screen, asserted here because the bytes are here now. The manifest
+    /// and the worker were checked in the host's tests until they moved.
+    #[test]
+    fn the_manifest_and_the_worker_say_what_an_installed_page_needs() {
+        for expected in [
+            "\"id\": \"/m\"",
+            "\"start_url\": \"/m\"",
+            // A worker at /m/sw.js may only claim /m/ - Chrome refuses the bare /m.
+            "\"scope\": \"/m/\"",
+            "\"display\": \"standalone\"",
+            "\"lang\": \"en\"",
+            "\"purpose\": \"any\"",
+            "\"purpose\": \"maskable\"",
+        ] {
+            assert!(MANIFEST.contains(expected), "the manifest lost {}", expected);
+        }
+        // Two "any" icons and one maskable: Android crops a home-screen icon to its own shape.
+        assert_eq!(MANIFEST.matches("\"purpose\"").count(), 3);
+
+        // The worker exists to make the page installable and to name a notification. It caches nothing: a stored copy of
+        // this page would show state that is no longer true and would outlive the session allowed to see it.
+        assert!(SERVICE_WORKER.contains("addEventListener('fetch'"));
+        assert!(!SERVICE_WORKER.contains("caches"));
+        assert!(!SERVICE_WORKER.contains("cache.put"));
+        assert!(!SERVICE_WORKER.contains("'readwrite'"));
+        assert!(SERVICE_WORKER.contains("indexedDB"));
+        assert!(SERVICE_WORKER.contains("'readonly'"));
+        // Three sentences, one per case, and a tap that lands on the card that matters.
+        for expected in [
+            "Needs your approval",
+            "The computer answered",
+            "A task finished",
+            "/m#waiting",
+            "/m#commands",
+        ] {
+            assert!(SERVICE_WORKER.contains(expected), "the worker lost {}", expected);
+        }
+    }
+
+    /// The pairing script reads the code out of the fragment and puts it nowhere a log or an address bar can keep it.
+    #[test]
+    fn the_pairing_script_keeps_the_code_out_of_the_url() {
+        assert!(PAIR_SCRIPT.contains("location.hash"));
+        assert!(PAIR_SCRIPT.contains("history.replaceState")); // the code leaves the address bar at once
+        assert!(PAIR_SCRIPT.contains("method: 'POST'"));
+        assert!(PAIR_SCRIPT.contains("/m/pair"));
+        assert!(!PAIR_SCRIPT.contains("eval("));
+        assert!(!PAIR_SCRIPT.contains("innerHTML"));
+        assert!(!PAIR_SCRIPT.contains("http://"));
+        assert!(!PAIR_SCRIPT.contains("https://"));
+        // Nothing in the script puts the code into a URL: the only thing that leaves is the POST body.
+        assert!(!PAIR_SCRIPT.contains("location.href"));
+        assert!(!PAIR_SCRIPT.contains("location.assign"));
+        assert!(!PAIR_SCRIPT.contains("fetch('/m/pair/' +"));
+
+        // And the document it rides in is the only document a scanned code has: no subresource to replace, no handler
+        // attribute, and the code in one attribute and nowhere a person reads.
+        assert!(PAIR_PAGE.contains("<script>"));
+        assert!(!PAIR_PAGE.contains("<script src="));
+        assert!(!PAIR_PAGE.contains("<!--pair-script-->"));
+        assert!(!PAIR_PAGE.contains("onclick"));
+        assert!(!PAIR_PAGE.contains("onerror"));
+    }
+
+    /// The colour a browser reads before any style exists: the meta tag and the manifest are parsed before a stylesheet,
+    /// so they cannot ask the palette. Every page and the manifest have to agree with the background the page draws.
+    #[test]
+    fn the_colour_a_browser_reads_before_any_style_is_the_page_background() {
+        fn after<'a>(text: &'a str, marker: &str) -> Vec<&'a str> {
+            let mut found = Vec::new();
+            let mut rest = text;
+            while let Some(index) = rest.find(marker) {
+                let tail = &rest[index + marker.len()..];
+                let tail = tail.strip_prefix('#').unwrap_or(tail);
+                let colour = &tail[..6.min(tail.len())];
+                if colour.len() == 6 && colour.chars().all(|c| c.is_ascii_hexdigit()) {
+                    found.push(colour);
+                }
+                rest = &rest[index + marker.len() + 1..];
+            }
+            found
+        }
+
+        let background = after(PAIR_PAGE, "--bg:");
+        assert_eq!(background.len(), 1, "the pairing page names one background");
+        let background = background[0];
+
+        for document in [PAIR_PAGE, PAIR_SPENT] {
+            let own = after(document, "--bg:");
+            assert_eq!(own.len(), 1);
+            assert_eq!(own[0].to_lowercase(), background.to_lowercase());
+            let metas = after(document, "name=\"theme-color\" content=\"");
+            assert!(!metas.is_empty(), "a page has no theme colour");
+            for colour in metas {
+                assert_eq!(colour.to_lowercase(), own[0].to_lowercase(), "a splash and its page disagree");
+            }
+        }
+
+        let manifest_colours = after(MANIFEST, "_color\": \"");
+        assert_eq!(manifest_colours.len(), 2, "background and theme");
+        for colour in manifest_colours {
+            assert_eq!(colour.to_lowercase(), background.to_lowercase());
+        }
+    }
+
+    #[test]
+    fn a_route_that_is_not_a_phone_page_is_not_answered_here() {
+        let dir = data_dir("unknown");
+        assert!(answer("admin.tunnel", None, &dir, 0).is_none());
+    }
+}

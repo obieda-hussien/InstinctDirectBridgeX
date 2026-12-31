@@ -49,6 +49,17 @@ pub const ROUTES: &[Route] = &[
     Route { method: "GET", pattern: "/admin/tunnel", name: "admin.tunnel" },
     Route { method: "POST", pattern: "/admin/tunnel/start", name: "admin.tunnel.start" },
     Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },
+    // The phone's own pages: the pairing page a phone opens before it has a session, and the files that make it an app
+    // on a phone screen. The host's paths, so the link the dashboard hands over opens the same page it opened before.
+    Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
+    Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },
+    Route { method: "GET", pattern: "/m/pair.js", name: "mobile.pair.script" },
+    Route { method: "GET", pattern: "/m/manifest.webmanifest", name: "mobile.manifest" },
+    Route { method: "GET", pattern: "/m/sw.js", name: "mobile.service_worker" },
+    Route { method: "GET", pattern: "/m/icon-192.png", name: "mobile.icon.192" },
+    Route { method: "GET", pattern: "/m/icon-512.png", name: "mobile.icon.512" },
+    Route { method: "GET", pattern: "/m/icon-maskable-512.png", name: "mobile.icon.512.maskable" },
+    Route { method: "GET", pattern: "/m/icon-180.png", name: "mobile.icon.180" },
     // Not an admin route, on purpose: this one is the host's own door, authenticated by the core token, because its whole
     // job is to replace the value the admin door accepts. A door that needs the old key to be given the new one cannot
     // recover from a rotation.

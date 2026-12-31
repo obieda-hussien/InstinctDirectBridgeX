@@ -102,3 +102,29 @@ state does not, because it never runs anything.
   than merely working.
 - Nothing here is a new door: the port keeps the paths, the methods and the answers, so a dashboard or a phone that
   works today keeps working on the day the core serves it.
+
+## What the core answers today
+
+The core's own table is `core/src/router.rs`, and its 404 names every route it serves. As of the phone's first slice it
+answers these, and the host forwards each of them so the path, the status, the headers and the bytes a phone sees are the
+ones it saw before:
+
+| Method | Path | Where the bytes come from |
+|---|---|---|
+| GET | `/m/pair` | the pairing page, with its script in the document |
+| GET | `/m/pair/{code}` | the same page with the code from the link, or the spent page with 401 |
+| GET | `/m/pair.js` | the pairing script |
+| GET | `/m/manifest.webmanifest` | the install manifest |
+| GET | `/m/sw.js` | the service worker, which caches nothing |
+| GET | `/m/icon-192.png` | 7,536 bytes |
+| GET | `/m/icon-512.png` | 16,909 bytes |
+| GET | `/m/icon-maskable-512.png` | 10,874 bytes |
+| GET | `/m/icon-180.png` | 7,136 bytes |
+
+The bytes are in `core/assets/mobile/` and are compiled into the binary: 56,031 bytes of page assets, against a
+2,855,064-byte core. The policy header is built there rather than copied - the pairing script's hash is taken from those
+bytes, which is how the header stays honest if the script ever changes - and the two hashes that belong to scripts the
+host still inlines are constants until those scripts move.
+
+Nothing here writes. The page that spends a pairing code, the session it leaves behind, the sealed state and the
+approvals are still the host's, and they move one slice at a time.

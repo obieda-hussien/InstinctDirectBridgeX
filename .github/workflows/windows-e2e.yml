@@ -783,8 +783,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - uses: dtolnay/rust-toolchain@stable
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: build the rust core
+        run: cargo build --release --manifest-path core/Cargo.toml --locked
+      - name: the core beside the host that serves the phone's pages
+        # The pairing page, its script and the files a phone installs are answered by the core now, and the host forwards
+        # them. Without the binary beside the host the page a phone opens would be the sentence that says the core is not
+        # answering - a real state, and not the one this job is here to drive. After the build, because the build writes
+        # into that folder.
+        shell: pwsh
+        run: Copy-Item "core/target/release/bridge-core.exe" "src/Bridge.Server/bin/Release/net10.0-windows/" -Force
       - name: Chromium, for the browser half
         run: |
           npm init -y

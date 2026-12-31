@@ -53,6 +53,40 @@ public sealed class CoreDoor
         return new CoreDoor(core.Url, core.Token, core.TimeoutSeconds, handler);
     }
 
+    /// <summary>One of the core's own pages or files: the status, the type, the headers a phone needs, and the bytes.</summary>
+    public sealed record CorePage(int Status, string? ContentType, byte[] Body, IReadOnlyDictionary<string, string> Headers);
+
+    /// <summary>
+    /// Fetches one of the core's pages. Null means the core did not answer at all - not that it refused - so the caller
+    /// can say that in a sentence instead of showing a phone a blank page.
+    /// </summary>
+    public async Task<CorePage?> PageAsync(string pathAndQuery, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return null;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery.TrimStart('/'));
+        request.Headers.Add("X-Bridge-Core-Token", _token);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_timeout);
+        try
+        {
+            using var response = await _http.SendAsync(request, timeout.Token);
+            var body = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in response.Headers) headers[header.Key] = string.Join(", ", header.Value);
+            return new CorePage((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(), body, headers);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Calls one tool on the core. The arguments go at the top level beside the tool's name, which is the shape the
     /// core's call route reads - the same body the HTTP door has always taken.

@@ -398,7 +398,8 @@ public static class BridgeHost
             app.Services.GetRequiredService<TunnelState>(),
             app.Services.GetRequiredService<ConfirmationGate>(),
             app.Services.GetRequiredService<TaskRunner>(),
-            app.Services.GetRequiredService<Bridge.Mcp.Browser.BrowserController>());
+            app.Services.GetRequiredService<Bridge.Mcp.Browser.BrowserController>(),
+            coreDoor);
 
         // Anything left Running by a previous process is reconciled before we accept traffic.
         var recovered = app.Services.GetRequiredService<TaskRunner>().RecoverOnStartup();

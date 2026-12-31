@@ -256,7 +256,8 @@ fn handle<S: Read + Write>(
     // The route table is the door's own: a path this core answers is a line in `router::ROUTES`, and one it does not
     // answer is a 404 that says which ones it does. Phase 1 fills that table with the host's 63 routes.
     let (path_only, query) = path.split_once('?').unwrap_or((path, ""));
-    let route = router::match_route(method, path_only).map(|matched| matched.name);
+    let matched = router::match_route(method, path_only);
+    let route = matched.as_ref().map(|matched| matched.name);
 
     // Two doors, two keys. The admin door is the dashboard's and takes the dashboard's token; everything else is the
     // host's own door and takes the core token. One request never needs both, because the dashboard does not have both.
@@ -344,6 +345,19 @@ fn handle<S: Read + Write>(
                 ),
             }
         }
+        // The phone's own pages. The switch is the host's and it is read on every request there, before a delegated path
+        // ever reaches this door: a phone page that is off answers 404 in the host and never arrives here.
+        Some(name) if name.starts_with("mobile.") => {
+            let code = matched.as_ref().and_then(|matched| matched.parameter("code"));
+            match bridge_core::mobilepage::answer(name, code, data_dir, bridge_core::time::now()) {
+                Some(answer) => reply_page(&mut stream, answer),
+                None => reply(
+                    &mut stream,
+                    404,
+                    &format!("{{\"error\":\"not in this core\",\"route\":{}}}", json::quote(name)),
+                ),
+            }
+        }
         Some("core.pending.answer") => {
             let id = json::field(&body, "id").unwrap_or_default();
             let allow = json::bool_field(&body, "allow").unwrap_or(false);
@@ -383,6 +397,34 @@ fn reply<S: Write>(stream: &mut S, code: u16, body: &str) -> std::io::Result<()>
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(body.as_bytes())?;
+    stream.flush()
+}
+
+/// A page or a file rather than JSON: the type the browser needs, the headers that make a page on a phone a page and not a
+/// document, and the bytes.
+///
+/// The policy header is the host's own, and it is on every one of these answers for the same reason it is on every one of
+/// the host's: a phone page that loads one thing from anywhere else is a page a tunnel can rewrite.
+fn reply_page<S: Write>(stream: &mut S, answer: bridge_core::mobilepage::Answer) -> std::io::Result<()> {
+    let reason = match answer.status {
+        200 => "OK",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        413 => "Payload Too Large",
+        _ => "OK",
+    };
+    let head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         Content-Security-Policy: {}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+         X-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
+        answer.status,
+        reason,
+        answer.content_type,
+        answer.body.len(),
+        bridge_core::mobilepage::policy()
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&answer.body)?;
     stream.flush()
 }
 

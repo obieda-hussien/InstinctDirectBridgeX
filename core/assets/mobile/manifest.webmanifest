@@ -1,0 +1,20 @@
+{
+  "id": "/m",
+  "name": "Instinct Bridge",
+  "short_name": "Bridge",
+  "description": "The bridge on this machine: state, sessions and what is waiting for you.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/m",
+  "scope": "/m/",
+  "display": "standalone",
+  "display_override": ["standalone"],
+  "orientation": "portrait",
+  "background_color": "#0e1114",
+  "theme_color": "#0e1114",
+  "icons": [
+    { "src": "/m/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/m/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/m/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

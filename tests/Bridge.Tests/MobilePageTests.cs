@@ -71,13 +71,11 @@ public sealed class MobilePageTests : IDisposable
 
         var meta = Regex.Matches(source, "<meta name=\"theme-color\" content=\"(#[0-9A-Fa-f]{6})\"")
             .Select(match => match.Groups[1].Value).ToList();
-        Assert.True(meta.Count >= 3, "expected a theme colour on every page, saw " + meta.Count);
+        // The pairing pages and the manifest are the Rust core's now, and the same property - every page and the
+        // manifest agreeing with the palette on the colour a browser reads before any style exists - is asserted there,
+        // against the bytes it serves. What is left in this file is the shell.
+        Assert.True(meta.Count >= 1, "expected a theme colour on every page this file still builds, saw " + meta.Count);
         foreach (var colour in meta) Assert.Equal(background, colour, ignoreCase: true);
-
-        var manifest = Regex.Matches(source, "\"(?:background|theme)_color\": \"(#[0-9A-Fa-f]{6})\"")
-            .Select(match => match.Groups[1].Value).ToList();
-        Assert.Equal(2, manifest.Count);
-        foreach (var colour in manifest) Assert.Equal(background, colour, ignoreCase: true);
     }
 
     [Fact]
@@ -386,13 +384,10 @@ public sealed class MobilePageTests : IDisposable
         static string HashOf(string text) => "sha256-" + Convert.ToBase64String(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(text))));
 
+        // The pairing documents are the Rust core's now and their hashes are asserted there, against the bytes it serves.
+        // What is left here is the document this host still builds.
         var seen = 0;
-        foreach (var document in new[]
-                 {
-                     MobilePage.Shell(),
-                     MobilePage.PairScanPageFor("ABCD1234"),
-                     MobilePage.PairScanPageWithScript()
-                 })
+        foreach (var document in new[] { MobilePage.Shell() })
         {
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
                 document, "<script>(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline))
@@ -404,8 +399,9 @@ public sealed class MobilePageTests : IDisposable
             }
         }
 
-        // Two in the shell (the watchdog and the page), one in each pairing page.
-        Assert.Equal(4, seen);
+        // Two in the shell: the watchdog and the page. The pairing page's own script is the core's now, and it is hashed
+        // there against the bytes it serves.
+        Assert.Equal(2, seen);
     }
 
     [Fact]
@@ -440,47 +436,10 @@ public sealed class MobilePageTests : IDisposable
             Assert.True(TunnelOriginAllowList.Allows(on, path));
         }
 
-        var manifest = System.Text.Json.JsonDocument.Parse(MobilePage.Manifest).RootElement;
-        Assert.Equal("/m", manifest.GetProperty("start_url").GetString());
-        // A worker at /m/sw.js may only claim /m/ - Chrome refuses the bare /m, which is exactly what the
-        // browser job caught.
-        Assert.Equal("/m/", manifest.GetProperty("scope").GetString());
-        Assert.Equal("standalone", manifest.GetProperty("display").GetString());
-        // Two "any" icons and one maskable: Android crops a home-screen icon to its own shape, and a mark
-        // drawn for the crop keeps its edges where a full-square one loses them.
-        Assert.Equal(3, manifest.GetProperty("icons").GetArrayLength());
-        Assert.Equal("/m", manifest.GetProperty("id").GetString());
-        Assert.Equal("en", manifest.GetProperty("lang").GetString());
-        var purposes = manifest.GetProperty("icons").EnumerateArray()
-            .Select(icon => icon.GetProperty("purpose").GetString()).ToArray();
-        Assert.Contains("any", purposes);
-        Assert.Contains("maskable", purposes);
-
-        // The worker exists to make the page installable and to name a notification. It caches nothing: a
-        // cached page would show state that is no longer true and would outlive the session that was allowed
-        // to see it. It does read the key the page stored, because a notification that says which case it is
-        // has to open the sealed state first - read-only, and it never writes a byte.
-        Assert.Contains("addEventListener('fetch'", MobilePage.ServiceWorker);
-        Assert.DoesNotContain("caches", MobilePage.ServiceWorker);
-        Assert.DoesNotContain("cache.put", MobilePage.ServiceWorker);
-        Assert.DoesNotContain("'readwrite'", MobilePage.ServiceWorker);
-        Assert.Contains("indexedDB", MobilePage.ServiceWorker);
-        Assert.Contains("'readonly'", MobilePage.ServiceWorker);
-        // Three sentences, one per case, and a tap that lands on the card that matters.
-        Assert.Contains("Needs your approval", MobilePage.ServiceWorker);
-        Assert.Contains("The computer answered", MobilePage.ServiceWorker);
-        Assert.Contains("A task finished", MobilePage.ServiceWorker);
-        Assert.Contains("/m#waiting", MobilePage.ServiceWorker);
-        Assert.Contains("/m#commands", MobilePage.ServiceWorker);
-
-        // Both icons are real PNGs, not placeholder bytes: a broken icon makes the install prompt lie about
-        // the app, and an empty one makes it fail silently on some launchers.
-        foreach (var base64 in new[] { MobilePage.Icon192, MobilePage.Icon512, MobilePage.Icon512Maskable, MobilePage.Icon180 })
-        {
-            var bytes = Convert.FromBase64String(base64);
-            Assert.True(bytes.Length > 200, "the icon is too small to be an image");
-            Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, bytes.Take(4).ToArray());
-        }
+        // What the manifest, the worker and the icons say is asserted in the core, against the bytes it serves: they are
+        // the core's files now, and this host forwards them. What stays here is the part that is still this host's - that
+        // every one of those paths is under the page, so the tunnel origin's allow-list covers them with the page's own
+        // entry, and that they are reachable only while the page is on.
     }
 
     [Fact]
@@ -921,38 +880,9 @@ public sealed class MobilePageTests : IDisposable
         Assert.Equal("/m/pair.js", MobilePage.PairScanScriptPath);
         Assert.StartsWith(MobilePage.Path, MobilePage.PairScanScriptPath);
 
-        var page = MobilePage.PairScanPageFor("ABC123");
-        // The pairing script rides in the document too: a tunnel answered the <script src> subresource with
-        // its own warning page, and a page whose script never arrives cannot pair anything.
-        Assert.Contains("<script>" + Lf(MobilePage.PairScanScript) + "</script>", page);
-        Assert.DoesNotContain("<script src=", page);
-        Assert.Contains("data-code=\"ABC123\"", page);
-        // The page a QR code opens has no code in its path, and it has to carry the script for the same
-        // reason: a scanned code only exists in the fragment, so the document is the only thing that can
-        // post it. Served without the script it sat on "Reading the code you scanned" for ever.
-        var scanned = MobilePage.PairScanPageWithScript();
-        Assert.Contains("<script>" + Lf(MobilePage.PairScanScript) + "</script>", scanned);
-        Assert.DoesNotContain("<!--pair-script-->", scanned);
-        Assert.DoesNotContain("<body data-code", scanned);
-        Assert.DoesNotContain("onclick", page);
-        Assert.DoesNotContain("onerror", page);
-        // The code is in one attribute and nowhere a person reads: no line of the page prints it, and the
-        // address bar never keeps it.
-        Assert.DoesNotContain("ABC123", page.Replace("data-code=\"ABC123\"", ""));
-
-        var script = MobilePage.PairScanScript;
-        Assert.Contains("location.hash", script);
-        Assert.Contains("history.replaceState", script);   // the code leaves the address bar at once
-        Assert.Contains("method: 'POST'", script);
-        Assert.Contains("/m/pair", script);
-        Assert.DoesNotContain("eval(", script);
-        Assert.DoesNotContain("innerHTML", script);
-        Assert.DoesNotContain("http://", script);
-        Assert.DoesNotContain("https://", script);
-        // Nothing in the script puts the code into a URL: the only thing that leaves is the POST body.
-        Assert.DoesNotContain("location.href", script);
-        Assert.DoesNotContain("location.assign", script);
-        Assert.DoesNotContain("fetch('/m/pair/' +", script);
+        // The page, its script and the code it carries are the core's now, and the properties that matter - the script in
+        // the document rather than a subresource, the code in one attribute, no eval, no innerHTML, nothing that puts the
+        // code into a URL - are asserted in the core against the bytes it serves.
     }
 
     [Fact]
