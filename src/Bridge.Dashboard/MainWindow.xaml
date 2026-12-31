@@ -44,7 +44,7 @@
                     <TextBlock Text="INSTINCT" Foreground="{StaticResource AccentCyan}" FontSize="15" FontWeight="Bold" />
                     <TextBlock Text=" DIRECT BRIDGE X" FontSize="15" FontWeight="Bold" />
                 </StackPanel>
-                <Border Grid.Column="1" Margin="16,0,0,0" Padding="10,4" CornerRadius="10" Background="#0E1828" BorderThickness="1" BorderBrush="{Binding StatusBrush}">
+                <Border Grid.Column="1" Margin="16,0,0,0" Padding="10,4" CornerRadius="10" Background="{StaticResource FieldBackground}" BorderThickness="1" BorderBrush="{Binding StatusBrush}">
                     <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontSize="11" FontWeight="SemiBold" />
                 </Border>
                 <TextBlock Grid.Column="2" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource MutedText}"
@@ -54,11 +54,11 @@
         </Border>
 
         <!-- Unmissable while the machine is reachable from the internet. Nothing else in the window is red. -->
-        <Border Grid.Row="1" Background="#3B0D0D" BorderBrush="#F87171" BorderThickness="0,0,0,2" Padding="18,10"
+        <Border Grid.Row="1" Background="{StaticResource BadPanel}" BorderBrush="{StaticResource BadRed}" BorderThickness="0,0,0,2" Padding="18,10"
                 Visibility="{Binding TunnelRunning, Converter={StaticResource BoolToVis}}">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#x25CF;" Foreground="#F87171" FontSize="15" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Top" />
-                <TextBlock Text="{Binding TunnelBannerText}" Foreground="#FCA5A5" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="1100" />
+                <TextBlock Text="&#x25CF;" Foreground="{StaticResource BadRed}" FontSize="15" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Top" />
+                <TextBlock Text="{Binding TunnelBannerText}" Foreground="{StaticResource BadText}" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="1100" />
             </StackPanel>
         </Border>
 
@@ -71,7 +71,7 @@
                         <!-- The launcher, at the top of the first tab and only when there is nothing to show:
                              a window that reports "cannot reach the bridge" and offers nothing else is a
                              window that sends a person looking for a shortcut he should not need. -->
-                        <Border Background="{StaticResource PanelBackground}" BorderBrush="#F87171" BorderThickness="1"
+                        <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BadRed}" BorderThickness="1"
                                 CornerRadius="6" Padding="14,10" Margin="0,0,0,14"
                                 Visibility="{Binding IsOffline, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
@@ -340,7 +340,7 @@
                             <ItemsControl ItemsSource="{Binding Waiting}" Margin="0,10,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                        <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                 BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -378,7 +378,7 @@
                             <ItemsControl ItemsSource="{Binding Transfers}" Margin="0,8,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                        <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                 BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -415,7 +415,7 @@
                             <ItemsControl ItemsSource="{Binding Grants}" Margin="0,10,0,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                        <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                 BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -443,19 +443,19 @@
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock Text="TOOL" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
-                                    <TextBox Width="240" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                    <TextBox Width="240" Padding="8,6" Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}"
                                              BorderBrush="{StaticResource PanelBorder}" ToolTip="for example files.write"
                                              Text="{Binding GrantTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock Text="IT MAY WRITE TO" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
-                                    <TextBox Width="300" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                    <TextBox Width="300" Padding="8,6" Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}"
                                              BorderBrush="{StaticResource PanelBorder}" ToolTip="a directory or a file, named"
                                              Text="{Binding GrantTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock Text="FOR (MINUTES)" Style="{StaticResource CardLabel}" Margin="0,0,0,3" />
-                                    <TextBox Width="80" Padding="8,6" Background="#0E1828" Foreground="{StaticResource TextPrimary}"
+                                    <TextBox Width="80" Padding="8,6" Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}"
                                              BorderBrush="{StaticResource PanelBorder}" ToolTip="at most 240"
                                              Text="{Binding GrantMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
@@ -549,7 +549,7 @@
                                 <TextBlock Text="{Binding TunnelTokenStatus}" Style="{StaticResource MutedText}"
                                            TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,6" />
                                 <PasswordBox x:Name="TunnelTokenBox" Width="420" HorizontalAlignment="Left" Padding="8,6"
-                                             Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                             Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
                                              PasswordChanged="TunnelTokenBox_OnPasswordChanged" />
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <Button Content="Save token" Command="{Binding SaveTunnelTokenCommand}" Margin="0,0,8,0" />
@@ -600,7 +600,7 @@
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" Margin="0,4,0,8"
                                            Text="If your tunnel account reserved a fixed domain, put it here and the next connect asks for that address instead of a new one. Leave it empty to use a fresh ngrok address each time. This is not a secret: it is the address you publish." />
                                 <TextBox Width="420" HorizontalAlignment="Left" Padding="8,6"
-                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
                                          Text="{Binding TunnelHostnameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <Button Content="Save domain" Command="{Binding SaveTunnelHostnameCommand}" Margin="0,0,8,0" />
@@ -688,7 +688,7 @@
                                 <ItemsControl ItemsSource="{Binding OmniPendingPeers}" Margin="0,8,0,0">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                            <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                     BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
@@ -728,7 +728,7 @@
                                 <ItemsControl ItemsSource="{Binding OmniPinnedPeers}" Margin="0,8,0,0">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                            <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                     BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
@@ -809,7 +809,7 @@
                                 <ItemsControl ItemsSource="{Binding MobileSessions}" Margin="0,6,0,0" MaxWidth="620" HorizontalAlignment="Left">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
+                                            <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
                                                     CornerRadius="4" Padding="10,8" Margin="0,0,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <StackPanel>
@@ -842,10 +842,10 @@
                                      Foreground on the TextBlock is the one thing that beats that style. -->
                                 <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                                           Width="240" HorizontalAlignment="Left" Margin="0,6,0,6" Padding="8,4"
-                                          Foreground="#0B1220">
+                                          Foreground="{StaticResource AppBackground}">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding}" Foreground="#0B1220" />
+                                            <TextBlock Text="{Binding}" Foreground="{StaticResource AppBackground}" />
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
@@ -862,7 +862,7 @@
                                 <ItemsControl ItemsSource="{Binding SavedTasks}" Margin="0,8,0,0" MaxWidth="620" HorizontalAlignment="Left">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="#0E1828" BorderBrush="{StaticResource PanelBorder}"
+                                            <Border Background="{StaticResource FieldBackground}" BorderBrush="{StaticResource PanelBorder}"
                                                     BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
@@ -885,15 +885,15 @@
                                 </ItemsControl>
                                 <TextBlock Text="Name" Style="{StaticResource MutedText}" Margin="0,10,0,2" />
                                 <TextBox Text="{Binding SavedTaskName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
                                          MaxWidth="520" HorizontalAlignment="Left" />
                                 <TextBlock Text="Tool" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskTool, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
                                          FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
                                 <TextBlock Text="Arguments (JSON object, optional)" Style="{StaticResource MutedText}" Margin="0,8,0,2" />
                                 <TextBox Text="{Binding SavedTaskArguments, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="#0E1828" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
+                                         Background="{StaticResource FieldBackground}" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource PanelBorder}"
                                          FontFamily="Consolas" MaxWidth="520" HorizontalAlignment="Left" />
                                 <Button Content="Save this task for the phone" Command="{Binding AddSavedTaskCommand}"
                                         HorizontalAlignment="Left" Margin="0,10,0,0" />

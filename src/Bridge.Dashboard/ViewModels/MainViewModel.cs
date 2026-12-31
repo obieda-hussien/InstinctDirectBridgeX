@@ -126,7 +126,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool CanStartBridge => Bridge.Core.Runtime.BridgeLauncher.Resolve(AppContext.BaseDirectory) is not null;
 
     public string StatusText => IsOnline ? "BRIDGE ONLINE" : "BRIDGE OFFLINE";
-    public string StatusBrush => IsOnline ? "#34D399" : "#F87171";
+    public System.Windows.Media.Brush StatusBrush => Bridge.Dashboard.Theme.ThemeBrushes.Get(IsOnline ? "OkGreen" : "BadRed");
 
     private string _omniState = "not checked";
     public string OmniState { get => _omniState; private set => Set(ref _omniState, value); }
@@ -521,7 +521,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool CanToggleTunnel => TunnelRunning || TunnelClientFound;
 
     public string TunnelStateText => TunnelRunning ? "REACHABLE FROM THE INTERNET" : "LOCAL ONLY";
-    public string TunnelStateBrush => TunnelRunning ? "#F87171" : "#34D399";
+    public System.Windows.Media.Brush TunnelStateBrush => Bridge.Dashboard.Theme.ThemeBrushes.Get(TunnelRunning ? "BadRed" : "OkGreen");
     public string TunnelToggleText => TunnelRunning ? "Disconnect from the internet" : "Connect to the internet";
     public string TunnelBannerText => TunnelRunning
         ? "This machine is reachable from the internet right now at " + TunnelUrl + " - anyone with a valid token can reach it. Press \"Disconnect from the internet\" to close it."
