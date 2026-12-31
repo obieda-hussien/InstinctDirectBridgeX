@@ -63,6 +63,16 @@ public static class BridgeHost
         audit.SignWith(AuditChainKey(options.DataDirectory));
         var runtime = new BridgeRuntime(options, device, schemaVersion);
 
+        // The Rust core, started before the container is built so the tools can be handed its door. A door the config
+        // already names is used as given; otherwise the host starts a core when there is a binary beside it, and says
+        // what happened when there is not.
+        var coreProcess = options.Core.IsConfigured
+            ? Bridge.Mcp.Core.CoreProcess.External(options.Core, logger)
+            : Bridge.Mcp.Core.CoreProcess.Start(options, loggerFactory.CreateLogger("Bridge.Core.Process"));
+        options.Core = coreProcess.Options;
+        if (!coreProcess.IsRunning) logger.LogWarning("The conversation is not being served: {Reason}", coreProcess.NotStarted);
+        var coreDoor = Bridge.Mcp.Core.CoreDoor.From(options);
+
         logger.LogInformation("Device {Device}", device.Summary);
         logger.LogInformation("Database schema v{Schema} at {Path}", schemaVersion, db.DatabasePath);
 
@@ -224,6 +234,7 @@ public static class BridgeHost
         // from the container rather than only through the MCP tool dispatcher.
         builder.Services.AddTransient<BridgeTools>();
 
+        builder.Services.AddSingleton(coreDoor);
         builder.Services.AddMcpServer()
             // Stateful sessions, deliberately. The SDK's default is stateless since the 2026-07-28
             // protocol revision, and in stateless mode the transport refuses to push anything the client
@@ -248,6 +259,9 @@ public static class BridgeHost
             .WithPromptsFromAssembly();
 
         var app = builder.Build();
+        // The core goes when the host goes: a child that outlives its parent is a process the owner did not start and
+        // cannot see, holding a port and a database open.
+        app.Lifetime.ApplicationStopping.Register(coreProcess.Dispose);
 
         var adminToken = EnsureAdminToken(options.DataDirectory);
         runtime.ListeningOn = listenUrl;
@@ -393,19 +407,6 @@ public static class BridgeHost
             app.MapOpenAiTools(options);
         }
         var tokenRing = new AdminTokenRing(options.DataDirectory);
-        // The core's door, for the calls the core owns. The host starts the core itself, so "the core is down" is a
-        // state this process created and can say out loud rather than a mystery the owner meets as a failed message.
-        // A door the config already names is used as given: the host starts a core when there is not one, and never
-        // replaces a configured door with one it failed to start itself.
-        var coreProcess = options.Core.IsConfigured
-            ? Bridge.Mcp.Core.CoreProcess.External(options.Core, logger)
-            : Bridge.Mcp.Core.CoreProcess.Start(options, loggerFactory.CreateLogger("Bridge.Core.Process"));
-        options.Core = coreProcess.Options;
-        if (!coreProcess.IsRunning) logger.LogWarning("Chat is served by the host itself: {Reason}", coreProcess.NotStarted);
-        // The core goes when the host goes: a child that outlives its parent is a process the owner did not start and
-        // cannot see, holding a port and a database open.
-        app.Lifetime.ApplicationStopping.Register(coreProcess.Dispose);
-        var coreDoor = Bridge.Mcp.Core.CoreDoor.From(options);
         if (coreDoor.IsConfigured) logger.LogInformation("Chat writes go through the Rust core at {Url}", options.Core.Url);
         app.MapBridgeAdmin(options, tokenRing, db, runtime, audit, coreDoor);
 

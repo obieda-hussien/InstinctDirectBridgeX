@@ -28,57 +28,7 @@ public class CoreChatCutoverTests : IDisposable
         try { Directory.Delete(_directory, recursive: true); } catch { /* nothing else uses it */ }
     }
 
-    private static int FreePort()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    /// <summary>A stand-in for the core's door: records what it was asked and answers what the test wants.</summary>
-    private sealed class StubCore : IDisposable
-    {
-        private readonly HttpListener _listener = new();
-        private readonly Task _loop;
-        public string Url { get; }
-        public string? Tool { get; private set; }
-        public string? Body { get; private set; }
-        public string? Token { get; private set; }
-        public string Answer { get; set; } = "{\"ok\":true,\"data\":{\"id\":\"msg-from-core\",\"thread\":\"main\",\"at\":\"2026-12-31T05:00:00.0000000+00:00\"}}";
-
-        public StubCore(string answer)
-        {
-            Answer = answer;
-            var port = FreePort();
-            Url = "http://127.0.0.1:" + port;
-            _listener.Prefixes.Add(Url + "/");
-            _listener.Start();
-            _loop = Task.Run(async () =>
-            {
-                while (_listener.IsListening)
-                {
-                    HttpListenerContext context;
-                    try { context = await _listener.GetContextAsync(); }
-                    catch (Exception) { return; }
-                    using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-                    Body = await reader.ReadToEndAsync();
-                    Tool = JsonDocument.Parse(Body).RootElement.GetProperty("tool").GetString();
-                    Token = context.Request.Headers["X-Bridge-Core-Token"];
-                    var bytes = Encoding.UTF8.GetBytes(Answer);
-                    context.Response.ContentType = "application/json";
-                    context.Response.ContentLength64 = bytes.Length;
-                    await context.Response.OutputStream.WriteAsync(bytes);
-                    context.Response.Close();
-                }
-            });
-        }
-
-        public void Dispose()
-        {
-            try { _listener.Stop(); _listener.Close(); } catch { /* the test is done with it */ }
-            try { _loop.Wait(TimeSpan.FromSeconds(2)); } catch { /* the loop ends when the listener does */ }
-        }
-    }
+    private static int FreePort() => StubCore.FreePort();
 
     private async Task<(BridgeHostResult Built, int Port)> StartHost(CoreOptions core)
     {

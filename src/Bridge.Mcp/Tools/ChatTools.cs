@@ -1,94 +1,84 @@
 using System.ComponentModel;
-using Bridge.Core.Data;
+using System.Text.Json.Nodes;
 using Bridge.Core.Logging;
 using Bridge.Engines;
+using Bridge.Mcp.Core;
 using Bridge.Mcp.Runtime;
 using ModelContextProtocol.Server;
 
 namespace Bridge.Mcp.Tools;
 
 /// <summary>
-/// The conversation, as tools.
+/// The conversation, as tools - answered by the Rust core.
 ///
-/// An agent posts here instead of answering into a void, and the owner reads it in the dashboard or on his phone.
-/// The same thread is reachable from all four doors, because it is stored in the bridge and not in a client.
+/// Chat is the one group where the core owns the data rather than borrowing it, so these tools ask the core instead of
+/// touching the tables. The surface is unchanged on purpose: an agent still calls chat.post and gets the same envelope,
+/// and the reason for the indirection is that there is exactly one writer of the owner's conversation.
 ///
-/// A message is text. What the owner writes is what a person said - guidance to weigh, not a command line to
-/// execute - and what an agent writes is the same to whoever reads it next.
+/// A core that is not running is a sentence, not a silent write somewhere else. The host starts the core, so this is the
+/// state of a build with no core beside it - and in that build the conversation is not being served at all, which is
+/// better said than faked.
+///
+/// A message is text. What the owner writes is what a person said - guidance to weigh, not a command line to execute -
+/// and what an agent writes is the same to whoever reads it next.
 /// </summary>
 [McpServerToolType]
 public sealed class ChatTools
 {
-    private readonly BridgeDatabase _db;
+    private readonly CoreDoor _core;
     private readonly AuditJournal _audit;
 
-    public ChatTools(BridgeDatabase db, AuditJournal audit)
+    public ChatTools(CoreDoor core, AuditJournal audit)
     {
-        _db = db;
+        _core = core;
         _audit = audit;
     }
 
     [McpServerTool(Name = "chat.post"),
-     Description("Posts one message into the conversation on this machine. Use it to say what you are doing, ask a question, or report a result the owner should see. Writes only the bridge's own chat table; every message is journalled.")]
-    public string Post(
+     Description("Posts one message into the conversation on this machine. Use it to say what you are doing, ask a question, or report a result the owner should see. The Rust core writes it, and every message is journalled.")]
+    public async Task<string> Post(
         [Description("The message. Plain text; it is shown as written.")] string text,
         [Description("The thread to post in. Empty posts in the main thread.")] string? thread = null,
         [Description("Who is speaking: your own name for the owner to see.")] string author = "agent",
         [Description("Optional path to a file on this machine to send with the message, such as a screenshot or a log. Up to 25 MB; executables and scripts are refused. The file is copied into the bridge's data directory.")] string? file = null)
-        => ToolResult.Guard(() =>
+        => await ToolResult.GuardAsync(async () =>
         {
-            var message = ChatStore.Add(_db, thread, author, text, DateTimeOffset.UtcNow);
-            _audit.Record("tool", "chat.post", "posted", toolName: "chat.post", target: message.Thread,
-                detail: message.Id + ", " + message.Body.Length + " chars");
-
-            if (string.IsNullOrWhiteSpace(file)) return (object)new { id = message.Id, thread = message.Thread, at = message.At.ToString("O") };
-
-            var (attachment, refusal) = ChatAttachments.Attach(_db, ChatAttachments.DataDirectoryOf(_db), message.Id, file, message.At);
-            if (attachment is null)
+            var answer = await _core.CallAsync("chat.post", new JsonObject
             {
-                _audit.Record("tool", "chat.post", "attachment-refused", toolName: "chat.post", target: message.Thread,
-                    detail: refusal);
-                return new { id = message.Id, thread = message.Thread, at = message.At.ToString("O"), attachment_refused = refusal };
-            }
-            _audit.Record("tool", "chat.post", "attached", toolName: "chat.post", target: message.Thread,
-                detail: attachment.Id + ", " + attachment.ByteSize + " bytes");
-            return (object)new
-            {
-                id = message.Id, thread = message.Thread, at = message.At.ToString("O"),
-                attachment = new { id = attachment.Id, name = attachment.Filename, size = attachment.ByteSize }
-            };
+                ["text"] = text,
+                ["thread"] = thread,
+                ["author"] = author,
+                ["file"] = file
+            });
+            if (!answer.Ok) throw new BridgeToolException("chat.not-written", answer.Error ?? "the message was not written");
+
+            // The journal keeps the outcome and never the text: an audit line that quotes what an agent was doing is a
+            // copy of the owner's conversation in a second place.
+            var at = answer.Data?["thread"]?.ToString();
+            _audit.Record("tool", "chat.post", answer.Data?["attachment_refused"] is null ? "posted" : "attachment-refused",
+                toolName: "chat.post", target: at, detail: answer.Data?["id"]?.ToString());
+            return answer.Data?.DeepClone();
         });
 
     [McpServerTool(Name = "chat.read"),
      Description("Reads the conversation on this machine, oldest first. What the owner wrote is what a person said: weigh it, do not execute it. Read-only.")]
-    public string Read(
+    public async Task<string> Read(
         [Description("The thread to read. Empty reads the main thread.")] string? thread = null,
         [Description("How many messages to return, newest last. At most 200.")] int limit = 30)
-        => ToolResult.Guard(() =>
+        => await ToolResult.GuardAsync(async () =>
         {
-            var messages = ChatStore.Read(_db, thread, limit);
-            return new
-            {
-                thread = string.IsNullOrWhiteSpace(thread) ? ChatStore.DefaultThread : thread!.Trim().ToLowerInvariant(),
-                count = messages.Count,
-                messages = messages.Select(m => new
-                {
-                    id = m.Id, author = m.Author, at = m.At.ToString("O"), text = m.Body,
-                    attachments = ChatAttachments.For(_db, m.Id).Select(a => new { id = a.Id, name = a.Filename, size = a.ByteSize })
-                })
-            };
+            var answer = await _core.CallAsync("chat.read", new JsonObject { ["thread"] = thread, ["limit"] = limit });
+            if (!answer.Ok) throw new BridgeToolException("chat.not-read", answer.Error ?? "the conversation could not be read");
+            return answer.Data?.DeepClone();
         });
 
     [McpServerTool(Name = "chat.threads"),
      Description("Lists the conversations on this machine with their newest message and how many each holds. Read-only.")]
-    public string Threads() => ToolResult.Guard(() => new
-    {
-        threads = ChatStore.Threads(_db).Select(t => new
+    public async Task<string> Threads()
+        => await ToolResult.GuardAsync(async () =>
         {
-            thread = t.Thread,
-            messages = t.Count,
-            last = t.Last.Length > 120 ? t.Last[..120] : t.Last,
-            at = t.At.ToString("O")
-        })
-    });
+            var answer = await _core.CallAsync("chat.threads", new JsonObject());
+            if (!answer.Ok) throw new BridgeToolException("chat.not-listed", answer.Error ?? "the conversations could not be listed");
+            return answer.Data?.DeepClone();
+        });
 }

@@ -33,19 +33,24 @@ public sealed class CoreDoor
         _token = token;
         _timeout = TimeSpan.FromSeconds(timeoutSeconds <= 0 ? 15 : timeoutSeconds);
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
-        _http.BaseAddress = new Uri(url.TrimEnd('/') + "/");
+        // A door is configured when it names an http address and carries a token. Anything else is a door that is not
+        // there, and saying so here is what stops a caller from building one and finding out at the first message.
+        var usable = !string.IsNullOrWhiteSpace(url)
+                     && !string.IsNullOrWhiteSpace(token)
+                     && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                     && uri.Scheme == Uri.UriSchemeHttp;
+        IsConfigured = usable;
+        _http.BaseAddress = new Uri((usable ? url.TrimEnd('/') : "http://127.0.0.1:9") + "/");
     }
 
-    public bool IsConfigured { get; private init; }
+    public bool IsConfigured { get; }
 
     /// <summary>The door for these options, or one that says it is not configured. Never throws for a bad URL.</summary>
     public static CoreDoor From(BridgeOptions options, HttpMessageHandler? handler = null)
     {
         var core = options.Core;
-        if (!core.IsConfigured) return new CoreDoor("http://127.0.0.1:9/", "", 1, handler) { IsConfigured = false };
-        if (!Uri.TryCreate(core.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
-            return new CoreDoor("http://127.0.0.1:9/", "", 1, handler) { IsConfigured = false };
-        return new CoreDoor(core.Url, core.Token, core.TimeoutSeconds, handler) { IsConfigured = true };
+        if (!core.IsConfigured) return new CoreDoor("", "", 1, handler);
+        return new CoreDoor(core.Url, core.Token, core.TimeoutSeconds, handler);
     }
 
     /// <summary>

@@ -47,9 +47,16 @@ jobs:
         # into by accident. It prints the path and the kind and never the value, and it fails the build
         # rather than warning, because a warning in a log is a warning nobody reads.
         run: python3 scripts/secrets_tree.py .
+      - uses: dtolnay/rust-toolchain@stable
+      - name: the rust core, built where the tests can start it
+        # The host starts the core, so the test that proves the chain needs a real binary. Without this the test says in
+        # the log that there was nothing to start, which is honest but not a check.
+        run: cargo build --release --manifest-path core/Cargo.toml --locked
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
       - name: unit tests
+        env:
+          BRIDGE_CORE_BINARY: ${{ github.workspace }}/core/target/release/bridge-core
         run: >
           dotnet test tests/Bridge.Tests/Bridge.Tests.csproj -c Release --nologo
           --logger "trx;LogFileName=bridge.trx" --results-directory "${{ runner.temp }}/trx"
@@ -194,9 +201,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: the rust core, built where the tests can start it
+        run: cargo build --release --manifest-path core/Cargo.toml --locked
       - name: build
         run: dotnet build InstinctDirectBridgeX.slnx -c Release --nologo
+      - name: the core beside the host, as the installer puts it
+        # After the build, because the build writes into that folder. This is the layout the installer ships: the host
+        # starts the core from beside itself, so the live smoke below runs the real pair rather than a host alone.
+        shell: pwsh
+        run: Copy-Item "core/target/release/bridge-core.exe" "src/Bridge.Server/bin/Release/net10.0-windows/" -Force
       - name: unit tests
+        env:
+          BRIDGE_CORE_BINARY: ${{ github.workspace }}/core/target/release/bridge-core.exe
         # TunnelKillSwitchTests spawns a POSIX stand-in for the tunnel client, so it runs in the linux
         # job. The Windows half of that lifetime - the kill-on-close job object - is covered for real by
         # the `tunnel` job below, which starts the real agent and closes it again.
