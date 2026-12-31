@@ -609,14 +609,19 @@ jobs:
 
           Say "== upgrade over it with the new installer =="
           $new = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
-          try {
-            $upgrade = Start-Process -FilePath $new -ArgumentList "/S" -Wait -PassThru
-            Say ("  installer exit code: " + $upgrade.ExitCode)
-          } catch {
-            Say ("  the installer never returned: " + $_.Exception.Message)
+          # Bounded by us, not only by the step timeout: a wait that never returns has to leave the installer's own
+          # record behind, or the next person is guessing again.
+          $upgrade = Start-Process -FilePath $new -ArgumentList "/S" -PassThru
+          $returned = $true
+          try { Wait-Process -Id $upgrade.Id -Timeout 300 -ErrorAction Stop } catch { $returned = $false }
+          if (-not $returned) {
+            Say "  the installer did not return within five minutes"
             Show-InstallerRecord
-            throw
+            Stop-Process -Id $upgrade.Id -Force -ErrorAction SilentlyContinue
+            throw "the silent installer did not return"
           }
+          $upgrade.Refresh()
+          Say ("  installer exit code: " + $upgrade.ExitCode)
           Show-InstallerRecord
           Start-Sleep -Seconds 2
           $newHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()

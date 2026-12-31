@@ -369,12 +369,16 @@ Section "Bridge" SecBridge
   ; installer runs cmd, cmd starts the bridge and exits, and the bridge's parent is gone. Both `Exec` (a plain child)
   ; and `ExecShell` left `Start-Process -Wait` waiting on the tree in CI - twenty minutes of nothing - and that wait is
   ; exactly how an agent runs a silent update.
+  ; ShellExecute, because it is the only launch here that does not hand our stdio to the child. Exec and
+  ; `cmd /c start` both pass the installer's own stdout handle down, the bridge holds that handle for as long as it
+  ; runs, and a caller that waits on the installer with PowerShell's Start-Process -Wait waits on the pipe as well -
+  ; which is a silent update that never looks finished.
   ${If} $R5 == "1"
-    Exec '"$SYSDIR\cmd.exe" /c start "" "$INSTDIR\InstinctBridgeX.exe"'
+    ExecShell "open" "$INSTDIR\InstinctBridgeX.exe"
     Sleep 1500
   ${EndIf}
   ${If} $R4 == "1"
-    Exec '"$SYSDIR\cmd.exe" /c start "" "$INSTDIR\InstinctBridgeXDashboard.exe"'
+    ExecShell "open" "$INSTDIR\InstinctBridgeXDashboard.exe"
   ${EndIf}
   !insertmacro Log "=== install ${VERSION} complete; restarted bridge=$R5 dashboard=$R4 ==="
 SectionEnd
