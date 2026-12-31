@@ -4,6 +4,7 @@
 
 pub mod base64;
 pub mod browser;
+pub mod chat;
 pub mod filesystem;
 pub mod gate;
 pub mod journal;

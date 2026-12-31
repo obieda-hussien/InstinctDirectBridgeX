@@ -5,10 +5,19 @@ edition = "2021"
 description = "The Rust core of Instinct Direct Bridge X: the tool registry, the door it serves, and the tools ported so far."
 license = "MIT"
 
-# No dependencies on purpose for the first slice. The surface a door has to serve is small - a health line, the
-# registry, and one call route - and every crate added here is a crate the installer has to carry and the owner has to
-# trust. JSON is written and read by hand in this crate; when the tool set grows past what a hand parser can carry
-# honestly, the dependency arrives with a reason in the same commit.
+# One dependency, and this is the reason for it. Everything before chat was a wrapper around a system call: a file, a
+# process, a pipe. Chat is a store, and the owner's messages already live in a SQLite file the .NET host made, so the
+# choice was a SQLite client or a migration of his conversation. The client costs about 1.04 MB in the release binary
+# (508,984 bytes to 1,574,008, measured on Linux) against a 212 MB installer, and the migration costs his messages.
+#
+# `bundled` compiles SQLite into the binary rather than looking for one on the machine: a core that depends on the
+# library somebody else installed is a core that behaves differently on two machines.
+#
+# JSON is still written and read by hand here. When a hand parser stops being honest for the surface this crate serves,
+# the next dependency arrives the same way: with its cost measured and its reason written down.
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [lib]
 name = "bridge_core"

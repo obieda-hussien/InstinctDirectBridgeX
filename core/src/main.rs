@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{browser::Browser, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
+use bridge_core::{browser::Browser, chat, filesystem, gate::Decision, journal::Journal, json, pending::{Answer, Waiting}, process, registry, shell, status};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -51,6 +51,10 @@ fn main() {
     );
     // The browser's two pipes, on the names the native host connects to. A name another bridge already owns is not a
     // reason to refuse to serve: that bridge answers for the browser, and this core says so on stderr.
+    // The conversation. One file, the host's own name for it, so pointing the core at the host's data directory is the
+    // whole cutover.
+    let chat = std::sync::Arc::new(chat::Store::at(chat::Store::default_path()));
+    println!("bridge-core: the conversation is at {}", chat.path().display());
     let browser = std::sync::Arc::new(Browser::new());
     if let Err(error) = browser.start() {
         eprintln!("bridge-core: the browser pipes are not listening: {}", error);
@@ -72,9 +76,10 @@ fn main() {
                 let journal = std::sync::Arc::clone(&journal);
                 let waiting = std::sync::Arc::clone(&waiting);
                 let browser = std::sync::Arc::clone(&browser);
+                let chat = std::sync::Arc::clone(&chat);
                 let root = root.clone();
                 std::thread::spawn(move || {
-                    if let Err(error) = handle(stream, &token, &journal, &waiting, &root, &browser) {
+                    if let Err(error) = handle(stream, &token, &journal, &waiting, &root, &browser, &chat) {
                         eprintln!("bridge-core: {}", error);
                     }
                 });
@@ -91,6 +96,7 @@ fn handle(
     waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
     root: &std::path::Path,
     browser: &std::sync::Arc<Browser>,
+    chat: &std::sync::Arc<chat::Store>,
 ) -> std::io::Result<()> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
     let mut buffer = [0u8; 8192];
@@ -133,7 +139,7 @@ fn handle(
         ("GET", "/core/tools") => reply(&mut stream, 200, &registry::Tool::as_json()),
         ("POST", "/core/tools/call") => {
             let tool = json::field(&body, "tool").unwrap_or_default();
-            let (code, answer) = dispatch(&tool, &body, root, waiting, journal, browser);
+            let (code, answer) = dispatch(&tool, &body, root, waiting, journal, browser, chat);
             reply(&mut stream, code, &answer)
         }
         // The MCP surface: the same tools, the same gate, the same journal, answered as JSON-RPC so an agent cannot
@@ -143,8 +149,17 @@ fn handle(
             let waiting_for_call = std::sync::Arc::clone(waiting);
             let root_for_call = root.to_path_buf();
             let browser_for_call = std::sync::Arc::clone(browser);
+            let chat_for_call = std::sync::Arc::clone(chat);
             let answer = bridge_core::mcp::handle(&body, &|tool: &str, arguments: &str| {
-                let (_, text) = dispatch(tool, arguments, &root_for_call, &waiting_for_call, &journal_for_call, &browser_for_call);
+                let (_, text) = dispatch(
+                    tool,
+                    arguments,
+                    &root_for_call,
+                    &waiting_for_call,
+                    &journal_for_call,
+                    &browser_for_call,
+                    &chat_for_call,
+                );
                 text
             });
             reply(&mut stream, answer.status, &answer.body)
@@ -211,6 +226,7 @@ fn dispatch(
     waiting: &std::sync::Arc<std::sync::Mutex<Waiting>>,
     journal: &std::sync::Arc<std::sync::Mutex<Journal>>,
     browser: &std::sync::Arc<Browser>,
+    chat: &std::sync::Arc<chat::Store>,
 ) -> (u16, String) {
     if registry::Tool::find(tool).is_none() {
         record(journal, tool, "not-in-this-core");
@@ -248,7 +264,7 @@ fn dispatch(
     match bridge_core::gate::decide(tool, command.as_deref()) {
         Decision::Allow => {
             record(journal, tool, "allowed");
-            (200, run(tool, body, root, browser))
+            (200, run(tool, body, root, browser, chat))
         }
         Decision::Ask(reason) => {
             let target = json::field(body, "path")
@@ -261,7 +277,7 @@ fn dispatch(
             let approved = waiting.lock().map(|mut waiting| waiting.take(tool, &target, &hash, now)).unwrap_or(false);
             if approved {
                 record(journal, tool, "allowed-after-approval");
-                return (200, run(tool, body, root, browser));
+                return (200, run(tool, body, root, browser, chat));
             }
             let pending = waiting
                 .lock()
@@ -308,8 +324,20 @@ fn takes_a_path(tool: &str) -> bool {
 }
 
 /// Run a tool this core carries.
-fn run(tool: &str, body: &str, root: &std::path::Path, browser: &std::sync::Arc<Browser>) -> String {
+fn run(
+    tool: &str,
+    body: &str,
+    root: &std::path::Path,
+    browser: &std::sync::Arc<Browser>,
+    chat: &std::sync::Arc<chat::Store>,
+) -> String {
     match tool {
+        // The conversation. A message is text: what the owner writes is what a person said, and the tool says so in its
+        // description rather than pretending otherwise.
+        name if name.starts_with("chat.") => match chat::call(chat, name, body) {
+            Ok(data) => format!("{{\"ok\":true,\"data\":{}}}", data),
+            Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+        },
         // The browser tools are one group with one road: the pipes this core listens on, and the host on the other end
         // of them. A refusal from the browser is a sentence, and the tool passes it on unchanged so it reads the same
         // from either core.
