@@ -1,6 +1,7 @@
 using Bridge.Core.Configuration;
 using Bridge.Core.Data;
 using Bridge.Core.Logging;
+using Bridge.Core.Security;
 using Bridge.Mcp.Core;
 using Bridge.Mcp.Tools;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -78,6 +79,40 @@ public sealed class ToolsThatAskTheCoreTests : IDisposable
 
         Assert.Contains("\"ok\":true", answer);
         Assert.Contains("\"data\":{\"pending\":0", answer);
+    }
+
+    [Fact]
+    public void An_answer_the_door_cannot_read_fails_loudly_instead_of_being_served_from_the_host()
+    {
+        // The shape that cost a phone instruction: the core was asked, the core did the work, and the answer could not be
+        // read - so the host answered from its own copy and reported nothing waiting. A core that says ok with nothing in
+        // it is now a failure the caller can see, and the host's own queue is not touched.
+        MobileCommandStore.Add(_directory, "how much space is left on C:", "the phone", DateTimeOffset.UtcNow);
+        using var core = new StubCore("{\"ok\":true}");
+        var tools = new CommandTools(Options(), _audit, new CoreDoor(core.Url, "the-token"));
+
+        var answer = tools.Claim(null, "a session");
+
+        Assert.Equal("commands.claim", core.Tool);
+        Assert.Contains("\"ok\":false", answer);
+        Assert.Contains("nothing this door could read", answer);
+        Assert.DoesNotContain("claimed", answer);
+        Assert.Single(MobileCommandStore.Waiting(_directory));
+    }
+
+    [Fact]
+    public void A_core_that_is_not_answering_is_a_failure_and_not_a_reason_to_claim_it_here()
+    {
+        // Same rule, the other way a call goes wrong: a configured door that nobody is behind. The instruction stays
+        // waiting for a core that can answer, rather than being taken by a path that would never write the answer back.
+        MobileCommandStore.Add(_directory, "how much space is left on C:", "the phone", DateTimeOffset.UtcNow);
+        var port = StubCore.FreePort();
+        var tools = new CommandTools(Options(), _audit, new CoreDoor("http://127.0.0.1:" + port, "the-token"));
+
+        var answer = tools.Claim(null, "a session");
+
+        Assert.Contains("\"ok\":false", answer);
+        Assert.Single(MobileCommandStore.Waiting(_directory));
     }
 
     [Fact]

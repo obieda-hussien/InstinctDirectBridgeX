@@ -142,11 +142,21 @@ public sealed class CoreDoor
     /// </summary>
     public string? CallTool(string tool, JsonObject arguments)
     {
+        // The only null here is "there is no core", and it is checked before the call rather than after it. A null that
+        // meant "I asked and could not read the answer" would send the caller down its own path, which is the second
+        // writer this port exists to remove - and it is how a phone's instruction was once consumed by the core while the
+        // host told the agent nothing was waiting.
         if (!IsConfigured) return null;
         var answer = CallAsync(tool, arguments).GetAwaiter().GetResult();
-        if (answer.Ok) return "{\"ok\":true,\"data\":" + (answer.Data?.ToJsonString() ?? "{}") + "}";
-        return "{\"ok\":false,\"error\":" +
-               System.Text.Json.JsonSerializer.Serialize(answer.Error ?? "the core refused the call") + "}";
+        if (!answer.Ok)
+            return "{\"ok\":false,\"error\":" +
+                   System.Text.Json.JsonSerializer.Serialize(answer.Error ?? "the core refused the call") + "}";
+        // An ok with nothing in it is not an empty answer, it is an answer this door could not read. Saying so loudly is
+        // the whole point: an empty success is indistinguishable from a real one at every layer above this line.
+        if (answer.Data is null)
+            return "{\"ok\":false,\"error\":" + System.Text.Json.JsonSerializer.Serialize(
+                "the core answered " + tool + " with nothing this door could read") + "}";
+        return "{\"ok\":true,\"data\":" + answer.Data.ToJsonString() + "}";
     }
 
     /// <summary>
