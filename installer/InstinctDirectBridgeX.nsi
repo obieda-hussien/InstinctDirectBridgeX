@@ -51,6 +51,28 @@ ${StrStr}
   !define OMNI_DIR ""
 !endif
 
+; Every stage, one line, in a file that survives the run - silent included.
+;
+; A silent install with no record is unfalsifiable. Three silent runs on the owner's machine stopped the bridge,
+; installed nothing, never exited and left nothing to read: no window, no error file, no exit code. Whatever the
+; cause was, the next run has to say where it stopped, and this is how.
+!define INSTALL_LOG "$TEMP\InstinctDirectBridgeX-install.log"
+
+Function LogLine
+  Exch $0
+  Push $1
+  FileOpen $1 "${INSTALL_LOG}" a
+  FileWrite $1 "$0$\r$\n"
+  FileClose $1
+  Pop $1
+  Pop $0
+FunctionEnd
+
+!macro Log TEXT
+  Push "${TEXT}"
+  Call LogLine
+!macroend
+
 ; Stop a process and prove it stopped. taskkill returns 128 when the process was not running, which
 ; is the normal case on a first install; anything else, or a process still listed afterwards, means
 ; the copy would silently leave the old binary in place, so the install stops before touching
@@ -59,16 +81,17 @@ ${StrStr}
   ; /t kills the process tree. The OmniLink sidecar is a java process the bridge starts, so without the
   ; tree it outlives a bridge killed by image name and keeps the old jar and runtime open while the new
   ; files are copied.
-  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /f /t /im "${IMAGENAME}"'
+  nsExec::ExecToStack /TIMEOUT=20000 '"$SYSDIR\taskkill.exe" /f /t /im "${IMAGENAME}"'
   Pop $R9
   Pop $R8
+  !insertmacro Log "taskkill ${IMAGENAME}: exit $R9"
   Sleep 400
-  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /fi "IMAGENAME eq ${IMAGENAME}" /nh'
+  nsExec::ExecToStack /TIMEOUT=15000 '"$SYSDIR\tasklist.exe" /fi "IMAGENAME eq ${IMAGENAME}" /nh'
   Pop $R9
   Pop $R8
   ${StrStr} $R7 $R8 "${IMAGENAME}"
   ${If} $R7 != ""
-    Push "${FRIENDLY} (${IMAGENAME}) is still running and could not be closed.$\r$\n$\r$\nClose it, then run this installer again. Nothing has been changed."
+    Push "${FRIENDLY} (${IMAGENAME}) is still running and could not be closed.$\r$\n$\r$\nIf it is running as administrator, an installer started normally cannot close it: close it by hand, or start this installer as administrator. Nothing has been changed."
     Call FailInstall
   ${EndIf}
 !macroend
@@ -78,6 +101,9 @@ ${StrStr}
 ; hang an unattended run, so the message goes to a file and the process exits non-zero instead.
 Function FailInstall
   Exch $0
+  Push $0
+  Call LogLine
+  Pop $0
   IfSilent silent_failure
     MessageBox MB_ICONSTOP|MB_OK "$0"
     Abort
@@ -155,6 +181,11 @@ SetCompressor /SOLID zlib
 !insertmacro MUI_LANGUAGE "English"
 
 Section "Bridge" SecBridge
+  StrCpy $R0 "interactive"
+  IfSilent 0 +2
+  StrCpy $R0 "silent"
+  !insertmacro Log "=== install ${VERSION} starting, $R0, from $EXEDIR ==="
+
   ; Upgrade in place. If an earlier version is registered, install over that same directory instead
   ; of creating a second copy somewhere else, so one installer run replaces the old build.
   ReadRegStr $0 HKCU "Software\InstinctDirectBridgeX" "InstallDir"
@@ -198,6 +229,7 @@ Section "Bridge" SecBridge
 
   SetOutPath "$INSTDIR"
 
+  !insertmacro Log "install directory: $INSTDIR"
   SetOverwrite on
   File "${SERVER_EXE}"
   File "${CORE_EXE}"
@@ -218,8 +250,10 @@ Section "Bridge" SecBridge
   ; script is the kind of thing that fails on someone else's machine and not on mine. A non-zero exit here
   ; fails the install loudly, because a browser card that never turns green is worse than an install that says
   ; what went wrong.
-  nsExec::ExecToLog '"$INSTDIR\InstinctBridgeX.exe" --register-browser-host'
+  !insertmacro Log "registering the browser half"
+  nsExec::ExecToLog /TIMEOUT=60000 '"$INSTDIR\InstinctBridgeX.exe" --register-browser-host'
   Pop $0
+  !insertmacro Log "browser half registration: exit $0"
   ${If} $0 != 0
     Push "Installation incomplete.$\r$\n$\r$\nThe browser half could not be registered (exit code $0). The bridge itself is installed and will run; the browser extension will not be able to reach it. Run this installer again, and if it fails the same way, the log above says why."
     Call FailInstall
@@ -264,6 +298,7 @@ Section "Bridge" SecBridge
     SetOutPath "$INSTDIR"
   !endif
 
+  !insertmacro Log "files copied"
   ; Prove the copy, file by file, before anything is registered or a shortcut points at it.
   Push "InstinctBridgeX.exe"
   Call VerifyShippedBinary
@@ -319,6 +354,7 @@ Section "Bridge" SecBridge
   ${If} $R4 == "1"
     Exec '"$INSTDIR\InstinctBridgeXDashboard.exe"'
   ${EndIf}
+  !insertmacro Log "=== install ${VERSION} complete; restarted bridge=$R5 dashboard=$R4 ==="
 SectionEnd
 
 Section "Uninstall"
@@ -343,7 +379,7 @@ Section "Uninstall"
   ; The browser half goes first, while the executable that knows how to unregister it is still on disk. Doing
   ; this after the deletes would leave a manifest pointing at a program that is no longer there, and Chrome
   ; would keep starting a host that cannot exist.
-  nsExec::ExecToLog '"$INSTDIR\InstinctBridgeX.exe" --unregister-browser-host'
+  nsExec::ExecToLog /TIMEOUT=60000 '"$INSTDIR\InstinctBridgeX.exe" --unregister-browser-host'
   Delete "$INSTDIR\com.instinct.bridge.json"
   RMDir /r "$INSTDIR\browser-extension"
 

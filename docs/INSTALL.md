@@ -39,6 +39,13 @@ InstinctDirectBridgeX-<version>-setup.exe /S
   when the installer leaves, in the same order the guide gives: the bridge first, then the dashboard. If
   nothing was running, nothing is started - an installer that launches what nobody asked for is its own
   surprise.
+- **If a silent install does nothing, read its log.** The installer writes every stage to
+  `%TEMP%\InstinctDirectBridgeX-install.log` (it did not in earlier builds), and a failure writes its reason
+  to `%TEMP%\InstinctDirectBridgeX-install-error.txt` and exits non-zero. The last line of the log is where
+  it stopped.
+- **A bridge running as administrator cannot be closed by an installer that is not.** Windows refuses the
+  stop, and the installer now says so and exits instead of carrying on into a copy it cannot finish. Close the
+  bridge by hand, or run the installer as administrator, then run it again.
 - **Coming back after a restart is a separate switch**, off by default: *Start with Windows* in the dashboard,
   or from a command line `InstinctBridgeX.exe --register-startup` (`--startup-status` reads it,
   `--unregister-startup` removes it). It starts the bridge at sign-in and nothing else; the tunnel keeps its
