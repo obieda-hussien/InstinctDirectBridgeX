@@ -98,6 +98,40 @@ has the core token.
 Until that exists, the delegation would work for five minutes after a rotation and then stop, which is the kind of bug
 that looks like an intermittent tunnel problem and gets blamed on the provider.
 
+## Done: TunnelService is deleted
+
+The host no longer has a tunnel implementation. `TunnelService`, `TunnelSupervisor`, `TunnelProbe`, `NgrokProvider` and
+the provider factory are gone, with the tests that covered them; their rules live in the core now, with tests of their own
+(`a_supervisor_starts_reads_and_confirms_a_stop`, `a_stop_that_cannot_be_confirmed_is_a_failure_and_says_so`,
+`a_turn_of_the_watch_closes_a_tunnel_that_has_been_open_too_long`, `the_job_object_holds_a_child_on_windows`).
+
+What the host kept: `TunnelState` as its cached view of the core's answer, `TunnelMemory` for the last public address the
+window shows when nothing is running, `TunnelAutoConnect` for the flag the dashboard reads, and the installer's download
+of the agent. What the host can no longer do is start a client itself - which is the point: one owner of the public
+address, and it is the core.
+
+The `tunnel` workflow job now builds the core and copies it beside the host, because that job is the one that proves the
+start, the stop and the kill switch against a real public address, and after this it is proving the core's.
+
+## What is left before TunnelService can be deleted
+
+The delegation is in: the six state fields and both commands are the core's. The class itself is still constructed, for
+the facts about the machine that the dashboard also shows. Before it goes, those have to have a home:
+
+| What the dashboard reads | Where it goes |
+|---|---|
+| `Provider` | the core's status already names it |
+| `ClientFound`, `AgentPath` | the core resolves the client, so its status reports whether it found one and where. The host stops looking: two lookups in the host's order is two answers to one question |
+| `TokenConfigured` | stays the host's: it is one `SecretStore.Exists` on a path the host owns |
+| `ConfigurationHint` | stays the host's: a sentence about what to do when the token is missing |
+| `LastKnownAddress` | the host records the address from each successful start it relays. It is a convenience, and dropping it would be a small regression in the window for no gain |
+| `AgentVersion` | stays the host's: it is the version the installer pins, not something the core knows |
+
+So the deletion commit is: add `clientFound` and `clientPath` to the core's status, read them in the host's route, move
+`LastKnownAddress` to a record the route writes on a successful start, then delete `TunnelService`, `TunnelSupervisor`, the
+two provider classes and `NgrokAgentInstaller`'s runtime half - keeping the installer's download path, which is how an
+owner without a client gets one.
+
 ## What has to be proven at each step
 
 - **The kill switch.** Kill the core process outright and assert the tunnel client is gone and the public address stops

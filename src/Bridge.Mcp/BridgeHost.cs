@@ -205,10 +205,9 @@ public static class BridgeHost
         builder.Services.AddSingleton(options.Network);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TunnelState>();
-        builder.Services.AddSingleton<Bridge.Mcp.Runtime.Tunnels.ITunnelProvider>(
-            _ => Bridge.Mcp.Runtime.Tunnels.TunnelProviderFactory.Create(options));
-        builder.Services.AddSingleton<TunnelService>();
-        builder.Services.AddHostedService<TunnelSupervisor>();
+        // No TunnelService and no TunnelSupervisor: the tunnel is the core's now - it holds the client, the kill-on-close
+        // guard and the health watch. The host keeps TunnelState as the cached view the window and the phone page read,
+        // and it is refreshed from the core's answer on every poll.
         // The OmniLink peer. A hosted service, so a sidecar that cannot start leaves the bridge running
         // and shows up as a state in the dashboard instead of an exception here.
         builder.Services.AddSingleton<OmniSidecarHost>();

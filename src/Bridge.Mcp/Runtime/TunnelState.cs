@@ -1,0 +1,70 @@
+namespace Bridge.Mcp.Runtime;
+
+/// <summary>
+/// What the dashboard, the phone page and the rate limiter need to know about the tunnel, in one place.
+///
+/// The tunnel itself is the core's now - the client, the kill-on-close guard, the health watch and the stop that is only
+/// confirmed when the public address stops answering. This is the host's cached view of that answer: it is refreshed from
+/// the core on every poll of /admin/tunnel and on both commands, and it is what the phone page reads when it decides
+/// whether to offer the tunnel's address.
+/// </summary>
+public sealed class TunnelState
+{
+    private readonly object _gate = new();
+    private bool _running;
+    private string? _url;
+    private DateTimeOffset? _startedAt;
+    private string? _lastError;
+
+    public bool IsRunning { get { lock (_gate) return _running; } }
+    public string? PublicUrl { get { lock (_gate) return _url; } }
+    public DateTimeOffset? StartedAt { get { lock (_gate) return _startedAt; } }
+    public string? LastError { get { lock (_gate) return _lastError; } }
+
+    public void MarkStarted(string url)
+    {
+        lock (_gate) { _running = true; _url = url; _startedAt = DateTimeOffset.UtcNow; _lastError = null; _reachable = true; }
+    }
+
+    public void MarkStopped(string? error = null)
+    {
+        lock (_gate) { _running = false; _url = null; _startedAt = null; _lastError = error; }
+    }
+
+    public void MarkError(string error)
+    {
+        lock (_gate) { _running = false; _url = null; _startedAt = null; _lastError = error; }
+    }
+
+    private bool _crashGuard = true;
+    private bool _reachable = true;
+
+    /// <summary>False when the client could not be placed in a kill-on-close job: a crash would leave it up.</summary>
+    public bool CrashGuardActive { get { lock (_gate) return _crashGuard; } }
+
+    /// <summary>False when the periodic check found the public address not answering.</summary>
+    public bool Reachable { get { lock (_gate) return _reachable; } }
+
+    public void SetCrashGuard(bool active) { lock (_gate) _crashGuard = active; }
+
+    public void MarkReachable()
+    {
+        lock (_gate) { _reachable = true; }
+    }
+
+    public void MarkUnreachable(string reason)
+    {
+        lock (_gate) { _reachable = false; _lastError = reason; }
+    }
+}
+
+/// <summary>
+/// Runs the outbound tunnel client as a child process and owns its lifetime.
+///
+/// Outbound only: the bridge still binds 127.0.0.1 and nothing about how it listens changes. The
+/// tunnel is the only thing that leaves the machine, and when it dies the bridge is simply
+/// unreachable from outside while continuing to work locally.
+///
+/// The origin hop is verified, not skipped: the tunnel client is pointed at the bridge's own
+/// certificate as its CA pool, and the certificate is issued as its own root so that works.
+/// </summary>

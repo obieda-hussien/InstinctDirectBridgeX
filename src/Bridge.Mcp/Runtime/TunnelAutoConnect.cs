@@ -5,7 +5,7 @@ namespace Bridge.Mcp.Runtime;
 /// <summary>
 /// "Bring the tunnel back up on its own after a restart", stored as a file rather than a database row.
 ///
-/// Two reasons for the file. It is read by <see cref="TunnelSupervisor"/> while the host is starting,
+/// Two reasons for the file. It is read while the host is starting,
 /// before anything has opened the database, and a flag that decides whether this machine goes on the
 /// internet should not depend on a successful migration. And it is the one piece of tunnel state a
 /// person may need to fix by hand on a machine they cannot start the window on: delete the file and the

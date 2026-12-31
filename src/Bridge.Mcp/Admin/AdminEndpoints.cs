@@ -22,6 +22,14 @@ namespace Bridge.Mcp.Admin;
 /// </summary>
 public static class AdminEndpoints
 {
+    /// <summary>Which tunnel client this build would run. The config decides; the core is the one that starts it.</summary>
+    private static string ProviderName(BridgeOptions options) =>
+        string.IsNullOrWhiteSpace(options.Tunnel.Provider) ? "ngrok" : options.Tunnel.Provider.Trim().ToLowerInvariant();
+
+    /// <summary>Whether the authtoken is stored. The token itself never leaves the store.</summary>
+    private static bool TokenConfigured(BridgeOptions options) =>
+        Bridge.Core.Security.SecretStore.Exists(Path.Combine(options.DataDirectory, "secrets", "ngrok.authtoken"));
+
     private static object MobileStatus(BridgeOptions options, TunnelState tunnel)
     {
         var now = DateTimeOffset.UtcNow;
@@ -630,7 +638,6 @@ public static class AdminEndpoints
 
         group.MapGet("/tunnel", async () =>
         {
-            var tunnel = app.Services.GetRequiredService<TunnelService>();
             var state = app.Services.GetRequiredService<TunnelState>();
             // The tunnel's own state is the core's now: it holds the client, the guard and the health watch. The host keeps
             // this route and the twenty fields around it, because most of them describe the machine rather than the tunnel -
@@ -645,8 +652,8 @@ public static class AdminEndpoints
             // Which client, and where: the core resolves it now, so the host reads its answer rather than looking again in
             // its own order - two lookups is two answers to one question, and the one the tunnel actually starts is the
             // core's.
-            bool clientFound = tunnel.ClientAvailable;
-            string? agentPath = tunnel.ClientPath;
+            bool clientFound = false;
+            string? agentPath = null;
             if (coreTunnel is { IsConfigured: true })
             {
                 var answer = await coreTunnel.StatusAsync();
@@ -694,12 +701,12 @@ public static class AdminEndpoints
                 ClientFound = clientFound,
                 AgentPath = agentPath,
                 AutoConnect = TunnelAutoConnect.Read(options.DataDirectory),
-                Provider = tunnel.ProviderName,
+                Provider = ProviderName(options),
                 ConfiguredHostname = string.IsNullOrWhiteSpace(options.Tunnel.PublicHostname) ? null : options.Tunnel.PublicHostname,
-                LastKnownAddress = tunnel.LastKnownAddress,
+                LastKnownAddress = Bridge.Mcp.Runtime.TunnelMemory.LastKnownAddress(options),
                 AgentVersion = Bridge.Mcp.Runtime.Tunnels.NgrokAgentInstaller.PinnedVersion,
-                TokenConfigured = tunnel.IsConfigured,
-                ConfigurationHint = tunnel.IsConfigured ? null : tunnel.ConfigurationHint,
+                TokenConfigured = TokenConfigured(options),
+                ConfigurationHint = TokenConfigured(options) ? null : "No ngrok authtoken is stored. Paste one from your ngrok account (dashboard.ngrok.com, Your Authtoken) into the Internet Access tab. Without it the tunnel cannot start.",
                 CertificateThumbprint = thumbprint,
                 ReachableFromInternet = running && publicUrl is not null,
                 CrashGuardActive = crashGuard,
@@ -774,8 +781,7 @@ public static class AdminEndpoints
             var path = Path.Combine(options.DataDirectory, "secrets", "ngrok.authtoken");
             Bridge.Core.Security.SecretStore.Write(path, token);
             audit.Record("dashboard", "tunnel_token", "accepted", detail: "an authtoken was stored, encrypted");
-            var tunnel = app.Services.GetRequiredService<TunnelService>();
-            return Results.Json(new { configured = true, provider = tunnel.ProviderName });
+            return Results.Json(new { configured = true, provider = ProviderName(options) });
         });
 
         group.MapPost("/tunnel/token/clear", () =>
@@ -858,13 +864,17 @@ public static class AdminEndpoints
                     AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) });
             }
 
-            var tunnel = app.Services.GetRequiredService<TunnelService>();
-            var (ok, url2, error) = await tunnel.StartAsync(CancellationToken.None);
+            return Results.Json(new
+            {
+                Ok = false,
+                PublicUrl = (string?)null,
+                Error = "the Rust core is not running, so the tunnel cannot be started: the tunnel is served by the core",
+                AutoConnect = TunnelAutoConnect.Read(options.DataDirectory)
+            }, statusCode: 503);
             // Connecting is one decision about one session of exposure. It used to also record "reconnect me
             // after a restart", which is how a public address came back with nobody at the keyboard; that
             // record is no longer written here, and nothing reads it to start anything.
-            return Results.Json(new { Ok = ok, PublicUrl = url2, Error = error, AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) },
-                statusCode: ok ? 200 : 502);
+            return Results.Json(new { Ok = false, PublicUrl = (string?)null, Error = "unreachable", AutoConnect = false }, statusCode: 503);
         });
 
         // Start with Windows: a per-user Run value, off until the owner ticks the box. It launches the
@@ -929,19 +939,14 @@ public static class AdminEndpoints
                 }, statusCode: okNow ? 200 : 500);
             }
 
-            var tunnel = app.Services.GetRequiredService<TunnelService>();
-            var (ok, error) = await tunnel.StopAsync(CancellationToken.None);
-            var state = app.Services.GetRequiredService<TunnelState>();
             return Results.Json(new
             {
-                Ok = ok,
-                Error = error,
-                Running = state.IsRunning,
-                PublicUrl = state.PublicUrl,
-                Note = ok
-                    ? "the tunnel client was killed and the public address no longer answers"
-                    : "the stop could not be confirmed - treat this machine as still exposed"
-            }, statusCode: ok ? 200 : 500);
+                Ok = false,
+                Error = "the Rust core is not running, so the stop cannot be confirmed - treat this machine as still exposed",
+                Running = (bool?)null,
+                PublicUrl = (string?)null,
+                Note = "the stop could not be confirmed - treat this machine as still exposed"
+            }, statusCode: 503);
         });
 
         group.MapGet("/health", () =>
