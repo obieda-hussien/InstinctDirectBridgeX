@@ -381,6 +381,36 @@ impl Oauth {
         self.issue(&client_id, SCOPE, Some(&family), now)
     }
 
+    /// Narrows what a client may do. Two values, because a third ("writes without asking") would widen what a client can
+    /// do, and that is the owner's decision rather than a default to inherit.
+    pub fn set_client_access(&self, client_id: &str, access: &str, _now: i64) -> Result<bool, String> {
+        let value = access.trim().to_lowercase();
+        if value != "ask" && value != "read-only" {
+            return Err("a client is either read-only or reads and asks".to_string());
+        }
+        let connection = self.db.open(true)?;
+        let changed = connection
+            .execute(
+                "UPDATE oauth_client SET access = ?1 WHERE client_id = ?2",
+                rusqlite::params![value, client_id],
+            )
+            .map_err(|error| format!("the client could not be narrowed: {}", error))?;
+        Ok(changed > 0)
+    }
+
+    /// Notes that a client was seen, so a card can say when rather than only that.
+    pub fn touch_client(&self, client_id: &str, now: i64) {
+        if client_id.trim().is_empty() {
+            return;
+        }
+        if let Ok(connection) = self.db.open(true) {
+            let _ = connection.execute(
+                "UPDATE oauth_client SET last_seen_at = ?1 WHERE client_id = ?2",
+                rusqlite::params![iso(now), client_id],
+            );
+        }
+    }
+
     fn client(&self, client_id: &str) -> Result<Option<ClientRow>, String> {
         let connection = self.db.open(true)?;
         let row = connection
@@ -530,6 +560,20 @@ mod tests {
     }
 
     const VERIFIER: &str = "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    #[test]
+    fn access_is_two_values_and_narrowing_a_client_sticks() {
+        let db = database();
+        client(&db, "client-a", "https://example.test/cb");
+        let oauth = Oauth::new(db);
+        assert!(oauth.set_client_access("client-a", "read-only", 1_000).unwrap());
+        assert!(oauth
+            .set_client_access("client-a", "write", 1_000)
+            .unwrap_err()
+            .contains("read-only or reads and asks"));
+        assert!(!oauth.set_client_access("nobody", "ask", 1_000).unwrap());
+        oauth.touch_client("client-a", 1_000);
+    }
 
     #[test]
     fn a_registered_client_gets_an_id_and_an_unusable_redirect_is_refused() {

@@ -75,6 +75,7 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/core/oauth/validate", name: "core.oauth.validate" },
     Route { method: "POST", pattern: "/core/oauth/revoke", name: "core.oauth.revoke" },
     Route { method: "POST", pattern: "/core/oauth/client/revoke", name: "core.oauth.client.revoke" },
+    Route { method: "POST", pattern: "/core/oauth/client/access", name: "core.oauth.client.access" },
     Route { method: "GET", pattern: "/m/pair", name: "mobile.pair" },
     Route { method: "POST", pattern: "/m/pair", name: "mobile.pair.redeem" },
     Route { method: "GET", pattern: "/m/pair/{code}", name: "mobile.pair.code" },

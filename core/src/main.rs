@@ -619,6 +619,20 @@ fn handle<S: Read + Write>(
             let revoked = oauth.revoke(&token, bridge_core::time::now());
             return reply(&mut stream, 200, &format!("{{\"ok\":true,\"revoked\":{}}}", revoked));
         }
+        Some("core.oauth.client.access") => {
+            let client = json::field(&body, "client").unwrap_or_default();
+            let access = json::field(&body, "access").unwrap_or_default();
+            let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
+            match oauth.set_client_access(&client, &access, bridge_core::time::now()) {
+                Ok(true) => return reply(&mut stream, 200, &format!("{{\"ok\":true,\"access\":{}}}", json::quote(&access))),
+                Ok(false) => {
+                    return reply(&mut stream, 404, "{\"ok\":false,\"error\":\"no such client\"}")
+                }
+                Err(refusal) => {
+                    return reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)))
+                }
+            }
+        }
         Some("core.oauth.client.revoke") => {
             let client = json::field(&body, "client").unwrap_or_default();
             let oauth = bridge_core::oauth::Oauth::new(bridge_core::db::Db::at(chat::Store::default_path()));
