@@ -1304,7 +1304,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 Replace(Connections, await _api.GetConnectionsAsync());
                 Raise(nameof(NoConnections));
-                await RefreshClientsAsync();
+                // The client list changes when somebody pairs or when the owner revokes, not every fifteen seconds, and
+                // every poll is an admin call the bridge has to rate-limit. Slower than the lists that move on their own.
+                if (_tick % 15 == 0) await RefreshClientsAsync();
                 Replace(Permissions, await _api.GetPermissionsAsync());
                 Replace(Tasks, await _api.GetTasksAsync());
                 Raise(nameof(NoTasks));

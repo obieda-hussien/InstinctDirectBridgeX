@@ -921,8 +921,10 @@ def main():
             except urllib.error.HTTPError as error:
                 # The dashboard is polling the same admin API while this runs. A 429 here is the limit
                 # doing its job, not a dashboard defect: back off once and try again.
-                if error.code == 429 and attempt < 2:
-                    time.sleep(5)
+                if error.code == 429 and attempt < 3:
+                    # The window refills on a clock, not on the first retry: two attempts five seconds apart can both
+                    # land inside the same exhausted minute, which is how this crashed a run.
+                    time.sleep(10)
                     return admin_post(path, body, attempt + 1)
                 raise
 
