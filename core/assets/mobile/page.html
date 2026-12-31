@@ -140,7 +140,17 @@ background-size:220% 100%}
     });
   }
 
+  // The line the page says about itself, kept so a redraw can put it back.
+  //
+  // Every five seconds the page fetches the sealed payload again and swaps it in, and that payload carries its
+  // own copy of this line - so a sentence written once at startup was wiped by the next redraw and the phone sat
+  // on "checking this browser for a signing key" for ever while the page underneath worked. The test that waits
+  // for this line is what caught it; the fix is that the page remembers what it last said and says it again
+  // after every draw.
+  var lastStatus = null;
+
   function say(text) {
+    lastStatus = text;
     var status = document.getElementById('key-state');
     if (status) { status.textContent = text; }
   }
@@ -323,6 +333,8 @@ background-size:220% 100%}
     // once at startup ran before the card was on the page and left the line saying "checking this
     // browser" for ever - which the browser test caught.
     paintNotifyState();
+    // Said again, because the payload that just landed brought its own copy of this line with it.
+    if (lastStatus) { say(lastStatus); }
     // The header's height is what the section bar has to clear, and it depends on the phone's own font
     // metrics: 58 pixels was 15 short on the runner. Measured after every draw, because a heading that
     // wraps changes it. The stylesheet keeps 73 as the fallback for the first paint.
