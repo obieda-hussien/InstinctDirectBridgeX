@@ -97,10 +97,11 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                    <Button Content="Start the bridge" Command="{Binding StartBridgeCommand}"
-                                            Visibility="{Binding IsOffline, Converter={StaticResource BoolToVis}}" />
-                                    <Button Content="Pairing &amp; access" Command="{Binding OpenPairingCommand}"
-                                            Margin="8,0,0,0" />
+                                    <!-- No Start button here: the launcher card above appears exactly when the bridge is
+                                         not running, and it knows whether this build even carries a host to start. A
+                                         second button with the same label was enabled while there was nothing to
+                                         start, which is worse than no button at all. -->
+                                    <Button Content="Pairing &amp; access" Command="{Binding OpenPairingCommand}" />
                                     <Button Content="Internet access" Command="{Binding OpenInternetAccessCommand}"
                                             Margin="8,0,0,0" />
                                 </StackPanel>
