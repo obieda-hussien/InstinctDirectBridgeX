@@ -25,6 +25,11 @@
     "format", "wipe", "truncate", "remove-item", "clear-content", "remove", "trash", "-delete"
   ],
   "destructive_tokens": ["-delete"],
+  "destructive_verbs": [
+    "delete", "remove", "rm", "uninstall", "format", "truncate", "wipe", "purge",
+    "kill", "terminate", "revoke", "reset"
+  ],
+  "not_destructive_compounds": ["kill_switch", "killswitch"],
   "known_verbs": [
     "dir", "ls", "cd", "pwd", "echo", "printf", "type", "cat", "more", "head", "tail", "less", "find",
     "findstr", "grep", "rg", "sed", "awk", "sort", "uniq", "wc", "cut", "tr", "tee", "jq", "xargs",

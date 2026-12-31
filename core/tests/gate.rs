@@ -55,6 +55,25 @@ fn a_launcher_is_looked_through_to_the_verb_behind_it() {
 }
 
 #[test]
+fn a_name_that_says_it_destroys_asks() {
+    // The gate file's own list did not name filesystem.delete - the rule reads names instead, which is why this test
+    // exists: a delete is a delete whatever list somebody remembered to update.
+    assert!(asks("filesystem.delete", None));
+    assert!(asks("process.kill", None));
+    assert!(asks("network.port_map_remove", None));
+    // A compound that contains a destructive verb but names a safety feature is not a destruction.
+    assert!(!asks("network.kill_switch", None));
+}
+
+#[test]
+fn every_verb_in_the_shared_file_makes_a_name_destructive() {
+    for verb in bridge_core::registry::json_array(bridge_core::gate::the_file(), "destructive_verbs") {
+        assert!(bridge_core::gate::destructive_name(&format!("filesystem.{}", verb)), "{} should ask", verb);
+        assert!(bridge_core::gate::destructive_name(&format!("filesystem.{}_thing", verb)));
+    }
+}
+
+#[test]
 fn the_two_lists_never_name_the_same_tool() {
     let always = bridge_core::gate::always_confirm();
     let never = bridge_core::gate::never_confirm();

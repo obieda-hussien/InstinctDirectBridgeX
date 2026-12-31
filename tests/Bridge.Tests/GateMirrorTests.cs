@@ -12,12 +12,15 @@ namespace Bridge.Tests;
 /// </summary>
 public sealed class GateMirrorTests
 {
+    private static JsonDocument MirrorFile() =>
+        JsonDocument.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "core", "registry", "gate.json")));
+
+    private static List<string> Names(JsonDocument document, string name) =>
+        document.RootElement.GetProperty(name).EnumerateArray().Select(item => item.GetString()!).ToList();
+
     private static (List<string> Always, List<string> Never, List<string> Destructive) Mirror()
     {
-        var path = Path.Combine(RepositoryRoot(), "core", "registry", "gate.json");
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        static List<string> Names(JsonDocument document, string name) =>
-            document.RootElement.GetProperty(name).EnumerateArray().Select(item => item.GetString()!).ToList();
+        using var document = MirrorFile();
         return (Names(document, "always_confirm"), Names(document, "never_confirm"), Names(document, "destructive_commands"));
     }
 
@@ -49,6 +52,33 @@ public sealed class GateMirrorTests
             Assert.True(ConfirmationGate.DestructiveCommand(verb + " something.txt"),
                 "the shared gate file calls " + verb + " destructive and this host does not");
         }
+    }
+
+    [Fact]
+    public void A_name_that_says_it_destroys_is_destructive_here_too()
+    {
+        // The list was not enough: filesystem.delete was never in always_confirm, and the host covered it with a rule
+        // that reads the tool's name. A core that only read the list would have let a delete through without a
+        // question, so the rule is ported and both sides read the same verbs.
+        using var document = MirrorFile();
+        foreach (var verb in Names(document, "destructive_verbs"))
+        {
+            Assert.True(DestructiveGate.IsDestructive("filesystem." + verb), verb + " should be destructive here");
+            Assert.True(ConfirmationGate.NeedsConfirmation("filesystem." + verb), verb + " should ask here");
+        }
+        foreach (var compound in Names(document, "not_destructive_compounds"))
+            Assert.False(DestructiveGate.IsDestructive("network." + compound), compound + " is a safety feature, not a destruction");
+    }
+
+    [Fact]
+    public void No_tool_the_shared_file_says_never_asks_has_a_destructive_name()
+    {
+        // The two rules have to agree about the same tool: an entry in never_confirm whose name says "delete" is a
+        // contradiction, and whichever rule ran first would win by accident.
+        using var document = MirrorFile();
+        var never = Names(document, "never_confirm");
+        var wrong = never.Where(tool => DestructiveGate.IsDestructive(tool)).ToList();
+        Assert.True(wrong.Count == 0, "these are in never_confirm and their name says they destroy: " + string.Join(", ", wrong));
     }
 
     private static string RepositoryRoot()

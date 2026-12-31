@@ -23,6 +23,11 @@ pub enum Decision {
 
 const GATE: &str = include_str!("../registry/gate.json");
 
+/// The shared file, for the tests that check a rule against the list it was built from.
+pub fn the_file() -> &'static str {
+    GATE
+}
+
 fn list(name: &str) -> Vec<String> {
     json_array(GATE, name)
 }
@@ -49,6 +54,26 @@ fn known_verbs() -> Vec<String> {
     list("known_verbs")
 }
 
+/// True when the tool's name says it destroys something. A name is a promise about what a call does, and this is the
+/// rule that reads it: the last segment of the tool name, matched against the verbs in the shared file - except for the
+/// compounds that contain a destructive verb but name a safety feature, because treating the tunnel's kill switch as a
+/// delete would refuse the one call a frightened owner is most likely to make.
+pub fn destructive_name(tool: &str) -> bool {
+    let lower = tool.to_ascii_lowercase();
+    let last = match lower.rfind('.') {
+        Some(at) => &lower[at + 1..],
+        None => lower.as_str(),
+    };
+    if list("not_destructive_compounds").iter().any(|word| last.contains(word.as_str())) {
+        return false;
+    }
+    list("destructive_verbs").iter().any(|verb| {
+        last == verb
+            || last.starts_with(&format!("{}_", verb))
+            || last.ends_with(&format!("_{}", verb))
+    })
+}
+
 /// The decision for a tool call. `command` is the shell line for `shell.run` and is ignored for everything else.
 pub fn decide(tool: &str, command: Option<&str>) -> Decision {
     if never_confirm().iter().any(|name| name == tool) {
@@ -56,6 +81,9 @@ pub fn decide(tool: &str, command: Option<&str>) -> Decision {
     }
     if always_confirm().iter().any(|name| name == tool) {
         return Decision::Ask(format!("{} changes something on this machine", tool));
+    }
+    if destructive_name(tool) {
+        return Decision::Ask(format!("{} destroys something", tool));
     }
     if tool == "shell.run" {
         return decide_shell(command.unwrap_or(""));
