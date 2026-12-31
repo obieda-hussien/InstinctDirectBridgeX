@@ -540,8 +540,24 @@ jobs:
           Remove-Item -Recurse -Force $install -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 
+          # The previous build is the fixture, and 1.21.0's silent installer hangs on a file it cannot replace: NSIS
+          # shows its "Error opening file for writing" dialog, which in silent mode has nowhere to appear and waits for
+          # ever. That is the defect this build fixes, so the fixture cannot be installed over a running bridge - stop
+          # whatever an earlier step left behind first. The new installer is tested over a running bridge further down,
+          # which is the case that matters.
+          foreach ($image in @("InstinctBridgeX.exe", "InstinctBridgeXDashboard.exe", "bridge-core.exe")) {
+            & taskkill.exe /f /t /im $image 2>$null | Out-Null
+          }
+          Start-Sleep -Seconds 2
+
           Say "== install the previous build =="
-          Start-Process -FilePath $previous -ArgumentList "/S" -Wait
+          try {
+            $fixture = Start-Process -FilePath $previous -ArgumentList "/S" -Wait -PassThru
+            Say ("  fixture installer exit code: " + $fixture.ExitCode)
+          } catch {
+            Say ("  the fixture installer never returned: " + $_.Exception.Message)
+            throw
+          }
           Check (Test-Path $install) "the previous build installed"
           $oldHost = Join-Path $install "InstinctBridgeX.exe"
           $oldHash = (Get-FileHash $oldHost -Algorithm SHA256).Hash.ToLower()
