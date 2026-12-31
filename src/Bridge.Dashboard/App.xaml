@@ -129,6 +129,74 @@
             </Setter>
         </Style>
 
+        <!-- The inputs. WPF's stock text box is white chrome whatever the window is: on this one it was a white
+             slab under a dark composer, which reads as a field somebody forgot to style. The template honours
+             Background and BorderBrush, so setters are enough here - no hand-written template, no lost behaviour. -->
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource FieldBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="{DynamicResource PadControl}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentCyan}" />
+            <Setter Property="FontFamily" Value="{DynamicResource FontUi}" />
+            <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="{DynamicResource FieldBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="{DynamicResource PadControl}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="FontFamily" Value="{DynamicResource FontUi}" />
+            <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <!-- The checkbox, spelled out: the stock one draws a white system square on a dark window, which is legible
+             and foreign. Box, tick, and a focus ring - the three states a checkbox has. -->
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="FontFamily" Value="{DynamicResource FontUi}" />
+            <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Grid VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Border x:Name="Box" Width="16" Height="16" CornerRadius="{DynamicResource RadiusSmall}"
+                                        Background="{DynamicResource FieldBackground}"
+                                        BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
+                                        SnapsToDevicePixels="True" />
+                                <Path x:Name="Tick" Data="M 3.5,8.5 L 6.5,11.5 L 12.5,4.5" Stroke="{DynamicResource AppBackground}"
+                                      StrokeThickness="2" Visibility="Collapsed" Stretch="None" />
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentCyan}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentCyan}" />
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentCyan}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource DisabledText}" />
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource DisabledBackground}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource DisabledBorder}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- A list of things to pick from: the conversations, and whatever else grows a list later. The stock
              ListBoxItem paints the system's blue selection on a dark window, so the template is spelled out:
              hover is a lift, selection is the panel colour with the accent down the side. -->

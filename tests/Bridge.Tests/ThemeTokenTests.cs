@@ -186,6 +186,23 @@ public sealed class ThemeTokenTests
             Assert.Contains("x:Key=\"FocusRing\"", File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "Theme", palette)));
     }
 
+    [Fact]
+    public void Every_input_the_window_shows_is_painted_by_the_palette()
+    {
+        // The stock text box is white chrome whatever the window is. That is not a subtle mistake: it was a white
+        // slab under a dark composer, and it read as a field somebody forgot. Each of these controls has a style in
+        // App.xaml, and each style asks the palette for its field colour rather than the system.
+        var app = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Bridge.Dashboard", "App.xaml"));
+        foreach (var target in new[] { "TextBox", "PasswordBox", "CheckBox" })
+        {
+            var style = Regex.Match(app, "<Style TargetType=\"" + target + "\">(.*?)</Style>", RegexOptions.Singleline);
+            Assert.True(style.Success, "no style for " + target + ", so it draws itself");
+            Assert.Contains("DynamicResource", style.Groups[1].Value);
+        }
+        foreach (var token in new[] { "FieldBackground", "TextPrimary", "PanelBorder" })
+            Assert.Contains(token, app);
+    }
+
     private static HashSet<string> Keys(string path) =>
         Regex.Matches(File.ReadAllText(path), "x:Key=\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
 

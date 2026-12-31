@@ -38,6 +38,14 @@ public sealed class ChatThreadRow
         When = DateTimeOffset.TryParse(thread.At, out var at) ? at.ToLocalTime().ToString("MMM d, HH:mm") : "";
     }
 
+    /// <summary>The main thread before anything has been posted into it: a room that exists and is empty.</summary>
+    public ChatThreadRow(string thread)
+    {
+        Thread = thread;
+        Messages = 0;
+        When = "";
+    }
+
     /// <summary>The id the bridge knows the thread by, which is what a post is addressed to.</summary>
     public string Thread { get; }
 
@@ -46,7 +54,7 @@ public sealed class ChatThreadRow
 
     public int Messages { get; }
 
-    public string Summary => Messages == 1 ? "1 message" : Messages + " messages";
+    public string Summary => Messages == 0 ? "nothing yet" : Messages == 1 ? "1 message" : Messages + " messages";
 
     public string When { get; }
 }

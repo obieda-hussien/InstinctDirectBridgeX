@@ -911,6 +911,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             // The list of rooms first, and only rebuilt when it actually changed - a collection that is cleared and
             // refilled on every tick is a list that steals the click somebody was making.
             var threads = chat.Threads.Select(t => new ChatThreadRow(t)).ToList();
+            // An empty store still has the main thread - that is where anything without a room goes - so the list
+            // shows it rather than an empty panel that looks like the feature is missing.
+            if (threads.Count == 0) threads.Add(new ChatThreadRow(Bridge.Core.Data.ChatStore.DefaultThread));
             var sameThreads = threads.Count == ChatThreads.Count
                 && threads.Select(t => (t.Thread, t.Messages, t.When))
                     .SequenceEqual(ChatThreads.Select(t => (t.Thread, t.Messages, t.When)));
