@@ -1,3 +1,41 @@
+# Release notes - v1.21.2
+
+Published 2026-12-31 as tag `v1.21.2`, cut from `main`. Supersedes v1.21.1, which stays published as it was.
+
+## What this one is for
+
+Two phone writes and the first half of the per-client slice: the bridge can now say who is calling, narrow what a
+client may do, and cut one client off without cutting the others.
+
+- **The steering store is the core's.** `/m/steer` wrote `mobile.steering.json` from the host while the agent's own
+  tools read it - one file, two writers, and a stop that lands during a host restart is a stop that disappears. The
+  store lives in the core now (`core/src/steer.rs`), the route is `POST /core/mobile/steer`, and the host keeps what it
+  serves: the session cookie, the same-origin check and the journal row. A core that does not answer says so instead of
+  pretending the note landed.
+- **The push subscription list is the core's.** Same seam, same fix (`core/src/push.rs`, `POST /core/mobile/push`). The
+  refusals - https only, an exact list of push-service hosts, the browser's key shapes, four per device, thirty-two in
+  total - come back as the sentence the page prints, and a core that does not answer is a 503 rather than a phone that
+  believes it is registered and is never woken.
+- **A client is a named thing that may act.** The record now carries kind (remote, local, owner), access (ask, or
+  read-only), when it was revoked and when it was last seen. The migration is additive and silent: a live token whose
+  client id was never written down resolves to one "owner" client called "this machine", so nothing a working
+  connection depends on changes and nothing is asked of the owner.
+- **`/admin/clients`** lists them with live token counts; `/admin/clients/{id}/revoke` cuts one off and reports what it
+  stopped; `/admin/clients/{id}/access` narrows one to read-only and refuses any other word with the sentence.
+- **Revocation stops work that is already past the door.** A token check cannot stop a call that is inside a tool, so
+  every call registers under its client and revoking cancels exactly those. A request that client left waiting for the
+  owner is closed as `revoked` rather than vanishing, so the record says the write did not finish and why, and the
+  confirmations payload now names the client and carries each request's state.
+- **A read-only client reads.** Its writes are refused before the confirmation gate is consulted, in words that name
+  the client. A client whose reach was narrowed and then quietly asks the owner to widen it again is not narrowed.
+- **The refusal a caller sees is a sentence**: a revoked client is told it was revoked, that nothing was run, and to
+  ask for a new pairing code; an expired token is told to refresh. The code stays in its own field for the logs.
+- **The machine's own client.** `POST /admin/clients/local` issues one long-lived pair for the bridge's own machine -
+  thirty days of access, a year of refresh - into `local-client.json` in the data directory, `0600` where the platform
+  has modes, never into a response body or a log. The loopback line is checked on every call, not at issue time.
+
+755 host tests and 176 core tests pass.
+
 # Release notes - v1.21.1
 
 Published 2026-12-31 as tag `v1.21.1`, cut from `main`. Supersedes v1.21.0, which stays published as it was.
