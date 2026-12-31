@@ -32,9 +32,9 @@ These are the numbers the port is worth arguing about:
 
 | | Rust core (Windows) | Rust core (Linux) | .NET host (Windows) |
 |---|---|---|---|
-| Shipped binary | 1,462,272 bytes (1.39 MiB) | 1,632,784 bytes (1.56 MiB) | 40,811,804 bytes (38.9 MiB) in its folder |
-| Startup to first answer | 79 ms | 6 ms | 1,755 ms |
-| Idle memory | 6,128 K | 2,828 K | 93,822,976 bytes (89.5 MiB) |
+| Shipped binary | 1,462,272 bytes (1.39 MiB) | 1,632,784 bytes (1.56 MiB) | 40,811,792 bytes (38.9 MiB) in its folder |
+| Startup to first answer | 76 ms | 5 ms | 1,622 ms |
+| Idle memory | 6,136 K | 2,864 K | 93,642,752 bytes (89.3 MiB) |
 
 The core is about 1/28th of the host's bytes, starts in about a twentieth of its time, and idles at about 1/15th of its
 memory. It is also not doing everything yet: the host still serves the tools that were never in the port order, and the
