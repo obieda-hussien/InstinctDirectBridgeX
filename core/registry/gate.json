@@ -1,0 +1,44 @@
+{
+  "comment": "What the confirmation gate asks about, in one file, so both cores decide the same thing. A tool named here is refused the first time and runs only after the owner approves that exact call. The .NET host and the Rust core both read this; a test on each side fails when its own list stops covering what this one names.",
+  "always_confirm": [
+    "filesystem.write_text",
+    "filesystem.write_base64",
+    "filesystem.move",
+    "filesystem.copy",
+    "filesystem.create_directory",
+    "system.env_set",
+    "system.env_set_machine",
+    "network.port_map_add",
+    "network.port_map_remove",
+    "browser.click",
+    "browser.type",
+    "browser.download"
+  ],
+  "never_confirm": [
+    "network.firewall",
+    "filesystem.read",
+    "filesystem.list",
+    "bridge.status"
+  ],
+  "destructive_commands": [
+    "del", "erase", "rmdir", "rd", "rm", "unlink", "shred", "sdelete", "deltree",
+    "format", "wipe", "truncate", "remove-item", "clear-content", "remove", "trash", "-delete"
+  ],
+  "destructive_tokens": ["-delete"],
+  "known_verbs": [
+    "dir", "ls", "cd", "pwd", "echo", "printf", "type", "cat", "more", "head", "tail", "less", "find",
+    "findstr", "grep", "rg", "sed", "awk", "sort", "uniq", "wc", "cut", "tr", "tee", "jq", "xargs",
+    "select-string", "where", "which", "whoami", "hostname", "ipconfig", "ping", "curl", "wget", "dig",
+    "nslookup", "netstat", "ss", "df", "du", "free", "uname", "uptime", "stat", "file", "diff", "cmp",
+    "git", "dotnet", "python", "python3", "py", "pip", "node", "npx", "npm", "pnpm", "yarn", "deno", "bun",
+    "java", "javac", "mvn", "gradle", "cargo", "rustc", "go", "gcc", "clang", "make", "cmake", "ninja",
+    "winget", "choco", "scoop", "tasklist", "systeminfo", "ver", "set", "env", "export", "source", "date",
+    "time", "cls", "clear", "exit", "sleep", "start-sleep", "wait-process", "stop-process", "taskkill",
+    "docker", "kubectl", "ssh", "scp", "rsync", "tar", "zip", "unzip", "7z", "code", "notepad", "explorer",
+    "get-help", "help", "man", "get-date", "get-childitem", "get-content", "get-process", "get-service",
+    "get-command", "get-item", "get-location", "test-path", "measure-object", "sort-object", "select-object",
+    "where-object", "foreach-object", "format-table", "format-list", "out-string", "out-file", "write-output",
+    "write-host", "resolve-path", "split-path", "join-path", "copy-item", "move-item", "new-item", "mkdir",
+    "md", "touch", "cp", "mv", "ren", "rename", "robocopy", "xcopy"
+  ]
+}

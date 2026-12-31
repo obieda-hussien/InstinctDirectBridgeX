@@ -1,0 +1,61 @@
+using System.Text.Json;
+using Bridge.Mcp.Security;
+using Xunit;
+
+namespace Bridge.Tests;
+
+/// <summary>
+/// The confirmation gate's lists live in <c>core/registry/gate.json</c> so the Rust core and this host cannot decide
+/// differently. This is the host's half of that promise: every tool the file says always asks, this gate asks about,
+/// and every tool it says never asks, this gate lets through. A port that adds a tool to one side and not the other
+/// fails here rather than in front of the owner.
+/// </summary>
+public sealed class GateMirrorTests
+{
+    private static (List<string> Always, List<string> Never, List<string> Destructive) Mirror()
+    {
+        var path = Path.Combine(RepositoryRoot(), "core", "registry", "gate.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        static List<string> Names(JsonDocument document, string name) =>
+            document.RootElement.GetProperty(name).EnumerateArray().Select(item => item.GetString()!).ToList();
+        return (Names(document, "always_confirm"), Names(document, "never_confirm"), Names(document, "destructive_commands"));
+    }
+
+    [Fact]
+    public void Every_tool_the_shared_file_says_asks_is_asked_about_here()
+    {
+        var (always, _, _) = Mirror();
+        Assert.True(always.Count >= 8, "the shared ask list is the product's safety story, not an empty list");
+        var missing = always.Where(tool => !ConfirmationGate.NeedsConfirmation(tool)).ToList();
+        Assert.True(missing.Count == 0,
+            "the shared gate file says these ask, and this host does not ask: " + string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void No_tool_the_shared_file_says_never_asks_is_asked_about_here()
+    {
+        var (_, never, _) = Mirror();
+        var wrong = never.Where(tool => ConfirmationGate.NeedsConfirmation(tool)).ToList();
+        Assert.True(wrong.Count == 0,
+            "the shared gate file says these never ask, and this host asks: " + string.Join(", ", wrong));
+    }
+
+    [Fact]
+    public void A_destructive_command_in_the_shared_file_is_destructive_here()
+    {
+        var (_, _, destructive) = Mirror();
+        foreach (var verb in destructive.Where(verb => verb != "-delete"))
+        {
+            Assert.True(ConfirmationGate.DestructiveCommand(verb + " something.txt"),
+                "the shared gate file calls " + verb + " destructive and this host does not");
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "InstinctDirectBridgeX.slnx")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("the repository root was not found");
+    }
+}

@@ -15,6 +15,10 @@ can tell what is ported from what is planned without reading a diff.
   against it. A tool cannot exist in two shapes.
 - **One tool.** `bridge.status` - what this machine is, and whether the bridge is answering. It is first because it is
   the one every other check needs.
+- **The gate's decision.** `core/src/gate.rs` answers one question for a call - run it now, or refuse it once and ask
+  the owner - from `core/registry/gate.json`, the file the .NET host is tested against too. Seven tests: a write asks,
+  a read never does, a delete asks wherever it appears, a launcher is looked through to the verb behind it, and a line
+  whose effect cannot be read asks.
 - **The split, said out loud.** A tool this core does not carry answers `404 {"error":"not in this core","tool":...}`,
   and a tool registered but not implemented answers `501`. Neither is an empty success: a caller has to be able to tell
   where a call went, or the split is a rumour.
@@ -52,8 +56,9 @@ that has not been measured on the platform it ships to is not a number this docu
 
 ## What this crate deliberately does not have yet
 
-- **The auth, the confirmation gate and the audit journal.** They are the reason the core exists, and they are next:
-  the door has a token today, which is authentication, and nothing that decides what a tool may do.
+- **The pending request, the approval and the journal.** The gate decides; it does not yet store a waiting request,
+  bind an approval to the exact call, or write the entry. That needs a store and it needs the door, and it is next -
+  along with the shared list moving from a file each side reads into a file that generates both sides' code.
 - **MCP.** The host speaks it; this core speaks the HTTP door. The MCP surface comes with the gate, because a tool
   call that bypasses the gate is the one thing this product must never have.
 - **A JSON dependency.** The parser here reads the fields a call carries and nothing else. When a tool needs to read

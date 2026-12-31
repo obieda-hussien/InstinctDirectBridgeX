@@ -58,6 +58,28 @@ fn serde_free_array(values: &[String]) -> String {
     format!("[{}]", items.join(","))
 }
 
+/// A top-level array of strings from a registry file. Small and forgiving: the files are ours, and a test reads the
+/// same arrays back to prove what was parsed.
+pub fn json_array(document: &str, name: &str) -> Vec<String> {
+    let marker = format!("\"{}\"", name);
+    let Some(at) = document.find(&marker) else {
+        return Vec::new();
+    };
+    let rest = &document[at + marker.len()..];
+    let Some(open) = rest.find('[') else {
+        return Vec::new();
+    };
+    let rest = &rest[open..];
+    let Some(close) = rest.find(']') else {
+        return Vec::new();
+    };
+    rest[1..close]
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
 fn after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
     let at = text.find(marker)? + marker.len();
     Some(text[at..].trim_start())
