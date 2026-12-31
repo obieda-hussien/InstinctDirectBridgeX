@@ -5,7 +5,24 @@ using Bridge.Core.Data;
 
 namespace Bridge.Core.Security;
 
-public sealed record OAuthClient(string ClientId, string ClientName, string[] RedirectUris, DateTimeOffset CreatedAt);
+/// <summary>
+/// A client that may act through the bridge. The record is the thing that carries the name a person sees, what kind of
+/// client it is, what it may do and whether it has been revoked - so a card can name who made a call, and revoking one
+/// client is revoking one client.
+/// </summary>
+public sealed record OAuthClient(
+    string ClientId,
+    string ClientName,
+    string[] RedirectUris,
+    DateTimeOffset CreatedAt,
+    string Kind = OAuthService.KindRemote,
+    string Access = OAuthService.AccessAsk,
+    DateTimeOffset? RevokedAt = null,
+    DateTimeOffset? LastSeenAt = null)
+{
+    public bool IsRevoked => RevokedAt is not null;
+    public bool IsReadOnly => string.Equals(Access, OAuthService.AccessReadOnly, StringComparison.Ordinal);
+}
 
 public sealed record TokenResult(string AccessToken, string RefreshToken, int ExpiresIn, string Scope,
     string TokenType = "Bearer", string ClientId = "");
@@ -20,6 +37,22 @@ public sealed record TokenValidation(bool Valid, string? ClientId, string? Scope
 public sealed class OAuthService
 {
     public const string DefaultScope = "bridge";
+
+    /// <summary>A client that connected from somewhere else.</summary>
+    public const string KindRemote = "remote";
+    /// <summary>The bridge's own long-lived client, which only ever talks to this machine's loopback.</summary>
+    public const string KindLocal = "local";
+    /// <summary>The one client an existing installation's token is migrated to.</summary>
+    public const string KindOwner = "owner";
+
+    /// <summary>Reads, and any write goes through the confirmation gate.</summary>
+    public const string AccessAsk = "ask";
+    /// <summary>Reads only. A write is refused with a sentence, not silently dropped.</summary>
+    public const string AccessReadOnly = "read-only";
+
+    public static readonly string[] Kinds = { KindRemote, KindLocal, KindOwner };
+    public static readonly string[] Accesses = { AccessAsk, AccessReadOnly };
+
     private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(5);
 
     private readonly BridgeDatabase _db;
@@ -46,28 +79,86 @@ public sealed class OAuthService
         }
 
         var clientId = "bridge-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
+        var name = string.IsNullOrWhiteSpace(clientName) ? "unnamed client" : clientName.Trim();
+        var now = DateTimeOffset.UtcNow;
         using var conn = _db.Open();
         Sql.Exec(conn, """
-            INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at)
-            VALUES ($id, $name, $uris, $ts)
+            INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at, kind, access)
+            VALUES ($id, $name, $uris, $ts, $kind, $access)
             """,
             ("$id", clientId),
-            ("$name", string.IsNullOrWhiteSpace(clientName) ? "unnamed client" : clientName.Trim()),
+            ("$name", name),
             ("$uris", string.Join('\n', uris)),
-            ("$ts", DateTimeOffset.UtcNow.ToString("O")));
+            ("$ts", now.ToString("O")),
+            ("$kind", KindRemote),
+            ("$access", AccessAsk));
 
-        return new OAuthClient(clientId, clientName, uris, DateTimeOffset.UtcNow);
+        return new OAuthClient(clientId, name, uris, now, KindRemote, AccessAsk);
     }
 
     public OAuthClient? GetClient(string clientId)
     {
         using var conn = _db.Open();
-        var rows = Sql.Query(conn, "SELECT * FROM oauth_client WHERE client_id = $id", r => new OAuthClient(
-            r.GetString(0), r.GetString(1),
-            r.GetString(2).Split('\n', StringSplitOptions.RemoveEmptyEntries),
-            DateTimeOffset.Parse(r.GetString(3))), ("$id", clientId));
+        var rows = Sql.Query(conn, ClientSelect + " WHERE client_id = $id", ReadClient, ("$id", clientId));
         return rows.Count == 0 ? null : rows[0];
     }
+
+    /// <summary>Every client the bridge knows, newest first. What /admin/clients shows.</summary>
+    public IReadOnlyList<OAuthClient> ListClients(int limit = 100)
+    {
+        using var conn = _db.Open();
+        return Sql.Query(conn, ClientSelect + " ORDER BY created_at DESC LIMIT $limit", ReadClient, ("$limit", Math.Clamp(limit, 1, 500)));
+    }
+
+    /// <summary>
+    /// Revokes one client: the record is marked, and every live token that resolves to it is revoked with it. Nothing
+    /// about another client changes - a revocation that reached across clients would be a bug wearing a safety story.
+    /// Returns the client as it now stands, or null when there is no such client.
+    /// </summary>
+    public OAuthClient? RevokeClient(string clientId, DateTimeOffset now)
+    {
+        using var conn = _db.Open();
+        var existing = GetClient(clientId);
+        if (existing is null) return null;
+        Sql.Exec(conn, "UPDATE oauth_client SET revoked_at = COALESCE(revoked_at, $ts) WHERE client_id = $id",
+            ("$ts", now.ToString("O")), ("$id", clientId));
+        Sql.Exec(conn, "UPDATE oauth_token SET revoked_at = COALESCE(revoked_at, $ts) WHERE client_id = $id",
+            ("$ts", now.ToString("O")), ("$id", clientId));
+        return GetClient(clientId);
+    }
+
+    /// <summary>Sets what a client may do. Only the two values the product offers are accepted.</summary>
+    public OAuthClient? SetClientAccess(string clientId, string access)
+    {
+        var value = (access ?? "").Trim().ToLowerInvariant();
+        if (!Accesses.Contains(value)) return null;
+        using var conn = _db.Open();
+        if (GetClient(clientId) is null) return null;
+        Sql.Exec(conn, "UPDATE oauth_client SET access = $access WHERE client_id = $id", ("$access", value), ("$id", clientId));
+        return GetClient(clientId);
+    }
+
+    /// <summary>Notes that a client was seen, so a card can say when rather than only that.</summary>
+    public void TouchClient(string clientId, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(clientId)) return;
+        using var conn = _db.Open();
+        Sql.Exec(conn, "UPDATE oauth_client SET last_seen_at = $ts WHERE client_id = $id",
+            ("$ts", now.ToString("O")), ("$id", clientId));
+    }
+
+    private const string ClientSelect =
+        "SELECT client_id, client_name, redirect_uris, created_at, kind, access, revoked_at, last_seen_at FROM oauth_client";
+
+    private static OAuthClient ReadClient(System.Data.Common.DbDataReader r) => new(
+        r.GetString(0),
+        r.GetString(1),
+        r.GetString(2).Split('\n', StringSplitOptions.RemoveEmptyEntries),
+        DateTimeOffset.Parse(r.GetString(3)),
+        r.IsDBNull(4) ? KindRemote : r.GetString(4),
+        r.IsDBNull(5) ? AccessAsk : r.GetString(5),
+        r.IsDBNull(6) ? null : DateTimeOffset.Parse(r.GetString(6)),
+        r.IsDBNull(7) ? null : DateTimeOffset.Parse(r.GetString(7)));
 
     public bool IsRedirectUriAllowed(OAuthClient client, string redirectUri)
         => client.RedirectUris.Any(u => string.Equals(u, redirectUri, StringComparison.Ordinal));
@@ -208,6 +299,11 @@ public sealed class OAuthService
         if (rows.Count == 0) return new TokenValidation(false, null, null, "unknown_token");
         var record = rows[0];
         if (record.RevokedAt is not null) return new TokenValidation(false, record.ClientId, record.Scope, "token_revoked");
+        // Revoking a client revokes its tokens with it, and this is the second lock on the same door: a token row that
+        // somehow outlived its client's revocation must not keep working.
+        var client = GetClient(record.ClientId);
+        if (client is not null && client.IsRevoked)
+            return new TokenValidation(false, record.ClientId, record.Scope, "client_revoked");
         if (record.ExpiresAt < DateTimeOffset.UtcNow) return new TokenValidation(false, record.ClientId, record.Scope, "token_expired");
         return new TokenValidation(true, record.ClientId, record.Scope, null);
     }

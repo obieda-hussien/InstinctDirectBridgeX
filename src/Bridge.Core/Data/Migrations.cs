@@ -249,6 +249,33 @@ public static class Migrations
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS ix_chat_attachment_message ON chat_attachment(message_id);
+            """),
+        new(11, "client-record", """
+            -- A client is a named thing that may act, not a token that happens to exist. These columns are what the
+            -- dashboard's client card and the per-client revocation need, and they are additive so a database written
+            -- by 1.21.1 opens unchanged.
+            --
+            -- kind: remote (a client that connected from somewhere else), local (the bridge's own long-lived client on
+            -- this machine's loopback), owner (the one client an existing installation's token is migrated to).
+            -- access: read-only, or ask - which is read plus a write that goes through the confirmation gate. There is no
+            -- third value, because "writes without asking" is a widening of what a client may do and that is the owner's
+            -- decision to make, not a default to inherit.
+            ALTER TABLE oauth_client ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
+            ALTER TABLE oauth_client ADD COLUMN access TEXT NOT NULL DEFAULT 'ask';
+            ALTER TABLE oauth_client ADD COLUMN revoked_at TEXT;
+            ALTER TABLE oauth_client ADD COLUMN last_seen_at TEXT;
+            CREATE INDEX IF NOT EXISTS ix_token_client_live ON oauth_token(client_id, revoked_at);
+
+            -- Silent migration: a token this build can already validate belongs to a client id that was never written
+            -- down as a client (pairing issued tokens that way). Rather than leave it unnameable on a card, one owner
+            -- client is created and those tokens resolve to it. Nothing about the tokens themselves changes, so a
+            -- connection that works today still works after the upgrade, and nothing is printed or asked of the owner.
+            INSERT INTO oauth_client (client_id, client_name, redirect_uris, created_at, kind, access)
+            SELECT 'bridge-owner', 'this machine', '', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'owner', 'ask'
+            WHERE EXISTS (SELECT 1 FROM oauth_token WHERE client_id NOT IN (SELECT client_id FROM oauth_client));
+
+            UPDATE oauth_token SET client_id = 'bridge-owner'
+            WHERE client_id NOT IN (SELECT client_id FROM oauth_client);
             """)
     };
 
