@@ -29,18 +29,21 @@
           "path": {
             "type": "string"
           },
-          "text": {
+          "content": {
             "type": "string"
           },
           "append": {
             "type": "boolean"
+          },
+          "create_directories": {
+            "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "required": [
           "path",
-          "text"
-        ],
-        "additionalProperties": false
+          "content"
+        ]
       },
       "returns": [
         "path",
@@ -57,14 +60,14 @@
           "path": {
             "type": "string"
           },
-          "limit": {
+          "max_bytes": {
             "type": "integer"
           }
         },
+        "additionalProperties": false,
         "required": [
           "path"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "path",
@@ -85,8 +88,11 @@
           "recursive": {
             "type": "boolean"
           },
-          "cap": {
+          "max_entries": {
             "type": "integer"
+          },
+          "include_hidden": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -148,12 +154,15 @@
         "properties": {
           "path": {
             "type": "string"
+          },
+          "include_hash": {
+            "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "required": [
           "path"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "kind",
@@ -217,14 +226,17 @@
           "pattern": {
             "type": "string"
           },
-          "cap": {
+          "root": {
+            "type": "string"
+          },
+          "max_results": {
             "type": "integer"
           }
         },
+        "additionalProperties": false,
         "required": [
           "pattern"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "paths"
@@ -240,14 +252,14 @@
           "path": {
             "type": "string"
           },
-          "limit": {
+          "max_bytes": {
             "type": "integer"
           }
         },
+        "additionalProperties": false,
         "required": [
           "path"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "path",
@@ -265,15 +277,18 @@
           "path": {
             "type": "string"
           },
-          "content": {
+          "content_base64": {
             "type": "string"
+          },
+          "create_directories": {
+            "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "required": [
           "path",
-          "content"
-        ],
-        "additionalProperties": false
+          "content_base64"
+        ]
       },
       "returns": [
         "path",
@@ -290,17 +305,23 @@
           "command": {
             "type": "string"
           },
-          "timeout_ms": {
+          "timeout_seconds": {
             "type": "integer"
           },
-          "cap": {
-            "type": "integer"
+          "shell": {
+            "type": "string"
+          },
+          "working_directory": {
+            "type": "string"
+          },
+          "environment_json": {
+            "type": "string"
           }
         },
+        "additionalProperties": false,
         "required": [
           "command"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "exit_code",
@@ -317,8 +338,11 @@
       "input": {
         "type": "object",
         "properties": {
-          "cap": {
+          "max": {
             "type": "integer"
+          },
+          "name_filter": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -329,8 +353,8 @@
       "ported": true
     },
     {
-      "name": "process.info",
-      "summary": "One process by pid, or nothing when it is not running.",
+      "name": "process.details",
+      "summary": "One process by pid: what it is called, and nothing when it is not running.",
       "input": {
         "type": "object",
         "properties": {
@@ -357,12 +381,15 @@
         "properties": {
           "pid": {
             "type": "integer"
+          },
+          "entire_tree": {
+            "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "required": [
           "pid"
-        ],
-        "additionalProperties": false
+        ]
       },
       "returns": [
         "pid",

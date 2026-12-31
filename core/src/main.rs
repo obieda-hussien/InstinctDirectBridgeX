@@ -260,6 +260,14 @@ fn dispatch(
         }
     }
 
+    // The host's tools take a few arguments this core cannot honour - a folder to search, a shell to run in, a whole
+    // process tree to kill. Ignoring one of those is the worst outcome: the call would succeed and touch the wrong
+    // thing. So they are refused before the gate, with the sentence that says what is missing.
+    if let Some(refusal) = cannot_honour(tool, body) {
+        record(journal, tool, "refused");
+        return (400, format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)));
+    }
+
     let command = json::field(body, "command");
     match bridge_core::gate::decide(tool, command.as_deref()) {
         Decision::Allow => {
@@ -302,6 +310,31 @@ fn dispatch(
                 ),
             )
         }
+    }
+}
+
+/// The arguments the host's tools take that this core does not honour yet. A refusal names the argument, because the
+/// caller's next move is to drop it or to call the host instead - and neither is possible from a silent success.
+fn cannot_honour(tool: &str, body: &str) -> Option<String> {
+    let named = |name: &str| json::field(body, name).filter(|value| !value.trim().is_empty());
+    match tool {
+        "filesystem.search" => named("root").map(|root| {
+            format!("searching a named root is not in this core yet (asked for {}): it searches the folder it owns", root)
+        }),
+        "shell.run" => named("working_directory")
+            .map(|folder| format!("running a command in a named folder is not in this core yet (asked for {})", folder))
+            .or_else(|| named("shell").map(|shell| format!("choosing a shell is not in this core yet (asked for {})", shell))),
+        "process.kill" => match json::bool_field(body, "entire_tree") {
+            Some(true) => Some("killing a whole process tree is not in this core yet: it stops one process".to_string()),
+            _ => None,
+        },
+        "process.list" => named("name_filter")
+            .map(|filter| format!("filtering the process list by name is not in this core yet (asked for {})", filter)),
+        "filesystem.stat" => match json::bool_field(body, "include_hash") {
+            Some(true) => Some("hashing inside stat is not in this core yet: call filesystem.hash".to_string()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -348,7 +381,12 @@ fn run(
         "bridge.status" => status::call(),
         "filesystem.write_text" => {
             let path = json::field(body, "path").unwrap_or_default();
-            let text = json::field(body, "text").unwrap_or_default();
+            // The host's name first, then the name this core used before the two were reconciled: an agent that
+            // writes one call has to be able to make it against either core.
+            let text = match json::field(body, "content").or_else(|| json::field(body, "text")) {
+                Some(text) => text,
+                None => return "{\"ok\":false,\"error\":\"a write needs content\"}".to_string(),
+            };
             let append = json::bool_field(body, "append").unwrap_or(false);
             match filesystem::write_text(root, &path, &text, append) {
                 Ok(written) => format!(
@@ -361,7 +399,7 @@ fn run(
         }
         "filesystem.read_text" => {
             let path = json::field(body, "path").unwrap_or_default();
-            let limit = json::number_field(body, "limit").unwrap_or(64 * 1024) as usize;
+            let limit = json::number_field(body, "max_bytes").or_else(|| json::number_field(body, "limit")).unwrap_or(64 * 1024) as usize;
             match filesystem::read_text(root, &path, limit) {
                 Ok((text, truncated)) => format!(
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"text\":{},\"truncated\":{}}}}}",
@@ -375,7 +413,7 @@ fn run(
         "filesystem.list_directory" => {
             let path = json::field(body, "path").unwrap_or_default();
             let recursive = json::bool_field(body, "recursive").unwrap_or(false);
-            let cap = json::number_field(body, "cap").unwrap_or(500) as usize;
+            let cap = json::number_field(body, "max_entries").or_else(|| json::number_field(body, "cap")).unwrap_or(500) as usize;
             match filesystem::list_directory(root, &path, recursive, cap) {
                 Ok(entries) => {
                     let items: Vec<String> = entries
@@ -441,7 +479,7 @@ fn run(
         }
         "filesystem.search" => {
             let pattern = json::field(body, "pattern").unwrap_or_default();
-            let cap = json::number_field(body, "cap").unwrap_or(200) as usize;
+            let cap = json::number_field(body, "max_results").or_else(|| json::number_field(body, "cap")).unwrap_or(200) as usize;
             match filesystem::search(root, &pattern, cap) {
                 Ok(paths) => {
                     let items: Vec<String> = paths.iter().map(|path| json::quote(path)).collect();
@@ -452,7 +490,7 @@ fn run(
         }
         "filesystem.read_base64" => {
             let path = json::field(body, "path").unwrap_or_default();
-            let limit = json::number_field(body, "limit").unwrap_or(1024 * 1024) as usize;
+            let limit = json::number_field(body, "max_bytes").or_else(|| json::number_field(body, "limit")).unwrap_or(1024 * 1024) as usize;
             match filesystem::read_base64(root, &path, limit) {
                 Ok((encoded, truncated)) => format!(
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"base64\":{},\"truncated\":{}}}}}",
@@ -465,7 +503,10 @@ fn run(
         }
         "filesystem.write_base64" => {
             let path = json::field(body, "path").unwrap_or_default();
-            let content = json::field(body, "content").unwrap_or_default();
+            let content = match json::field(body, "content_base64").or_else(|| json::field(body, "content")) {
+                Some(content) => content,
+                None => return "{\"ok\":false,\"error\":\"a write needs content_base64\"}".to_string(),
+            };
             match filesystem::write_base64(root, &path, &content) {
                 Ok(written) => format!(
                     "{{\"ok\":true,\"data\":{{\"path\":{},\"bytes_written\":{}}}}}",
@@ -477,7 +518,10 @@ fn run(
         }
         "shell.run" => {
             let command = json::field(body, "command").unwrap_or_default();
-            let timeout_ms = json::number_field(body, "timeout_ms").unwrap_or(60_000);
+            let timeout_ms = json::number_field(body, "timeout_seconds")
+                .map(|seconds| seconds.saturating_mul(1000))
+                .or_else(|| json::number_field(body, "timeout_ms"))
+                .unwrap_or(60_000);
             let cap = json::number_field(body, "cap").unwrap_or(256 * 1024) as usize;
             match shell::run(&command, timeout_ms, cap) {
                 Ok(output) => format!(
@@ -492,7 +536,7 @@ fn run(
             }
         }
         "process.list" => {
-            let cap = json::number_field(body, "cap").unwrap_or(200) as usize;
+            let cap = json::number_field(body, "max").or_else(|| json::number_field(body, "cap")).unwrap_or(200) as usize;
             match process::list(cap) {
                 Ok(list) => {
                     let items: Vec<String> = list
@@ -504,7 +548,7 @@ fn run(
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }
         }
-        "process.info" => {
+        "process.details" => {
             let pid = json::number_field(body, "pid").unwrap_or(0) as u32;
             match process::info(pid) {
                 Ok(Some(found)) => format!(
