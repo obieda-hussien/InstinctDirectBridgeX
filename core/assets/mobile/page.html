@@ -383,6 +383,20 @@ background-size:220% 100%}
         keys.retried = true;
         return registerStateKey(keys.state).then(function () { return refresh(keys); });
       }
+      if (response.status === 503) {
+        // The core is starting or restarting, and the bridge says so with 503. That is not this phone's
+        // fault and it is not a broken page: wait, and keep what is already drawn instead of painting a
+        // failure over a page that works. Bounded, because a core that never comes back is a fault to
+        // report rather than to poll for ever.
+        keys.busy = (keys.busy || 0) + 1;
+        if (keys.busy > 30) {
+          throw new Error('the bridge core is not answering (503 for a minute). The bridge is up; its core '
+            + 'is not. Reload once it is, or restart the bridge.');
+        }
+        say('The bridge is starting up; catching up in a moment.');
+        return new Promise(function (resolve) { window.setTimeout(resolve, 2000); })
+          .then(function () { return refresh(keys); });
+      }
       if (response.status === 429) {
         // Busy is not broken. The bridge asked this phone to slow down; wait what it asked for and
         // try again rather than painting an error over a page that is about to work.
