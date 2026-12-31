@@ -45,6 +45,7 @@ pub const ROUTES: &[Route] = &[
     // paths and methods, so the dashboard's own client needs no change when the host starts delegating here.
     // The phone page's state: what is paired, which code is live, what is queued, and the address a phone should open.
     Route { method: "GET", pattern: "/admin/mobile", name: "admin.mobile" },
+    Route { method: "POST", pattern: "/admin/mobile/pairing", name: "admin.mobile.pairing" },
     Route { method: "GET", pattern: "/admin/tunnel", name: "admin.tunnel" },
     Route { method: "POST", pattern: "/admin/tunnel/start", name: "admin.tunnel.start" },
     Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },

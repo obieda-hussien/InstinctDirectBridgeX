@@ -114,26 +114,13 @@ pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
         }
         // The phone page's state: what is paired, which code is live, what is queued, and the address a phone should open.
         // The tunnel's address comes from the supervisor, which is the only thing that knows whether it is up.
-        "admin.mobile" => {
-            let settings = mobile_settings(context.data_dir);
-            let tunnel_origin = tunnel.and_then(|supervisor| {
-                let state = supervisor.status();
-                if state.contains("\"running\":true") {
-                    json::field(&state, "publicUrl")
-                } else {
-                    None
-                }
-            });
-            let lan = crate::mobile::lan_origin(settings.lan_port);
-            Some(Answer::Json(crate::mobile::status_json(
-                context.data_dir,
-                crate::time::now(),
-                &settings,
-                lan.as_deref(),
-                tunnel_origin.as_deref(),
-                context.port,
-            )))
-        }
+        "admin.mobile" => Some(Answer::Json(mobile_status(context, tunnel))),
+        // The one-time code that turns a phone into a session. It is minted here because it is the core that will read it
+        // back when the phone types it: a code two processes could mint is a code with two owners.
+        "admin.mobile.pairing" => match crate::mobile::mint_pairing_code(context.data_dir, 10) {
+            Ok(_) => Some(Answer::Json(mobile_status(context, tunnel))),
+            Err(refusal) => Some(Answer::Refused(refusal)),
+        },
         // The tunnel. Status is a read; start and stop are the only two routes on this door that change something outside
         // this process, which is why they are named here rather than being reached through a tool.
         "admin.tunnel" => Some(Answer::Json(match tunnel {
@@ -163,6 +150,28 @@ pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
         }),
         _ => None,
     }
+}
+
+/// The phone page's state in the host's shape, for the routes that read it and the one that mints a code into it.
+fn mobile_status(context: &Context, tunnel: Option<&Supervisor>) -> String {
+    let settings = mobile_settings(context.data_dir);
+    let tunnel_origin = tunnel.and_then(|supervisor| {
+        let state = supervisor.status();
+        if state.contains("\"running\":true") {
+            json::field(&state, "publicUrl")
+        } else {
+            None
+        }
+    });
+    let lan = crate::mobile::lan_origin(settings.lan_port);
+    crate::mobile::status_json(
+        context.data_dir,
+        crate::time::now(),
+        &settings,
+        lan.as_deref(),
+        tunnel_origin.as_deref(),
+        context.port,
+    )
 }
 
 /// The phone settings out of the host's config file, or the defaults when there is no file.
@@ -282,6 +291,32 @@ mod tests {
             }
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
+    }
+
+    #[test]
+    fn minting_a_code_answers_with_the_state_that_carries_it() {
+        let browser = Browser::new();
+        let db = crate::db::Db::at(std::env::temp_dir().join("admin-mobile-mint").join("bridge.db"));
+        let context = a_context(&browser, &db, None);
+        // The page has to be on for a code to mean anything; the config file is the machine's, so this test writes one.
+        std::fs::write(
+            context.data_dir.join("bridge.config.json"),
+            r#"{"Mobile":{"Enabled":true,"LanEnabled":false,"LanPort":8788}}"#,
+        )
+        .expect("a config");
+        match route("admin.mobile.pairing", &context, "").expect("a route") {
+            Answer::Json(body) => {
+                assert!(body.contains("\"enabled\":true"), "{}", body);
+                let code = json::field(&body, "pairingCode").expect("a code in the answer");
+                assert_eq!(code.len(), 8, "{}", code);
+                // And it is on disk, where the page will read it when the phone types it.
+                let written = crate::mobile::pairing_code(context.data_dir, crate::time::now()).expect("the code");
+                assert_eq!(written.code, code);
+            }
+            Answer::Refused(reason) => panic!("refused: {}", reason),
+        }
+        let _ = std::fs::remove_file(context.data_dir.join("bridge.config.json"));
+        let _ = std::fs::remove_file(context.data_dir.join("mobile.pairing"));
     }
 
     #[test]

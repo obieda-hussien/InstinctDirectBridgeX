@@ -30,7 +30,21 @@ public static class AdminEndpoints
     private static bool TokenConfigured(BridgeOptions options) =>
         Bridge.Core.Security.SecretStore.Exists(Path.Combine(options.DataDirectory, "secrets", "ngrok.authtoken"));
 
-    private static object MobileStatus(BridgeOptions options, TunnelState tunnel)
+    /// <summary>
+    /// The phone page's state. The core owns it now - it reads the same stores and it is what mints the code - so this
+    /// asks the core and falls back to the host's own reading only when there is no core to ask.
+    /// </summary>
+    private static async Task<object> MobileStatusAsync(BridgeOptions options, TunnelState tunnel, Bridge.Mcp.Core.CoreAdmin? coreAdmin)
+    {
+        if (coreAdmin is { IsConfigured: true })
+        {
+            var answer = await coreAdmin.MobileStatusAsync();
+            if (answer.Ok && answer.Data is JsonObject state) return state;
+        }
+        return MobileStatusFromHost(options, tunnel);
+    }
+
+    private static object MobileStatusFromHost(BridgeOptions options, TunnelState tunnel)
     {
         var now = DateTimeOffset.UtcNow;
         var sessions = options.Mobile.Enabled
@@ -93,7 +107,7 @@ public static class AdminEndpoints
 
     public static void MapBridgeAdmin(this WebApplication app, BridgeOptions options, AdminTokenRing tokens,
         BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit, Bridge.Mcp.Core.CoreDoor? core = null,
-        Bridge.Mcp.Core.CoreTunnel? coreTunnel = null)
+        Bridge.Mcp.Core.CoreAdmin? coreAdmin = null)
     {
         var prefix = options.Server.AdminPath.TrimEnd('/');
         var group = app.MapGroup(prefix);
@@ -392,7 +406,7 @@ public static class AdminEndpoints
         // The read-only page a phone can open. The link carries its own token, and this is the one place
         // it is allowed to appear: the admin API is loopback-only and gated by the dashboard token, while
         // the page itself is mounted on the tunnel origin. Regenerating kills the old link at once.
-        group.MapGet("/mobile", (TunnelState tunnel) => Results.Json(MobileStatus(options, tunnel)));
+        group.MapGet("/mobile", async (TunnelState tunnel) => Results.Json(await MobileStatusAsync(options, tunnel, coreAdmin)));
 
         // A code for the phone to type once. Short-lived and single use; asking for a new one replaces
         // whatever was there, so a code read out over someone's shoulder stops working the moment the
@@ -411,29 +425,40 @@ public static class AdminEndpoints
             return Results.Json(new { enabled = options.Mobile.Enabled, previous, config = path });
         });
 
-        group.MapPost("/mobile/pairing", (TunnelState tunnel) =>
+        group.MapPost("/mobile/pairing", async (TunnelState tunnel) =>
         {
-            var code = MobilePairingCodeStore.Mint(options.DataDirectory, DateTimeOffset.UtcNow);
+            // The core mints the code, because the core is what reads it back when the phone types it. One mint, one
+            // writer: a code two processes could make is a code whose file belongs to whichever wrote last.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var minted = await coreAdmin.MintPairingCodeAsync();
+                if (!minted.Ok)
+                    return Results.Json(new { error = minted.Error ?? "the code could not be issued" }, statusCode: 502);
+                audit.Record("dashboard", "mobile.pairing", "issued", detail: "a one-time pairing code was issued for the mobile page");
+                return Results.Json(minted.Data);
+            }
+
+            MobilePairingCodeStore.Mint(options.DataDirectory, DateTimeOffset.UtcNow);
             audit.Record("dashboard", "mobile.pairing", "issued", detail: "a one-time pairing code was issued for the mobile page");
-            return Results.Json(MobileStatus(options, tunnel));
+            return Results.Json(await MobileStatusAsync(options, tunnel, coreAdmin));
         });
 
         // One press per phone: the owner sees a label and a time, and cuts off the one he does not recognise
         // without logging out the phone in his hand.
-        group.MapPost("/mobile/session/{id}/revoke", (string id, TunnelState tunnel) =>
+        group.MapPost("/mobile/session/{id}/revoke", async (string id, TunnelState tunnel) =>
         {
             var revoked = MobileSessionStore.Revoke(options.DataDirectory, id);
             audit.Record("dashboard", "mobile.session", revoked ? "revoked" : "not found",
                 detail: revoked ? "one phone session was revoked" : "no session had that id");
-            return Results.Json(MobileStatus(options, tunnel), statusCode: revoked ? 200 : 404);
+            return Results.Json(await MobileStatusAsync(options, tunnel, coreAdmin), statusCode: revoked ? 200 : 404);
         });
 
-        group.MapPost("/mobile/token", (TunnelState tunnel) =>
+        group.MapPost("/mobile/token", async (TunnelState tunnel) =>
         {
             var count = MobileSessionStore.RevokeAll(options.DataDirectory);
             audit.Record("dashboard", "mobile.token", "regenerated",
                 detail: count + " phone session(s) revoked; a phone needs a new pairing code");
-            return Results.Json(MobileStatus(options, tunnel));
+            return Results.Json(await MobileStatusAsync(options, tunnel, coreAdmin));
         });
 
         group.MapPost("/pairing", () =>
@@ -654,9 +679,9 @@ public static class AdminEndpoints
             // core's.
             bool clientFound = false;
             string? agentPath = null;
-            if (coreTunnel is { IsConfigured: true })
+            if (coreAdmin is { IsConfigured: true })
             {
-                var answer = await coreTunnel.StatusAsync();
+                var answer = await coreAdmin.StatusAsync();
                 if (answer.Ok && answer.Data is JsonObject envelope)
                 {
                     clientFound = envelope["clientFound"]?.GetValue<bool>() ?? false;
@@ -765,7 +790,7 @@ public static class AdminEndpoints
             // The core is holding a snapshot of the old value. Tell it the new one now, over the door that never rotates,
             // or every admin call after the overlap would be refused - which on these routes reads as a tunnel that cannot
             // be read rather than a token that went stale.
-            var pushed = coreTunnel is null || await coreTunnel.PushAdminTokenAsync(tokens.Current);
+            var pushed = coreAdmin is null || await coreAdmin.PushAdminTokenAsync(tokens.Current);
             audit.Record("dashboard", "admin_token", "rotated",
                 detail: "a new admin token was written; the previous one is valid for five more minutes"
                         + (pushed ? "" : ", and the core did not take it"));
@@ -849,9 +874,9 @@ public static class AdminEndpoints
         {
             // The core owns the tunnel. The host asks it and relays the answer, including the sentence when it fails - a
             // start that says "ok" while nothing opened is the one thing this route must never do.
-            if (coreTunnel is { IsConfigured: true })
+            if (coreAdmin is { IsConfigured: true })
             {
-                var answer = await coreTunnel.StartAsync();
+                var answer = await coreAdmin.StartAsync();
                 if (!answer.Ok)
                     return Results.Json(new { Ok = false, PublicUrl = (string?)null, Error = answer.Error,
                         AutoConnect = TunnelAutoConnect.Read(options.DataDirectory) }, statusCode: 502);
@@ -917,9 +942,9 @@ public static class AdminEndpoints
 
         group.MapPost("/tunnel/stop", async () =>
         {
-            if (coreTunnel is { IsConfigured: true })
+            if (coreAdmin is { IsConfigured: true })
             {
-                var answer = await coreTunnel.StopAsync();
+                var answer = await coreAdmin.StopAsync();
                 var stateNow = app.Services.GetRequiredService<TunnelState>();
                 var okNow = answer.Ok;
                 if (okNow) stateNow.MarkStopped();

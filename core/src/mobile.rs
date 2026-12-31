@@ -85,6 +85,34 @@ pub fn pairing_code(data_dir: &std::path::Path, now: i64) -> Option<PairingCode>
     Some(PairingCode { code, expires_at })
 }
 
+/// Mint a code and write it where the page reads it, with the host's own lifetime: ten minutes by default, clamped to an
+/// hour, and eight characters from the readable alphabet.
+///
+/// The file is two lines - the code, then the moment it stops working - because that is the shape the host writes and the
+/// phone page reads. Writing it here is the core taking over the one thing that used to make a code: a pairing code that
+/// two processes could mint is a code with two owners, and the file would belong to whichever wrote last.
+pub fn mint_pairing_code(
+    data_dir: &std::path::Path,
+    lifetime_minutes: i64,
+) -> Result<PairingCode, String> {
+    let minutes = lifetime_minutes.clamp(1, 60);
+    let code = crate::random::code(8)?;
+    let expires = std::time::SystemTime::now() + std::time::Duration::from_secs((minutes * 60) as u64);
+    let expires_at = crate::chat::iso8601_utc(expires);
+
+    std::fs::create_dir_all(data_dir).map_err(|error| format!("the code could not be written: {}", error))?;
+    let path = data_dir.join("mobile.pairing");
+    std::fs::write(&path, format!("{}\n{}\n", code, expires_at))
+        .map_err(|error| format!("the code could not be written: {}", error))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // The code is a secret for ten minutes; the file is not for anyone else on the machine.
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(PairingCode { code, expires_at })
+}
+
 /// What the owner has queued and the agent has not answered: the count, and when the oldest one was asked.
 pub fn waiting_commands(data_dir: &std::path::Path) -> (usize, Option<String>) {
     let text = std::fs::read_to_string(data_dir.join("mobile.commands.json")).unwrap_or_default();
@@ -322,6 +350,26 @@ mod tests {
 
         std::fs::write(folder.join("mobile.pairing"), "WLYFY5L4\n2026-12-31T08:59:00Z\n").expect("a code");
         assert!(pairing_code(&folder, now).is_none(), "a code past its minute is not offered");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_minted_code_is_written_where_the_page_reads_it_and_dies_on_its_own() {
+        let folder = a_folder("mint");
+        let minted = mint_pairing_code(&folder, 10).expect("a code");
+        assert_eq!(minted.code.len(), 8);
+        let read_back = pairing_code(&folder, time::now()).expect("the code just written");
+        assert_eq!(read_back.code, minted.code);
+        assert_eq!(read_back.expires_at, minted.expires_at);
+        // Ten minutes from now, give or take the second it took to write: an expiry that is not in the future is not an
+        // expiry, and one an hour out would be a code that outlives the person reading it.
+        let expires = time::parse_iso8601(&minted.expires_at).expect("a timestamp");
+        let in_seconds = expires - time::now();
+        assert!((540..=600).contains(&in_seconds), "expires in {} seconds", in_seconds);
+        // The lifetime is clamped the way the host clamps it.
+        let long = mint_pairing_code(&folder, 500).expect("a code");
+        let long_expires = time::parse_iso8601(&long.expires_at).expect("a timestamp");
+        assert!((3500..=3600).contains(&(long_expires - time::now())));
         let _ = std::fs::remove_dir_all(&folder);
     }
 

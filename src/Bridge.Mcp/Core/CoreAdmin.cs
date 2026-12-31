@@ -7,7 +7,7 @@ using Bridge.Mcp.Admin;
 namespace Bridge.Mcp.Core;
 
 /// <summary>
-/// The host's end of the core's tunnel routes.
+/// The host's end of the core's admin routes.
 ///
 /// The core owns the tunnel now: it starts the client, holds the kill-on-close guard, asks the public address whether the
 /// bridge is still there and confirms a stop only when the answer is no. The host keeps the routes the dashboard calls and
@@ -18,7 +18,7 @@ namespace Bridge.Mcp.Core;
 /// handing the core a new dashboard token goes over the core door, which the host generates and which never rotates,
 /// because a door that needs the old key to be given the new one cannot recover from a rotation.
 /// </summary>
-public sealed class CoreTunnel
+public sealed class CoreAdmin
 {
     private readonly HttpClient _http;
     private readonly string _coreToken;
@@ -26,7 +26,7 @@ public sealed class CoreTunnel
     private readonly TimeSpan _readTimeout;
     private readonly TimeSpan _commandTimeout;
 
-    public CoreTunnel(BridgeOptions options, AdminTokenRing tokens, HttpMessageHandler? handler = null)
+    public CoreAdmin(BridgeOptions options, AdminTokenRing tokens, HttpMessageHandler? handler = null)
     {
         _tokens = tokens;
         _coreToken = options.Core.Token;
@@ -48,6 +48,15 @@ public sealed class CoreTunnel
     public bool IsConfigured { get; }
 
     /// <summary>What the core says about the tunnel, or the sentence saying why it could not be read.</summary>
+    /// <summary>The phone page's state: what is paired, which code is live, what is queued, and the address a phone
+    /// should open. The core owns it because it reads the same stores and mints the code.</summary>
+    public Task<CoreAnswer> MobileStatusAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Get, "admin/mobile", null, _readTimeout, cancellationToken);
+
+    /// <summary>Mint a one-time pairing code. The core mints it because the core is what reads it back.</summary>
+    public Task<CoreAnswer> MintPairingCodeAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/mobile/pairing", null, _readTimeout, cancellationToken);
+
     public Task<CoreAnswer> StatusAsync(CancellationToken cancellationToken = default)
         => SendAsync(HttpMethod.Get, "admin/tunnel", null, _readTimeout, cancellationToken);
 
