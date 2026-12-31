@@ -60,9 +60,9 @@ fn main() {
     // time - the host learned that when a recorded auto-connect brought a machine back onto the internet with nobody at
     // the keyboard - so the core reads the settings, finds the client, and waits. Nothing is served about it yet: the
     // host still owns the tunnel, and a second answer to "is it running" would be worse than no answer.
-    // Held for the routes that will own it, and not served by anything yet: the host is still the one that starts and
-    // stops the tunnel, so a route here would be a second answer to a question the host already answers.
-    let _supervisor = tunnel_at_startup(&data);
+    // Served by the three tunnel routes on the admin door. The host does not call them yet - it still starts and stops
+    // the tunnel itself - so the core's answer is not yet the one the dashboard sees.
+    let supervisor = tunnel_at_startup(&data);
 
     // The admin token comes from the host that started this core, in the child's environment: one owner of the secret,
     // and no second reader of the store it is kept in.
@@ -94,6 +94,7 @@ fn main() {
         browser: std::sync::Arc::clone(&browser),
         chat: std::sync::Arc::clone(&chat),
         root: root.clone(),
+        supervisor: supervisor.clone(),
     };
     let plain = shared.clone();
     std::thread::spawn(move || {
@@ -172,6 +173,9 @@ struct Shared {
     browser: std::sync::Arc<Browser>,
     chat: std::sync::Arc<chat::Store>,
     root: std::path::PathBuf,
+    /// The tunnel, when this machine has a client and settings the host would accept. None means the tunnel cannot be
+    /// started from here, and the routes say that rather than showing a stopped one.
+    supervisor: Option<std::sync::Arc<bridge_core::tunnel::Supervisor>>,
 }
 
 impl Shared {
@@ -186,6 +190,7 @@ impl Shared {
             &self.browser,
             &self.chat,
             &self.db,
+            self.supervisor.as_deref(),
         )
     }
 }
@@ -200,6 +205,7 @@ fn handle<S: Read + Write>(
     browser: &std::sync::Arc<Browser>,
     chat: &std::sync::Arc<chat::Store>,
     db: &std::sync::Arc<bridge_core::db::Db>,
+    supervisor: Option<&bridge_core::tunnel::Supervisor>,
 ) -> std::io::Result<()> {
     // A socket that never sends anything must not hold a thread for ever. The plain listener sets its own read timeout
     // where it accepts; a TLS stream gets the same protection from the handshake's own deadline, so this is not here.
@@ -298,7 +304,7 @@ fn handle<S: Read + Write>(
             reply(&mut stream, 200, &format!("{{\"pending\":[{}]}}", items.join(",")))
         }
         Some(name) if name.starts_with("admin.") => {
-            match admin::route(name, browser, &db, query) {
+            match admin::route(name, browser, &db, supervisor.as_deref(), query) {
                 Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
                 Some(admin::Answer::Refused(reason)) => {
                     reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))

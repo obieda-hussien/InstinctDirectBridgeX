@@ -646,6 +646,10 @@ pub struct Supervisor {
     running: std::sync::Mutex<Option<Running>>,
     /// The roots the reachability question is asked against. The machine's own, unless a test says otherwise.
     roots: rustls::RootCertStore,
+    /// How long a start waits for an address before it is a failure, and how long a question to the public address may
+    /// take. Both come from the machine's settings; these are the host's defaults.
+    start_timeout: std::time::Duration,
+    probe_timeout: std::time::Duration,
 }
 
 impl Supervisor {
@@ -670,7 +674,30 @@ impl Supervisor {
             state: std::sync::Mutex::new(State::default()),
             running: std::sync::Mutex::new(None),
             roots,
+            start_timeout: std::time::Duration::from_secs(45),
+            probe_timeout: std::time::Duration::from_secs(10),
         }
+    }
+
+    /// The two clocks the settings carry, in the form this uses.
+    pub fn with_timeouts(mut self, start: std::time::Duration, probe: std::time::Duration) -> Supervisor {
+        self.start_timeout = start;
+        self.probe_timeout = probe;
+        self
+    }
+
+    /// Start with the machine's own clock, and answer with the public address.
+    pub fn start_now(&self, now: &str) -> Result<String, String> {
+        self.start(self.start_timeout, now)
+    }
+
+    /// Stop with the machine's own clock, and confirm the address is gone.
+    pub fn stop_now(&self) -> Result<(), String> {
+        self.stop(self.probe_timeout)
+    }
+
+    pub fn start_timeout(&self) -> std::time::Duration {
+        self.start_timeout
     }
 
     pub fn provider_name(&self) -> &'static str {

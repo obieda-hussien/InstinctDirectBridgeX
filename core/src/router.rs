@@ -41,6 +41,11 @@ pub const ROUTES: &[Route] = &[
     Route { method: "GET", pattern: "/admin/health", name: "admin.health" },
     Route { method: "GET", pattern: "/admin/browser/status", name: "admin.browser.status" },
     Route { method: "GET", pattern: "/admin/tasks", name: "admin.tasks" },
+    // The tunnel: a read, and the only two routes on this door that change something outside this process. The host's
+    // paths and methods, so the dashboard's own client needs no change when the host starts delegating here.
+    Route { method: "GET", pattern: "/admin/tunnel", name: "admin.tunnel" },
+    Route { method: "POST", pattern: "/admin/tunnel/start", name: "admin.tunnel.start" },
+    Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },
 ];
 
 /// Matches a request against the table. A path segment that starts with `{` in the pattern captures the request's
