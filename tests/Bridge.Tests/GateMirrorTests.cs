@@ -25,6 +25,32 @@ public sealed class GateMirrorTests
     }
 
     [Fact]
+    public void The_shared_files_are_valid_json()
+    {
+        // The Rust core reads these with a small hand-written parser that is forgiving on purpose, so a stray comma would
+        // not fail there - it would quietly drop a tool from the registry or a name from the gate. This is the check with
+        // a real parser in it, and it exists because exactly that happened: an insertion left a trailing comma and the
+        // registry served eleven tools while the file looked like twelve.
+        foreach (var name in new[] { "tools.json", "gate.json" })
+        {
+            var path = Path.Combine(RepositoryRoot(), "core", "registry", name);
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.True(document.RootElement.TryGetProperty(name == "tools.json" ? "tools" : "always_confirm", out var list));
+            Assert.True(list.GetArrayLength() > 0, name + " is not empty");
+        }
+
+        using var tools = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "core", "registry", "tools.json")));
+        var names = tools.RootElement.GetProperty("tools").EnumerateArray()
+            .Select(tool => tool.GetProperty("name").GetString()!).ToList();
+        Assert.Equal(names.Count, names.Distinct().Count());   // two tools with one name is one tool with two behaviours
+        foreach (var tool in tools.RootElement.GetProperty("tools").EnumerateArray())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(tool.GetProperty("summary").GetString()), "every tool says what it is for");
+            Assert.True(tool.GetProperty("returns").GetArrayLength() > 0, "every tool says what it returns");
+        }
+    }
+
+    [Fact]
     public void Every_tool_the_shared_file_says_asks_is_asked_about_here()
     {
         var (always, _, _) = Mirror();

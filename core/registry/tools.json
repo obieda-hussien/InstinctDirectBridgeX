@@ -10,7 +10,14 @@
         "properties": {},
         "additionalProperties": false
       },
-      "returns": ["core", "version", "device", "os", "uptime_seconds", "tools"],
+      "returns": [
+        "core",
+        "version",
+        "device",
+        "os",
+        "uptime_seconds",
+        "tools"
+      ],
       "ported": true
     },
     {
@@ -19,14 +26,26 @@
       "input": {
         "type": "object",
         "properties": {
-          "path": { "type": "string" },
-          "text": { "type": "string" },
-          "append": { "type": "boolean" }
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "append": {
+            "type": "boolean"
+          }
         },
-        "required": ["path", "text"],
+        "required": [
+          "path",
+          "text"
+        ],
         "additionalProperties": false
       },
-      "returns": ["path", "bytes_written"],
+      "returns": [
+        "path",
+        "bytes_written"
+      ],
       "ported": true
     },
     {
@@ -34,11 +53,24 @@
       "summary": "Reads a text file inside the core's root, up to a byte limit, and says whether it was cut.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" }, "limit": { "type": "integer" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["path", "text", "truncated"],
+      "returns": [
+        "path",
+        "text",
+        "truncated"
+      ],
       "ported": true
     },
     {
@@ -47,13 +79,21 @@
       "input": {
         "type": "object",
         "properties": {
-          "path": { "type": "string" },
-          "recursive": { "type": "boolean" },
-          "cap": { "type": "integer" }
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "cap": {
+            "type": "integer"
+          }
         },
         "additionalProperties": false
       },
-      "returns": ["entries"],
+      "returns": [
+        "entries"
+      ],
       "ported": true
     },
     {
@@ -61,11 +101,19 @@
       "summary": "Makes a folder inside the core's root, with any missing parents.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["path"],
+      "returns": [
+        "path"
+      ],
       "ported": true
     },
     {
@@ -73,11 +121,23 @@
       "summary": "Deletes a file, or a folder when it is empty, inside the core's root.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" }, "recursive": { "type": "boolean" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["path", "deleted"],
+      "returns": [
+        "path",
+        "deleted"
+      ],
       "ported": true
     },
     {
@@ -85,11 +145,21 @@
       "summary": "What a path is: file or folder, how big, when it last changed.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["kind", "bytes", "modified"],
+      "returns": [
+        "kind",
+        "bytes",
+        "modified"
+      ],
       "ported": true
     },
     {
@@ -97,11 +167,22 @@
       "summary": "The last lines of a text file.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" }, "lines": { "type": "integer" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["text"],
+      "returns": [
+        "text"
+      ],
       "ported": true
     },
     {
@@ -109,11 +190,22 @@
       "summary": "The SHA-256 of a file. Other algorithms are refused rather than answered with the wrong one.",
       "input": {
         "type": "object",
-        "properties": { "path": { "type": "string" }, "algorithm": { "type": "string" } },
-        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "additionalProperties": false
       },
-      "returns": ["sha256"],
+      "returns": [
+        "sha256"
+      ],
       "ported": true
     },
     {
@@ -121,12 +213,73 @@
       "summary": "Find files by name under the root, with * and ? wildcards.",
       "input": {
         "type": "object",
-        "properties": { "pattern": { "type": "string" }, "cap": { "type": "integer" } },
-        "required": ["pattern"],
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "cap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pattern"
+        ],
         "additionalProperties": false
       },
-      "returns": ["paths"],
+      "returns": [
+        "paths"
+      ],
       "ported": true
     },
+    {
+      "name": "filesystem.read_base64",
+      "summary": "Reads a file as base64, up to a byte limit, for small binary payloads.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "returns": [
+        "path",
+        "base64",
+        "truncated"
+      ],
+      "ported": true
+    },
+    {
+      "name": "filesystem.write_base64",
+      "summary": "Writes base64 content to a file. The same act as write_text by another name, and it asks the same way.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "returns": [
+        "path",
+        "bytes_written"
+      ],
+      "ported": true
+    }
   ]
 }

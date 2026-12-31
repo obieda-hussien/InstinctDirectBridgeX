@@ -254,6 +254,8 @@ fn takes_a_path(tool: &str) -> bool {
             | "filesystem.stat"
             | "filesystem.tail"
             | "filesystem.hash"
+            | "filesystem.read_base64"
+            | "filesystem.write_base64"
     )
 }
 
@@ -362,6 +364,31 @@ fn run(tool: &str, body: &str, root: &std::path::Path) -> String {
                     let items: Vec<String> = paths.iter().map(|path| json::quote(path)).collect();
                     format!("{{\"ok\":true,\"data\":{{\"paths\":[{}]}}}}", items.join(","))
                 }
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.read_base64" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let limit = json::number_field(body, "limit").unwrap_or(1024 * 1024) as usize;
+            match filesystem::read_base64(root, &path, limit) {
+                Ok((encoded, truncated)) => format!(
+                    "{{\"ok\":true,\"data\":{{\"path\":{},\"base64\":{},\"truncated\":{}}}}}",
+                    json::quote(&path),
+                    json::quote(&encoded),
+                    truncated
+                ),
+                Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
+            }
+        }
+        "filesystem.write_base64" => {
+            let path = json::field(body, "path").unwrap_or_default();
+            let content = json::field(body, "content").unwrap_or_default();
+            match filesystem::write_base64(root, &path, &content) {
+                Ok(written) => format!(
+                    "{{\"ok\":true,\"data\":{{\"path\":{},\"bytes_written\":{}}}}}",
+                    json::quote(&written.path),
+                    written.bytes
+                ),
                 Err(refusal) => format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal)),
             }
         }

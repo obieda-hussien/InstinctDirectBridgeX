@@ -431,3 +431,65 @@ mod tail_tests {
         assert!(!matches_pattern("report.txt", "report"));
     }
 }
+
+/// Read a file as base64, for the small binary payloads an agent passes around - an image, a certificate. The limit is
+/// the point: a base64 read of a 4 GB file is a 5 GB string in a conversation.
+pub fn read_base64(root: &Path, requested: &str, limit: usize) -> Result<(String, bool), String> {
+    let path = resolve(root, requested)?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("the file could not be read: {}", error))?;
+    let truncated = bytes.len() > limit;
+    let slice = if truncated { &bytes[..limit] } else { &bytes[..] };
+    Ok((crate::base64::encode(slice), truncated))
+}
+
+/// Write base64 content to a file inside the root, decoding it here rather than trusting the caller's encoding.
+pub fn write_base64(root: &Path, requested: &str, content: &str) -> Result<Written, String> {
+    let bytes = crate::base64::decode(content)?;
+    let path = resolve(root, requested)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("the folder could not be made: {}", error))?;
+    }
+    std::fs::write(&path, &bytes).map_err(|error| format!("the write failed: {}", error))?;
+    Ok(Written { path: requested.to_string(), bytes: bytes.len() })
+}
+
+#[cfg(test)]
+mod base64_tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!("bridge-core-fs4-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&path);
+        path
+    }
+
+    #[test]
+    fn a_binary_file_goes_out_and_comes_back() {
+        let written = write_base64(&root(), "bin/blob.bin", "AAECAwQ=").unwrap();
+        assert_eq!(written.bytes, 5);
+        let (encoded, truncated) = read_base64(&root(), "bin/blob.bin", 1024).unwrap();
+        assert_eq!(encoded, "AAECAwQ=");
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn a_base64_read_says_when_it_cut_the_file() {
+        write_base64(&root(), "bin/big.bin", "AAECAwQ=").unwrap();
+        let (encoded, truncated) = read_base64(&root(), "bin/big.bin", 2).unwrap();
+        assert!(truncated);
+        assert_eq!(crate::base64::decode(&encoded).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn content_that_is_not_base64_is_refused_before_anything_is_written() {
+        assert!(write_base64(&root(), "bin/bad.bin", "not base64!").is_err());
+        assert!(!root().join("bin/bad.bin").exists());
+    }
+
+    #[test]
+    fn the_jail_applies_to_the_base64_pair() {
+        assert!(write_base64(&root(), "../escaped.bin", "AAECAwQ=").is_err());
+        assert!(read_base64(&root(), "../outside.bin", 1024).is_err());
+    }
+}
