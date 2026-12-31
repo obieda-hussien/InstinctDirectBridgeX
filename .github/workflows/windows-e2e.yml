@@ -348,6 +348,7 @@ jobs:
           if (-not $pushed) { throw "could not push docs/SHA256SUMS.txt" }
       - name: install, verify, start, uninstall, verify, reinstall
         shell: pwsh
+        timeout-minutes: 25
         run: |
           $setup = (Get-ChildItem installer/InstinctDirectBridgeX-*-setup.exe | Select-Object -First 1).FullName
           $version = $env:BRIDGE_VERSION
@@ -467,6 +468,10 @@ jobs:
           if (Test-Path $install) { throw "the second uninstall left the install directory behind" }
       - name: upgrade over an existing install
         shell: pwsh
+        # Bounded on purpose: this step runs a silent install over a running bridge, and a hang there is silent - it
+        # held a runner for over an hour with nothing in the log. A timeout turns the same hang into a failure whose
+        # log can be read.
+        timeout-minutes: 20
         run: |
           # Install the previous published build, run it once so there is real state, then run the new
           # installer over it and check that it upgraded in place rather than starting fresh.
