@@ -335,7 +335,7 @@
                             Visibility="{Binding NoConnections, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <TextBlock Text="NOTHING HAS CONNECTED YET" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
                                        Text="This list fills the first time an agent or a phone reaches the bridge. Pairing &amp; Access gives an agent access; the call it makes after that appears here within a few seconds." />
                         </StackPanel>
                     </Border>
@@ -627,7 +627,7 @@
                             Visibility="{Binding NoTasks, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <TextBlock Text="NOTHING HAS RUN YET" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720"
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
                                        Text="A row appears the first time an agent asks this bridge to do something. Until then there is nothing to show, and nothing is wrong." />
                         </StackPanel>
                     </Border>
