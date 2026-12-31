@@ -12,6 +12,7 @@ pub mod gate;
 pub mod journal;
 pub mod json;
 pub mod mcp;
+pub mod mobile;
 pub mod pending;
 pub mod pipe;
 pub mod sha256;
