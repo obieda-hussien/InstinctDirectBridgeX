@@ -62,7 +62,15 @@ setTimeout(() => {
 }, 900);</script>
 </body></html>`;
 
+// A file to download, so the download check has real bytes to compare against what lands on disk.
+const FILE_BODY = 'BRIDGE-E2E-DOWNLOAD-0123456789-abcdefghij\n';
+
 const site = createServer((request, response) => {
+  if (String(request.url).startsWith('/file.txt')) {
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(FILE_BODY) });
+    response.end(FILE_BODY);
+    return;
+  }
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end(page);
 });
@@ -316,6 +324,67 @@ try {
 
     const frameClick = await callWithApproval('browser.click', { selector: '#frame-button', tabId, frame: inner.frameId });
     check('a click lands inside the frame', frameClick.parsed?.ok === true, JSON.stringify(frameClick.body).slice(0, 300));
+  }
+
+  // ---- several tabs at once, and never losing which is which ------------------------------------------
+  {
+    const fs = await import('node:fs');
+    const named = await callTool('browser.open', { url: pageUrl + '?one', label: 'alpha' });
+    const other = await callTool('browser.open', { url: pageUrl + '?two', label: 'beta' });
+    const unnamed = await callTool('browser.open', { url: pageUrl + '?three' });
+    check('a tab opened with a name answers with that name', named.parsed?.data?.label === 'alpha',
+      JSON.stringify(named.parsed?.data ?? named.body).slice(0, 200));
+    check('a tab opened without a name is given one', typeof unnamed.parsed?.data?.label === 'string'
+      && unnamed.parsed.data.label.startsWith('tab-'), JSON.stringify(unnamed.parsed?.data ?? null).slice(0, 200));
+
+    const listed = await callTool('browser.tabs', {});
+    const rows = (listed.parsed?.data?.windows ?? []).flatMap((window) => window.tabs ?? []);
+    const byLabel = new Map(rows.filter((tab) => tab.label).map((tab) => [tab.label, tab]));
+    check('every named tab is listed with its own id',
+      byLabel.get('alpha')?.id === named.parsed?.data?.tabId && byLabel.get('beta')?.id === other.parsed?.data?.tabId,
+      JSON.stringify({ alpha: byLabel.get('alpha')?.id, beta: byLabel.get('beta')?.id }));
+    check('each name still points at its own page',
+      String(byLabel.get('alpha')?.url).includes('?one') && String(byLabel.get('beta')?.url).includes('?two'),
+      JSON.stringify({ alpha: byLabel.get('alpha')?.url, beta: byLabel.get('beta')?.url }));
+
+    // The point of the name: a call by name acts on that tab, not on whichever tab happens to be in front.
+    const readByName = await callTool('browser.read', { label: 'beta' });
+    check('a call by name reads that tab, not the one in front',
+      readByName.parsed?.data?.label === 'beta' && String(readByName.parsed?.data?.url).includes('?two'),
+      JSON.stringify(readByName.parsed?.data?.url ?? readByName.body).slice(0, 200));
+
+    const gone = await callTool('browser.read', { label: 'no-such-tab' });
+    check('a name that no tab holds is an error that names it',
+      gone.parsed?.ok === false && JSON.stringify(gone.parsed).includes('no-such-tab'),
+      JSON.stringify(gone.parsed ?? gone.body).slice(0, 300));
+
+    // ---- a picture of a tab ---------------------------------------------------------------------------
+    const shot = await callTool('browser.screenshot', { label: 'alpha' });
+    const picture = shot.parsed?.data ?? {};
+    check('a tab screenshot answers with a path', shot.parsed?.ok === true && typeof picture.path === 'string',
+      JSON.stringify(shot.parsed ?? shot.body).slice(0, 300));
+    const onDisk = typeof picture.path === 'string' && fs.existsSync(picture.path) ? fs.readFileSync(picture.path) : null;
+    check('the picture is a file on disk, at the size the answer claims',
+      onDisk !== null && onDisk.length > 5000 && onDisk.length === picture.bytes,
+      JSON.stringify({ bytes: onDisk?.length ?? null, claimed: picture.bytes, path: picture.path }));
+    check('the picture is a PNG', onDisk !== null && onDisk[0] === 0x89 && onDisk[1] === 0x50,
+      onDisk ? onDisk.subarray(0, 8).toString('hex') : 'no file');
+    check('the picture has a pixel size a person would call a window',
+      picture.width > 200 && picture.height > 200, JSON.stringify({ width: picture.width, height: picture.height }));
+    check('the picture says which tab it is of', picture.label === 'alpha', String(picture.label));
+
+    // ---- a download that says where it landed ---------------------------------------------------------
+    const download = await callWithApproval('browser.download', { url: pageUrl + 'file.txt', filename: 'bridge-e2e.txt' });
+    const landed = download.parsed?.data ?? {};
+    check('the download says where the file landed', typeof landed.path === 'string' && landed.path.length > 0,
+      JSON.stringify(landed).slice(0, 300));
+    const text = typeof landed.path === 'string' && fs.existsSync(landed.path)
+      ? fs.readFileSync(landed.path, 'utf8') : null;
+    check('the file is really there, with the bytes that were served', text === FILE_BODY,
+      JSON.stringify({ got: text, expected: FILE_BODY, path: landed.path }));
+    check('the download finished rather than only starting', landed.state === 'complete', String(landed.state));
+    check('the download says its size', landed.bytes === Buffer.byteLength(FILE_BODY),
+      JSON.stringify({ bytes: landed.bytes, served: Buffer.byteLength(FILE_BODY) }));
   }
 
   const audit = await admin('/log?limit=200');
