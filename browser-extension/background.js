@@ -36,6 +36,89 @@ function retryLater() {
 
 const RECONNECT = 'bridge-reconnect';
 
+/**
+ * Names for tabs, so several open at once do not blur into one another.
+ *
+ * A Chrome tab id is a number that means nothing an hour later, and a page that navigates keeps its id while
+ * changing everything a caller would have used to recognise it. So a tab the bridge opens gets a name - the one
+ * the caller asked for, or the next free "tab-N" - and the name stays with the id until the tab closes. Every
+ * answer says which name it acted on, and every action that takes a tab takes the name as well as the id.
+ *
+ * A name that no longer exists is an error that says so. Falling back to whatever tab is in front would act on
+ * the wrong page, which is the one mistake this whole file exists to avoid.
+ */
+const LABELS = 'tabLabels';
+
+async function labelMap() {
+  try {
+    const kept = await chrome.storage.session.get(LABELS);
+    return (kept && kept[LABELS]) || {};
+  } catch (error) {
+    return {}; // no session store: names last as long as this worker does
+  }
+}
+
+async function keepLabels(map) {
+  try { await chrome.storage.session.set({ [LABELS]: map }); } catch (error) { /* as above */ }
+}
+
+function nextName(map) {
+  const taken = new Set(Object.keys(map));
+  let index = 1;
+  while (taken.has('tab-' + index)) index += 1;
+  return 'tab-' + index;
+}
+
+async function nameOf(tabId) {
+  const map = await labelMap();
+  for (const [label, id] of Object.entries(map)) if (id === tabId) return label;
+  return null;
+}
+
+async function nameThis(tabId, wanted) {
+  const map = await labelMap();
+  const label = wanted && String(wanted).trim() ? String(wanted).trim() : nextName(map);
+  map[label] = tabId;
+  await keepLabels(map);
+  return label;
+}
+
+async function resolveTab(options) {
+  const wanted = options || {};
+  if (wanted.label) {
+    const label = String(wanted.label);
+    const map = await labelMap();
+    const id = map[label];
+    if (id === undefined) throw new Error('no tab is called "' + label + '": it was closed, or no tab was opened with that name');
+    try {
+      await chrome.tabs.get(id);
+    } catch (error) {
+      delete map[label];
+      await keepLabels(map);
+      throw new Error('no tab is called "' + label + '": it was closed');
+    }
+    return { id, label };
+  }
+  if (typeof wanted.tabId === 'number') return { id: wanted.tabId, label: await nameOf(wanted.tabId) };
+  const id = await activeTabId();
+  return { id, label: await nameOf(id) };
+}
+
+// A closed tab takes its name with it, so a later call that used it is told the tab is gone instead of landing
+// on a different tab that happens to hold the same id.
+try {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    labelMap().then((map) => {
+      let changed = false;
+      for (const [label, id] of Object.entries(map)) {
+        if (id === tabId) { delete map[label]; changed = true; }
+      }
+      return changed ? keepLabels(map) : null;
+    }).catch(() => { /* nothing to clean up */ });
+  });
+} catch (error) { /* no tab events in this browser: a stale name still fails the tabs.get check */ }
+
+
 function connect() {
   if (port) return port;
   status.lastAttempt = Date.now();
@@ -252,18 +335,25 @@ function readableText(selector) {
 const actions = {
   async status() {
     const windows = await chrome.windows.getAll({ populate: true });
+    const map = await labelMap();
+    const named = {};
+    for (const [label, id] of Object.entries(map)) named[id] = label;
     return {
       connected: true,
+      named: Object.keys(map).sort(),
       windows: windows.map((window) => ({
         id: window.id,
         focused: window.focused,
-        tabs: (window.tabs || []).map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, active: tab.active }))
+        tabs: (window.tabs || []).map((tab) => ({
+          id: tab.id, label: named[tab.id] || null, title: tab.title, url: tab.url, active: tab.active
+        }))
       }))
     };
   },
 
-  async open({ url, active }) {
+  async open({ url, active, label }) {
     const tab = await chrome.tabs.create({ url, active: active !== false });
+    const name = await nameThis(tab.id, label);
     // Wait for the page to settle, but never forever: a page that keeps loading is still a page to read.
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
@@ -272,7 +362,7 @@ const actions = {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     const done = await chrome.tabs.get(tab.id);
-    return { tabId: done.id, url: done.url, title: done.title, status: done.status };
+    return { tabId: done.id, label: name, url: done.url, title: done.title, status: done.status };
   },
 
   /**
@@ -282,14 +372,16 @@ const actions = {
    * document to anything that only looks at the top frame. Chrome gives each frame an id, and `allFrames` is how a
    * content script learns them: each frame runs the same probe and reports where it is.
    */
-  async frames({ tabId }) {
-    const id = tabId || (await activeTabId());
+  async frames({ tabId, label }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const results = await chrome.scripting.executeScript({
       target: { tabId: id, allFrames: true },
       func: () => ({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').length })
     });
     return {
       tabId: id,
+      label: chosen.label,
       frames: results.map((entry) => ({
         frameId: entry.frameId,
         url: (entry.result && entry.result.url) || '',
@@ -300,11 +392,12 @@ const actions = {
     };
   },
 
-  async read({ tabId, frame }) {
-    const id = tabId || (await activeTabId());
+  async read({ tabId, label, frame }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const [result] = await chrome.scripting.executeScript({ target, func: readPage });
-    return Object.assign({ tabId: id, frameId: result.frameId }, result.result);
+    return Object.assign({ tabId: id, label: chosen.label, frameId: result.frameId }, result.result);
   },
 
   /**
@@ -314,8 +407,9 @@ const actions = {
    * opens a menu somewhere else can leave this page unchanged - two very different facts that both used to read as
    * `clicked: true`. So the page is fingerprinted before and after, and the answer says which it was.
    */
-  async click({ tabId, selector, frame }) {
-    const id = tabId || (await activeTabId());
+  async click({ tabId, label, selector, frame }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const [before] = await chrome.scripting.executeScript({ target, func: signature });
     const [result] = await chrome.scripting.executeScript({
@@ -342,7 +436,7 @@ const actions = {
     const was = before.result || {};
     const now = after.result || {};
     const changed = was.url !== now.url || was.title !== now.title || was.nodes !== now.nodes || was.text !== now.text;
-    return Object.assign({}, result.result, {
+    return Object.assign({ tabId: id, label: chosen.label }, result.result, {
       changed,
       url: now.url,
       note: changed
@@ -358,8 +452,9 @@ const actions = {
    * page that was about to be there. This looks every 250ms until the deadline and answers with what it saw and how
    * long it took - and when the deadline passes it says so, rather than reporting a page it never saw.
    */
-  async wait({ tabId, selector, timeoutMs, visible, frame }) {
-    const id = tabId || (await activeTabId());
+  async wait({ tabId, label, selector, timeoutMs, visible, frame }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const deadline = Date.now() + Math.min(Math.max(typeof timeoutMs === 'number' ? timeoutMs : 10000, 100), 60000);
     const wanted = visible !== false;
@@ -368,10 +463,10 @@ const actions = {
     while (Date.now() < deadline) {
       const [result] = await chrome.scripting.executeScript({ target, func: probe, args: [selector, wanted] });
       last = result.result || null;
-      if (last && last.found) return Object.assign({}, last, { waitedMs: Date.now() - started });
+      if (last && last.found) return Object.assign({ tabId: id, label: chosen.label }, last, { waitedMs: Date.now() - started });
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    return Object.assign({ found: false }, last || {}, {
+    return Object.assign({ tabId: id, label: chosen.label, found: false }, last || {}, {
       waitedMs: Date.now() - started,
       reason: wanted
         ? 'nothing matched that selector and became visible before the wait ran out'
@@ -380,15 +475,17 @@ const actions = {
   },
 
   /** The page's readable text, without the furniture. */
-  async text({ tabId, selector, frame }) {
-    const id = tabId || (await activeTabId());
+  async text({ tabId, label, selector, frame }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const [result] = await chrome.scripting.executeScript({ target, func: readableText, args: [selector || null] });
-    return Object.assign({ tabId: id, frameId: result.frameId }, result.result);
+    return Object.assign({ tabId: id, label: chosen.label, frameId: result.frameId }, result.result);
   },
 
-  async type({ tabId, selector, text, submit, frame }) {
-    const id = tabId || (await activeTabId());
+  async type({ tabId, label, selector, text, submit, frame }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const [result] = await chrome.scripting.executeScript({
       target,
@@ -409,28 +506,104 @@ const actions = {
       },
       args: [selector, text, submit === true]
     });
-    return result.result;
+    return Object.assign({ tabId: id, label: chosen.label }, result.result);
   },
 
-  async scroll({ tabId, selector, by }) {
-    const id = tabId || (await activeTabId());
+  async scroll({ tabId, label, selector, by }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: id }, func: scrollPage, args: [selector || null, typeof by === 'number' ? by : null]
     });
     return result.result;
   },
 
-  async hover({ tabId, selector }) {
-    const id = tabId || (await activeTabId());
+  async hover({ tabId, label, selector }) {
+    const chosen = await resolveTab({ tabId, label });
+    const id = chosen.id;
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: id }, func: hoverElement, args: [selector]
     });
     return result.result;
   },
 
+  /**
+   * A download, and then the fact the caller actually needs: where the file landed.
+   *
+   * The file goes to the browser's own download folder - the folder the person already knows - and "uniquify"
+   * means a second copy of the same name arrives beside the first instead of replacing it. The answer waits for
+   * the download to finish and names the path and the size, because "started" is not a file anyone can open and
+   * the name the browser chose is not one a caller could have guessed.
+   */
   async download({ url, filename }) {
-    const id = await chrome.downloads.download({ url, filename, saveAs: false });
-    return { downloadId: id };
+    const downloadId = await chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'uniquify' });
+    const deadline = Date.now() + 30000;
+    let item = null;
+    while (Date.now() < deadline) {
+      const found = await chrome.downloads.search({ id: downloadId });
+      item = (found && found[0]) || null;
+      if (item && item.state !== 'in_progress') break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    if (!item) {
+      return { downloadId, state: 'unknown', path: null, bytes: 0,
+        note: 'the browser accepted the download but does not list it, so the file cannot be named' };
+    }
+    const path = item.filename || null;
+    return {
+      downloadId,
+      state: item.state,
+      path,
+      filename: path ? path.split(/[\\/]/).pop() : null,
+      folder: path ? path.replace(/[\\/][^\\/]*$/, '') : null,
+      bytes: item.bytesReceived || 0,
+      totalBytes: item.totalBytes > 0 ? item.totalBytes : null,
+      mime: item.mime || null,
+      note: item.state === 'complete'
+        ? 'the file is saved and can be opened at that path'
+        : item.state === 'interrupted'
+          ? 'the download failed: ' + (item.error || 'the browser stopped it')
+          : 'the download is still running; that path is where it will land'
+    };
+  },
+
+  /**
+   * A picture of one tab, which is the thing a text read cannot show: a layout, a chart, a colour, a broken render.
+   *
+   * Chrome only photographs the tab a window is showing, so the tab is brought to the front, captured, and the tab
+   * that was in front is put back. The answer says which tab the picture is of and whether the person's view had to
+   * move for it, because a screenshot that quietly leaves the browser on another page has changed something.
+   */
+  async screenshot({ tabId, label, format }) {
+    const chosen = await resolveTab({ tabId, label });
+    const tab = await chrome.tabs.get(chosen.id);
+    const windowId = tab.windowId;
+    const before = (await chrome.tabs.query({ windowId, active: true }))[0] || null;
+    const moved = !before || before.id !== chosen.id;
+    if (moved) {
+      await chrome.tabs.update(chosen.id, { active: true });
+      // Long enough for the tab to be painted, short enough not to hold the queue.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    let dataUrl = null;
+    try {
+      dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: format === 'jpeg' ? 'jpeg' : 'png' });
+    } finally {
+      if (moved && before) {
+        try { await chrome.tabs.update(before.id, { active: true }); } catch (error) { /* the tab that was in front is gone */ }
+      }
+    }
+    if (!dataUrl) throw new Error('the browser did not return a picture of that tab');
+    const after = await chrome.tabs.get(chosen.id);
+    return {
+      tabId: chosen.id,
+      label: chosen.label,
+      url: after.url,
+      title: after.title,
+      format: format === 'jpeg' ? 'jpeg' : 'png',
+      movedActiveTab: moved,
+      dataUrl
+    };
   }
 };
 

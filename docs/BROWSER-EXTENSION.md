@@ -124,13 +124,22 @@ audit row.
 | tool | what it does | gate |
 | --- | --- | --- |
 | `browser.status` | is a browser attached, and which extension versions said hello | read |
-| `browser.tabs` | windows and tabs, with the tab ids `browser.read` accepts | read |
+| `browser.tabs` | windows and tabs, with the tab ids `browser.read` accepts and the name each tab was given | read |
 | `browser.open` | opens an http or https URL in a new tab, waits for load, returns tab id, final URL, title | read |
 | `browser.read` | title, URL, visible text and the links, buttons and fields with their selectors | read |
 
 | `browser.click` | clicks the element a selector names, after scrolling it into view | **mutating** |
 | `browser.type` | types into the field a selector names, optionally pressing Enter or submitting the form | **mutating** |
-| `browser.download` | asks the browser to download an http or https URL to its download folder | **mutating** |
+| `browser.download` | downloads an http or https URL to the browser's own download folder, waits for it, and answers with the path it landed at and its size | **mutating** |
+| `browser.screenshot` | a picture of one tab, saved as a PNG in `%LOCALAPPDATA%\InstinctDirectBridgeX\screenshots`, with the path and the pixel size | read |
+
+### Naming tabs
+
+Several tabs open at once used to be several numbers, and a number is not something a caller can hold on to. So a
+tab the bridge opens gets a name: the one the caller asked for (`browser.open` takes `label`), or the next free
+`tab-1`, `tab-2`. The name stays with the tab while the page navigates, `browser.tabs` lists it beside the title
+and the URL, and every tool that takes a tab takes `label` as well as `tabId`. A name whose tab has closed is an
+error that says the tab is gone, never a quiet fallback to whatever tab is in front.
 
 `browser.open` only accepts `http` and `https`. `file:`, `javascript:` and browser-internal schemes are refused
 before anything is asked of a browser, because a page opened from a local file is a way to read the disk through
