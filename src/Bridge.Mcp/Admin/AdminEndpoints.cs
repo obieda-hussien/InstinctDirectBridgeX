@@ -802,13 +802,33 @@ public static class AdminEndpoints
             });
         });
 
-        group.MapPost("/confirmation-switch", (ConfirmationGate gate, ConfirmationDecision request) =>
+        group.MapPost("/confirmation-switch", async (ConfirmationGate gate, ConfirmationDecision request) =>
         {
             var wanted = !string.Equals(request?.Decision, "off", StringComparison.OrdinalIgnoreCase);
-            var previous = gate.Set(wanted);
+            bool previous;
+            bool enabled;
+            // The row is the core's to write when the core came up with the host. The decision is made once, from whether
+            // the core is configured - the same way the OAuth tables and the task store decide - and a configured core
+            // that will not take the write is a sentence the dashboard shows, never a quiet local write beside the core's
+            // own. Without a core on this machine the host is the only writer there is.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var answer = await coreAdmin.SetConfirmationSwitchAsync(wanted);
+                if (!answer.Ok)
+                    return Results.Json(new { error = answer.Error ?? "the switch could not be written" }, statusCode: 503);
+                enabled = answer.Data?["enabled"]?.GetValue<bool>() ?? wanted;
+                previous = answer.Data?["previous"]?.GetValue<bool>() ?? gate.IsEnabled();
+            }
+            else
+            {
+                previous = gate.Set(wanted);
+                enabled = gate.IsEnabled();
+            }
+            // One journal row, written by the side that owns the journal: the core writes the setting, the host records what
+            // changed, and neither writes the other's store.
             audit.Record("dashboard", "confirmation.setting", "changed",
-                detail: "confirmations " + (wanted ? "enabled" : "disabled") + " (was " + (previous ? "enabled" : "disabled") + ")");
-            return Results.Json(new { enabled = gate.IsEnabled(), previous });
+                detail: "confirmations " + (enabled ? "enabled" : "disabled") + " (was " + (previous ? "enabled" : "disabled") + ")");
+            return Results.Json(new { enabled, previous });
         });
 
         group.MapPost("/confirmations/{id}", async (string id, ConfirmationGate gate, ConfirmationDecision request) =>

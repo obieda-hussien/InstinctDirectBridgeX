@@ -64,4 +64,33 @@ impl Db {
         let connection = self.open(false).ok()?;
         connection.query_row("PRAGMA user_version;", [], |row| row.get::<_, i64>(0)).ok()
     }
+
+    /// One settings value, as the host stores it. `None` is a row that was never written, which is not the same answer as
+    /// an empty string: the caller decides what a missing row means, and for the confirmation gate it means "on".
+    pub fn setting(&self, key: &str) -> Result<Option<String>, String> {
+        let connection = self.open(false)?;
+        match connection.query_row("SELECT value FROM settings WHERE key = ?1 LIMIT 1;", [key], |row| {
+            row.get::<_, String>(0)
+        }) {
+            Ok(value) => Ok(Some(value)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(error) => Err(format!("the setting {} could not be read: {}", key, error)),
+        }
+    }
+
+    /// Write one settings value the way the host writes it: one row per key, replaced in place, carrying the time it
+    /// changed. The table is the host's own (`settings`, key/value/updated_at) and this does not create it - a core that
+    /// invented a schema beside the host's would be the second schema this file exists to prevent.
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let connection = self.open(true)?;
+        let at = crate::chat::iso8601_utc(std::time::SystemTime::now());
+        connection
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = ?3;",
+                rusqlite::params![key, value, at],
+            )
+            .map_err(|error| format!("the setting {} could not be written: {}", key, error))?;
+        Ok(())
+    }
 }

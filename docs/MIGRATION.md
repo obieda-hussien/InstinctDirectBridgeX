@@ -79,7 +79,9 @@ Written down here because the order stopped matching the list once the routes we
 
 In the core, serving or ready to: TLS on the doors a phone and the tunnel reach (certificate and key from the host,
 about 0.8 MB on the crate), the routing table with a 404 that names the routes it has, the admin door with its own
-token and its own key, the database module, and the tasks store read side behind `/admin/tasks`.
+token and its own key, the database module, the tasks store read side behind `/admin/tasks`, and - as the first of the
+admin routes that write a store of their own - the confirmation switch, whose `settings` row the core now writes and the
+host only reads.
 
 What the rest of the admin surface actually needs, and why it is not next in list order: most of those 53 routes
 read state the host owns rather than a store of their own. The mobile status route is the clearest case - it composes

@@ -128,3 +128,30 @@ host still inlines are constants until those scripts move.
 
 Nothing here writes. The page that spends a pairing code, the session it leaves behind, the sealed state and the
 approvals are still the host's, and they move one slice at a time.
+
+## The admin door, route by route
+
+The admin API is 53 routes and one file (`src/Bridge.Mcp/Admin/AdminEndpoints.cs`). The core answers these, and the
+host delegates to it rather than writing a second copy of the same store:
+
+| Method | Path | The store behind it | Who answers |
+|---|---|---|---|
+| GET | `/admin/health` | the schema version | the core |
+| GET | `/admin/browser/status` | the browser controller | the core |
+| GET | `/admin/tasks` | the task store | the core |
+| GET | `/admin/mobile` | the phone page's state | the core |
+| POST | `/admin/mobile/pairing` | the pairing code | the core |
+| GET | `/admin/tunnel` | the tunnel supervisor | the core |
+| POST | `/admin/tunnel/start` | the tunnel supervisor | the core |
+| POST | `/admin/tunnel/stop` | the tunnel supervisor | the core |
+| GET | `/admin/confirmation-switch` | the `settings` row `confirmation.enabled` | the core |
+| POST | `/admin/confirmation-switch` | the same row | the core |
+
+Ten of the fifty-three, so forty-three remain, and the order they move in is the order of the store behind them rather
+than the order they appear in the file. The confirmation switch moved first because it is one row with one writer, and
+because the gate it turns off is the thing that has to keep working while everything around it changes.
+
+The switch stays the owner's: both routes are on the admin door, which takes the dashboard's token, and a client token
+opens no admin route whatever scope it carries. `tests/Bridge.Tests/ConfirmationSwitchTests.cs` proves it with the real
+core binary - a client token this bridge issued, presented at the core's own door, is refused with 401 and the row does
+not move.

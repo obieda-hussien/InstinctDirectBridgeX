@@ -87,6 +87,19 @@ public sealed class CoreAdmin
         => SendAsync(HttpMethod.Post, "admin/tunnel/stop", null, _commandTimeout, cancellationToken);
 
     /// <summary>
+    /// Whether a write waits for the owner. The row is the core's to write now, so the host asks rather than writing a
+    /// second copy of the same setting. This door takes the dashboard's token and no client token opens it, which is what
+    /// keeps the switch owner-only.
+    /// </summary>
+    public Task<CoreAnswer> ConfirmationSwitchAsync(CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Get, "admin/confirmation-switch", null, _readTimeout, cancellationToken);
+
+    /// <summary>Set it. The answer carries the new value and the one it replaced, which is what the journal row quotes.</summary>
+    public Task<CoreAnswer> SetConfirmationSwitchAsync(bool enabled, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/confirmation-switch",
+            new JsonObject { ["decision"] = enabled ? "on" : "off" }, _readTimeout, cancellationToken);
+
+    /// <summary>
     /// Tell the core the dashboard token it should accept, over the door that never rotates. Called when the ring rotates;
     /// a core that keeps the value it was born with would refuse every admin call five minutes later, which reads as a
     /// tunnel that cannot be read rather than a token that went stale.

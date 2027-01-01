@@ -49,6 +49,10 @@ pub const ROUTES: &[Route] = &[
     Route { method: "GET", pattern: "/admin/tunnel", name: "admin.tunnel" },
     Route { method: "POST", pattern: "/admin/tunnel/start", name: "admin.tunnel.start" },
     Route { method: "POST", pattern: "/admin/tunnel/stop", name: "admin.tunnel.stop" },
+    // The confirmation switch: whether a write waits for the owner. Owner-only by construction - it is an `admin.` route, so
+    // the door asks for the dashboard's token, and a client token opens no admin route whatever its scope.
+    Route { method: "GET", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch" },
+    Route { method: "POST", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch.set" },
     // The phone's own pages: the pairing page a phone opens before it has a session, and the files that make it an app
     // on a phone screen. The host's paths, so the link the dashboard hands over opens the same page it opened before.
     Route { method: "GET", pattern: "/m", name: "mobile.page" },

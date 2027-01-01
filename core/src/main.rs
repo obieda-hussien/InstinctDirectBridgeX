@@ -352,7 +352,7 @@ fn handle<S: Read + Write>(
                 data_dir,
                 port,
             };
-            match admin::route(name, &context, query) {
+            match admin::route(name, &context, query, &body) {
                 Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
                 Some(admin::Answer::Refused(reason)) => {
                     reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))

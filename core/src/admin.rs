@@ -85,7 +85,11 @@ pub struct Context<'a> {
 
 /// The admin routes this core answers, by name. Anything else is the host's until it is ported, and the door says so
 /// rather than answering an empty success.
-pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
+///
+/// The body is here because two routes now read one: the tunnel's own take no body, and the confirmation switch reads the
+/// dashboard's `decision`. A route that needs a body and is handed an empty one writes the default, so the body travels as
+/// a required argument rather than as something each route fetches for itself.
+pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<Answer> {
     let browser = context.browser;
     let db = context.db;
     let tunnel = context.tunnel;
@@ -148,8 +152,43 @@ pub fn route(name: &str, context: &Context, query: &str) -> Option<Answer> {
             },
             None => Answer::Refused("the tunnel cannot be stopped from here: nothing was started here".to_string()),
         }),
+        // The confirmation switch: whether a write waits for the owner. It was the host's setting and is now the core's to
+        // write, so the row has one writer and a restart of either process cannot leave two answers. It stays owner-only:
+        // the route is on the admin door, which takes the dashboard's token, and no client token opens that door.
+        "admin.confirmation_switch" => Some(match confirmation_enabled(db) {
+            Ok(enabled) => Answer::Json(format!("{{\"enabled\":{}}}", enabled)),
+            Err(refusal) => Answer::Refused(refusal),
+        }),
+        "admin.confirmation_switch.set" => {
+            // The host's own reading of the dashboard's request, kept exactly: anything that is not "off" turns it on, so a
+            // body the dashboard did not send cannot leave the gate in a state nobody asked for.
+            let decision = json::field(body, "decision").unwrap_or_default();
+            let wanted = !decision.eq_ignore_ascii_case("off");
+            Some(match set_confirmation(db, wanted) {
+                Ok(previous) => Answer::Json(format!("{{\"enabled\":{},\"previous\":{}}}", wanted, previous)),
+                Err(refusal) => Answer::Refused(refusal),
+            })
+        }
         _ => None,
     }
+}
+
+/// The setting the gate reads. The host's key, spelled the same, because the host still reads this row on every call it
+/// gates and two spellings would be two settings.
+const CONFIRMATION_KEY: &str = "confirmation.enabled";
+
+/// A row that was never written means the gate is on: the host reads it that way, and a switch nobody has ever touched must
+/// not be the thing that turns the gate off.
+fn confirmation_enabled(db: &Db) -> Result<bool, String> {
+    let value = db.setting(CONFIRMATION_KEY)?;
+    Ok(!matches!(value.as_deref(), Some(text) if text.eq_ignore_ascii_case("false")))
+}
+
+/// Write the switch and answer with the value it replaced, which is what the journal row quotes.
+fn set_confirmation(db: &Db, wanted: bool) -> Result<bool, String> {
+    let previous = confirmation_enabled(db)?;
+    db.set_setting(CONFIRMATION_KEY, if wanted { "true" } else { "false" })?;
+    Ok(previous)
 }
 
 /// The phone page's state in the host's shape, for the routes that read it and the one that mints a code into it.
@@ -193,6 +232,12 @@ fn mobile_settings(data_dir: &std::path::Path) -> crate::mobile::Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The route without a body, which is what most of these tests ask for. The body is a required argument on the real
+    /// function so a route that reads one cannot be handed nothing by accident; here it is spelled once.
+    fn call(name: &str, context: &Context, query: &str) -> Option<Answer> {
+        route(name, context, query, "")
+    }
 
     /// A route's context with a folder of its own. The name is per test on purpose: tests run in parallel in one process,
     /// and two of them sharing a folder means one writes a config the other then reads - which is exactly how the mobile
@@ -264,7 +309,7 @@ mod tests {
         connection.execute_batch("PRAGMA user_version = 10;").expect("a version");
         drop(connection);
         let db = crate::db::Db::at(&path);
-        let answer = route("admin.health", &a_context("health", &browser, &db, None), "").expect("a route");
+        let answer = call("admin.health", &a_context("health", &browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"status\":\"ok\""), "{}", body);
@@ -273,7 +318,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         let nowhere = crate::db::Db::at(std::env::temp_dir().join(format!("admin-health-none-{}", std::process::id())).join("bridge.db"));
-        let missing = route("admin.health", &a_context("health-missing", &browser, &nowhere, None), "").expect("a route");
+        let missing = call("admin.health", &a_context("health-missing", &browser, &nowhere, None), "").expect("a route");
         match missing {
             Answer::Json(body) => assert!(body.contains("unavailable"), "{}", body),
             Answer::Refused(reason) => panic!("refused: {}", reason),
@@ -285,7 +330,7 @@ mod tests {
         let browser = Browser::new();
         browser.handle("hello", Some("{\"version\":\"0.1.0\"}"));
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-browser-test").join("bridge.db"));
-        let answer = route("admin.browser.status", &a_context("browser", &browser, &db, None), "").expect("a route");
+        let answer = call("admin.browser.status", &a_context("browser", &browser, &db, None), "").expect("a route");
         match answer {
             Answer::Json(body) => {
                 assert!(body.contains("\"connected\":true"), "{}", body);
@@ -299,7 +344,7 @@ mod tests {
     fn the_tasks_route_reads_the_query_the_host_reads() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tasks-missing").join("bridge.db"));
-        let answer = route("admin.tasks", &a_context("tasks", &browser, &db, None), "limit=5").expect("a route");
+        let answer = call("admin.tasks", &a_context("tasks", &browser, &db, None), "limit=5").expect("a route");
         match answer {
             // No database here: the route says so rather than answering an empty list, which would read as "no tasks".
             Answer::Refused(reason) => assert!(reason.contains("no bridge database yet"), "{}", reason),
@@ -311,7 +356,7 @@ mod tests {
     fn the_mobile_route_answers_in_the_shape_the_dashboard_reads() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-mobile").join("bridge.db"));
-        match route("admin.mobile", &a_context("mobile", &browser, &db, None), "").expect("a route") {
+        match call("admin.mobile", &a_context("mobile", &browser, &db, None), "").expect("a route") {
             Answer::Json(body) => {
                 // The page is off by default, and an off page offers no code and no sessions whatever the files say.
                 assert!(body.contains("\"enabled\":false"), "{}", body);
@@ -335,7 +380,7 @@ mod tests {
             r#"{"Mobile":{"Enabled":true,"LanEnabled":false,"LanPort":8788}}"#,
         )
         .expect("a config");
-        match route("admin.mobile.pairing", &context, "").expect("a route") {
+        match call("admin.mobile.pairing", &context, "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"enabled\":true"), "{}", body);
                 let code = json::field(&body, "pairingCode").expect("a code in the answer");
@@ -350,18 +395,86 @@ mod tests {
         let _ = std::fs::remove_file(context.data_dir.join("mobile.pairing"));
     }
 
+    /// A database with the host's settings table in it, because that table is the host's and this does not create it.
+    fn a_database_with_settings(name: &str) -> Db {
+        let folder = std::env::temp_dir().join(format!("admin-settings-{}-{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let path = folder.join("bridge.db");
+        let connection = rusqlite::Connection::open(&path).expect("a database");
+        connection
+            .execute_batch(
+                "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
+            )
+            .expect("the host's settings table");
+        drop(connection);
+        Db::at(&path)
+    }
+
+    /// The switch has one writer now, and this is it. The value goes into the host's own settings row, so the host's gate
+    /// reads back exactly what the dashboard set - and the answer carries the previous value, which is what the journal row
+    /// quotes.
+    #[test]
+    fn the_confirmation_switch_is_written_here_and_read_back_from_the_hosts_own_row() {
+        let browser = Browser::new();
+        let db = a_database_with_settings("switch-write");
+        let context = a_context("switch-write", &browser, &db, None);
+
+        // A switch nobody has touched is on, and it is on because the row is missing rather than because it says so.
+        match call("admin.confirmation_switch", &context, "") {
+            Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":true"), "{}", body),
+            other => panic!("{}", other.is_none()),
+        }
+
+        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"off\"}") {
+            Some(Answer::Json(body)) => {
+                assert!(body.contains("\"enabled\":false"), "{}", body);
+                assert!(body.contains("\"previous\":true"), "the answer says what it replaced: {}", body);
+            }
+            _ => panic!("the switch was not written"),
+        }
+        assert_eq!(db.setting(CONFIRMATION_KEY).expect("a row").as_deref(), Some("false"));
+
+        // Anything that is not "off" turns it back on, which is how the host read the dashboard's body.
+        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"on\"}") {
+            Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":true"), "{}", body),
+            _ => panic!("the switch was not written back on"),
+        }
+        match call("admin.confirmation_switch", &context, "") {
+            Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":true"), "{}", body),
+            _ => panic!("the switch could not be read back"),
+        }
+    }
+
+    /// The door's rule, asserted where it can be broken: every admin route is owner-only, and the switch is one of them. A
+    /// client token opens no admin route, whatever scope it carries, because the door compares it with the dashboard's token
+    /// and the core never issues that token to a client.
+    #[test]
+    fn the_switch_is_an_admin_route_so_no_client_token_can_reach_it() {
+        let names: Vec<&str> = crate::router::ROUTES
+            .iter()
+            .filter(|route| route.pattern == "/admin/confirmation-switch")
+            .map(|route| route.name)
+            .collect();
+        assert_eq!(names, vec!["admin.confirmation_switch", "admin.confirmation_switch.set"]);
+        assert!(names.iter().all(|name| name.starts_with("admin.")), "the door's owner-only rule is by name: {:?}", names);
+        // And the door's own check is the token comparison, not a scope lookup that a client could satisfy.
+        let door = Token::from_value("the-owner-token");
+        assert!(!door.accepts("an-oauth-access-token"));
+    }
+
     #[test]
     fn a_route_this_core_does_not_answer_is_not_answered() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-none-test").join("bridge.db"));
-        assert!(route("admin.grants", &a_context("grants", &browser, &db, None), "").is_none());
+        assert!(call("admin.grants", &a_context("grants", &browser, &db, None), "").is_none());
     }
 
     #[test]
     fn a_machine_with_no_tunnel_client_says_so_rather_than_showing_a_stopped_tunnel() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-tunnel-none").join("bridge.db"));
-        match route("admin.tunnel", &a_context("tunnel", &browser, &db, None), "").expect("a route") {
+        match call("admin.tunnel", &a_context("tunnel", &browser, &db, None), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":false"), "{}", body);
                 assert!(body.contains("\"running\":false"), "{}", body);
@@ -369,7 +482,7 @@ mod tests {
             Answer::Refused(reason) => panic!("refused: {}", reason),
         }
         // And starting one is refused in words, not answered as if it had started.
-        match route("admin.tunnel.start", &a_context("tunnel-start", &browser, &db, None), "").expect("a route") {
+        match call("admin.tunnel.start", &a_context("tunnel-start", &browser, &db, None), "").expect("a route") {
             Answer::Refused(reason) => assert!(reason.contains("cannot be started from here"), "{}", reason),
             Answer::Json(body) => panic!("claimed to start a tunnel it has no client for: {}", body),
         }
@@ -384,7 +497,7 @@ mod tests {
             "a-client-that-is-not-there".to_string(),
             Vec::new(),
         );
-        match route("admin.tunnel", &a_context("tunnel-some", &browser, &db, Some(&supervisor)), "").expect("a route") {
+        match call("admin.tunnel", &a_context("tunnel-some", &browser, &db, Some(&supervisor)), "").expect("a route") {
             Answer::Json(body) => {
                 assert!(body.contains("\"configured\":true"), "{}", body);
                 assert!(body.contains("\"provider\":\"ngrok\""), "{}", body);
