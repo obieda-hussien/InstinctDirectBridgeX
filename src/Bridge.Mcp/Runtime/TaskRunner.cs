@@ -40,7 +40,19 @@ public sealed class TaskRunner
 
     public IReadOnlyList<TaskRecord> RecoverOnStartup()
     {
-        var recovered = _store.RecoverOrphans();
+        IReadOnlyList<TaskRecord> recovered;
+        try
+        {
+            recovered = _store.RecoverOrphans();
+        }
+        catch (TaskWriteRefusedException refusal)
+        {
+            // A repair that could not run is not a reason for the bridge not to start. The tasks stay exactly as they
+            // are - a Running one still reads as Running - and the reconciliation happens on the next start, or as soon
+            // as a core answers. Saying so once, here, is what keeps "why did my task stay Running" from being a mystery.
+            _logger.LogWarning("The orphaned tasks could not be reconciled this time: {Reason}", refusal.Message);
+            return Array.Empty<TaskRecord>();
+        }
         foreach (var task in recovered)
         {
             _audit.Record("bridge", "task_recovered", task.State.ToString(), task.ToolName, task.Id,

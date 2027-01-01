@@ -12,8 +12,24 @@ namespace Bridge.Core.Data;
 public sealed class TaskStore
 {
     private readonly BridgeDatabase _db;
+    private readonly ITaskWrites? _writes;
 
-    public TaskStore(BridgeDatabase db) => _db = db;
+    /// <summary>
+    /// The store, with the choice of writer made once for the installation.
+    ///
+    /// Every write below asks the writer first. A configured core means the core writes and this class does not: the
+    /// table is one file both processes can open, and a table with two writers loses one of them. With no core at all the
+    /// host writes, because a bridge with no core still has to run the work. Reads never go to the core - the runner
+    /// reads its own task after every transition, and a read is not a write.
+    /// </summary>
+    public TaskStore(BridgeDatabase db, ITaskWrites? writes = null)
+    {
+        _db = db;
+        _writes = writes;
+    }
+
+    /// <summary>True when the core is the writer, so a caller can say which one it is talking to.</summary>
+    public bool WritesThroughCore => _writes is { UsesCore: true };
 
     /// <summary>
     /// The data directory the store writes to. The run loop needs it for the queues that live beside the
@@ -25,6 +41,10 @@ public sealed class TaskStore
     public TaskRecord Create(string toolName, string argumentsJson, string? idempotencyKey, int timeoutSeconds,
         string? parentId = null, int maxAttempts = 3, TaskState state = TaskState.Pending)
     {
+        if (_writes is { UsesCore: true })
+            return Get(_writes.Create(toolName, argumentsJson, idempotencyKey, timeoutSeconds, parentId, maxAttempts, state))
+                   ?? throw new TaskWriteRefusedException("the task store wrote a task it cannot read back");
+
         var now = DateTimeOffset.UtcNow;
         var id = "task-" + Guid.NewGuid().ToString("N")[..16];
 
@@ -74,6 +94,8 @@ public sealed class TaskStore
     /// <summary>Takes a lease so two runners cannot execute the same task at once.</summary>
     public bool TryLease(string id, string owner, TimeSpan lease)
     {
+        if (_writes is { UsesCore: true }) return _writes.TryLease(id, owner, lease);
+
         var now = DateTimeOffset.UtcNow;
         using var conn = _db.Open();
         var updated = Sql.Exec(conn, """
@@ -86,6 +108,12 @@ public sealed class TaskStore
 
     public void Transition(string id, TaskState state, string? error = null)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.Transition(id, state, error);
+            return;
+        }
+
         var now = DateTimeOffset.UtcNow;
         using var conn = _db.Open();
         var started = state == TaskState.Running ? now.ToString("O") : null;
@@ -102,6 +130,12 @@ public sealed class TaskStore
 
     public void Complete(string id, string? resultJson)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.Complete(id, resultJson);
+            return;
+        }
+
         var now = DateTimeOffset.UtcNow;
         using var conn = _db.Open();
         Sql.Exec(conn, """
@@ -113,6 +147,12 @@ public sealed class TaskStore
 
     public void Fail(string id, string error, TaskState state = TaskState.Failed)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.Fail(id, error, state);
+            return;
+        }
+
         var now = DateTimeOffset.UtcNow;
         using var conn = _db.Open();
         Sql.Exec(conn, """
@@ -124,6 +164,12 @@ public sealed class TaskStore
 
     public void IncrementAttempts(string id)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.IncrementAttempts(id);
+            return;
+        }
+
         using var conn = _db.Open();
         Sql.Exec(conn, "UPDATE task SET attempts = attempts + 1, updated_at = $now WHERE id = $id",
             ("$now", DateTimeOffset.UtcNow.ToString("O")), ("$id", id));
@@ -131,6 +177,12 @@ public sealed class TaskStore
 
     public void Checkpoint(string id, string checkpointJson)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.Checkpoint(id, checkpointJson);
+            return;
+        }
+
         using var conn = _db.Open();
         Sql.Exec(conn, "UPDATE task SET checkpoint_json = $checkpoint, updated_at = $now WHERE id = $id",
             ("$checkpoint", checkpointJson), ("$now", DateTimeOffset.UtcNow.ToString("O")), ("$id", id));
@@ -138,6 +190,12 @@ public sealed class TaskStore
 
     public void AddStep(string taskId, int sequence, string name, string state, string? outputJson = null, string? error = null)
     {
+        if (_writes is { UsesCore: true })
+        {
+            _writes.AddStep(taskId, sequence, name, state, outputJson, error);
+            return;
+        }
+
         var now = DateTimeOffset.UtcNow.ToString("O");
         using var conn = _db.Open();
         Sql.Exec(conn, """
@@ -168,6 +226,13 @@ public sealed class TaskStore
     /// </summary>
     public IReadOnlyList<TaskRecord> RecoverOrphans(bool assumeSingleRunner = true)
     {
+        if (_writes is { UsesCore: true })
+            return _writes.RecoverOrphans(assumeSingleRunner)
+                .Select(id => Get(id))
+                .Where(task => task is not null)
+                .Select(task => task!)
+                .ToList();
+
         var now = DateTimeOffset.UtcNow;
         var recovered = new List<TaskRecord>();
         using var conn = _db.Open();

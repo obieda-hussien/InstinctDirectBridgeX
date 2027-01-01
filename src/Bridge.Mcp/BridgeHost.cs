@@ -213,6 +213,10 @@ public static class BridgeHost
         builder.Services.AddSingleton(options.Execution);
         builder.Services.AddSingleton(options.Security);
         builder.Services.AddSingleton(options.Network);
+        // Where a task's writes go, decided once for the installation: the core when it came up, this host when there is
+        // no core at all. Registered always, because the store takes it in its constructor and a parameter the container
+        // cannot resolve is a bridge that will not start.
+        builder.Services.AddSingleton<Bridge.Core.Data.ITaskWrites>(new Bridge.Mcp.Core.CoreTasks(coreDoor));
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TunnelState>();
         // No TunnelService and no TunnelSupervisor: the tunnel is the core's now - it holds the client, the kill-on-close
