@@ -225,15 +225,26 @@ fn number(body: &str, name: &str) -> Option<u64> {
 
 /// Fills the two columns from one list, alternating, so reading down the left column and then down the right is the
 /// order the program built the cards in.
-fn split_columns(shell: &Shell, cards: &[Card], wide: bool) {
-    // The grid is for scanning: two columns of short cards. The one tab a person reads down - the Execution Log -
-    // gets a single full-width column instead, because a two-column log makes the eye jump back every second row.
+/// How a tab is laid out. The rule is what the tab's value is made of: a tab whose value is prose - the journal, a
+/// task and the error that stopped it - is one full-width column, because prose in a two-column grid is either cut
+/// short or read out of order. A tab whose value is values stays the grid, where scanning is what a person does.
+#[derive(Clone, Copy)]
+enum Layout {
+    Grid,
+    /// One column: the height of a row and the height of the note inside it, both in pixels.
+    Rows { row: i32, note: i32 },
+}
+
+fn split_columns(shell: &Shell, cards: &[Card], layout: Layout) {
+    let wide = matches!(layout, Layout::Rows { .. });
     shell.set_wide(wide);
     shell.set_grid(!wide);
-    if wide {
+    if let Layout::Rows { row, note } = layout {
         shell.set_wide_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
-        shell.set_row_stride(104);
-        // A full-width row is 94px plus the 10px gap.
+        shell.set_row_height(row as f32);
+        shell.set_note_height(note as f32);
+        // The stride is the row plus the 10px gap between rows, and the scroll range is arithmetic over both.
+        shell.set_row_stride(row + 10);
         shell.set_rows(cards.len() as i32);
         return;
     }
@@ -271,7 +282,7 @@ fn when(iso: &str) -> String {
 /// Every tab's cards, read from the bridge in one pass. It takes no window, so the reading can happen on a thread of
 /// its own and a slow route makes the numbers late instead of freezing the window. The flag says whether the bridge
 /// answered at all, and the string is the endpoint line the header shows.
-fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, String) {
+fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, Layout)>, bool, String) {
     let url = url.to_string();
     let token = token.to_string();
     let mut online = true;
@@ -355,10 +366,10 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             cards.push(Card { label: "ENDPOINT".into(), value: url.clone().into(), detail: refusal.clone().into() });
         }
     }
-    let mut per_tab: Vec<(String, Vec<Card>, bool)> = Vec::new();
+    let mut per_tab: Vec<(String, Vec<Card>, Layout)> = Vec::new();
     // In the strip's own order: Status, Connections, Permissions, Tasks, Execution Log, Internet Access, Chat,
     // Pairing & Access. A click hands back the strip's index, so this vector and the strip must not drift apart.
-    per_tab.push(("RUNNING NOW".to_string(), cards, false));
+    per_tab.push(("RUNNING NOW".to_string(), cards, Layout::Grid));
 
     // Connections: what has talked to this bridge, newest first.
     per_tab.push(("CONNECTIONS".to_string(), match admin_get(&url, "/admin/connections?limit=50", &token) {
@@ -377,7 +388,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             }]
         }
         Err(refusal) => vec![Card { label: "CONNECTIONS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Grid));
 
     // Permissions: the profile's own table of tools, one card per tool, because a count answers "how many" and the
     // question this tab is for is "which ones". The summary comes first, then the tools in the order the bridge
@@ -411,27 +422,58 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             cards
         }
         Err(refusal) => vec![Card { label: "PERMISSIONS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Grid));
 
-    // Tasks: what the bridge ran, and what state it is in. A count with no newest row makes the reader open
-    // something else to find out what the bridge is doing.
+    // Tasks: every task the bridge knows about, newest first, one full-width row each. A task's useful text is the
+    // error that stopped it, and an error cut to one line in a card is a failure nobody can diagnose - so this tab is
+    // a column like the journal, with a taller row to give the error four lines before it elides.
     per_tab.push(("TASKS".to_string(), match admin_get(&url, "/admin/tasks?limit=50", &token) {
         Ok(body) => {
             let rows = objects(&body);
-            let running = rows.iter().filter(|row| field(row, "state").as_deref() == Some("running")).count();
-            let newest = rows.first().map(|row| {
-                format!("newest: {} is {}",
-                    field(row, "toolName").unwrap_or_else(|| "a tool".into()),
-                    field(row, "state").unwrap_or_else(|| "in an unreported state".into()))
-            }).unwrap_or_else(|| "no task has run yet".to_string());
-            vec![Card {
+            let count = |state: &str| rows.iter().filter(|row| field(row, "state").as_deref() == Some(state)).count();
+            let running = count("running");
+            let failed = count("failed");
+            let done = count("done") + count("completed");
+            let pending = count("pending") + count("queued");
+            let mut cards: Vec<Card> = vec![Card {
                 label: "TASKS".into(),
-                value: format!("{} recorded, {} running", rows.len(), running).into(),
-                detail: newest.into(),
-            }]
+                value: format!("{} tasks", rows.len()).into(),
+                detail: if rows.is_empty() {
+                    "the bridge has not recorded a task yet".to_string()
+                } else {
+                    format!("{} running, {} pending, {} failed, {} done", running, pending, failed, done)
+                }.into(),
+            }];
+            for row in &rows {
+                let state = field(row, "state").unwrap_or_else(|| "unreported".into());
+                let tool = field(row, "toolName").unwrap_or_else(|| "a tool".into());
+                let at = field(row, "createdAt")
+                    .or_else(|| field(row, "updatedAt"))
+                    .map(|stamp| when(&stamp))
+                    .unwrap_or_else(|| "--".into());
+                // The error is the reason, so it goes on the row in full and the attempts line follows it. A task
+                // that has not failed says how many tries it has had instead, which is the same question asked of a
+                // task that is still going.
+                let error = field(row, "error").filter(|text| !text.is_empty() && text != "null");
+                let attempts = match (number(row, "attempts"), number(row, "maxAttempts")) {
+                    (Some(tries), Some(max)) => format!("attempt {} of {}", tries, max),
+                    (Some(tries), None) => format!("attempt {}", tries),
+                    _ => "no attempt recorded".to_string(),
+                };
+                let note = match error {
+                    Some(error) => format!("{} - {}", error, attempts),
+                    None => attempts,
+                };
+                cards.push(Card {
+                    label: format!("{}  {}", at, state).into(),
+                    value: tool.into(),
+                    detail: note.into(),
+                });
+            }
+            cards
         }
         Err(refusal) => vec![Card { label: "TASKS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Rows { row: 132, note: 60 }));
 
     // Execution log: the rows the bridge keeps, newest first, as a list a person can read down rather than a count.
     // The endpoint returns a plain array of the newest `limit` rows and no total, so the first card says which of the
@@ -500,7 +542,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             cards
         }
         Err(refusal) => vec![Card { label: "EXECUTION LOG".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, true));
+    }, Layout::Rows { row: 94, note: 30 }));
 
     // Internet access: what this bridge serves, and whether anything of it is reachable from outside.
     per_tab.push(("INTERNET ACCESS".to_string(), match admin_get(&url, "/admin/status", &token) {
@@ -525,7 +567,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             }]
         }
         Err(refusal) => vec![Card { label: "INTERNET ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Grid));
 
     // Chat: the conversation the bridge keeps with the person. The answer is one object holding a messages list, and
     // this window reads the object's own fields rather than guessing at a nested array it has no reader for yet.
@@ -552,7 +594,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             }
         }
         Err(refusal) => vec![Card { label: "CHAT".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Grid));
 
     // Pairing and access: every client that may act through this bridge, one card each. A count says how many there
     // are; the list says which, and which of them is still holding a live token - and that is the question a person
@@ -600,7 +642,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
             cards
         }
         Err(refusal) => vec![Card { label: "PAIRING & ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, false));
+    }, Layout::Grid));
 
     (per_tab, online, endpoint_line)
 }
@@ -610,7 +652,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
 /// at a time: a request that arrives while one is still out is dropped rather than queued behind a slow route.
 fn start_read(
     weak: slint::Weak<Shell>,
-    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, bool)>>>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, Layout)>>>,
     front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     good: std::sync::Arc<std::sync::Mutex<String>>,
@@ -658,7 +700,7 @@ fn start_read(
 /// and the refresh control are two independent callbacks over one read path.
 fn reader(
     weak: slint::Weak<Shell>,
-    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, bool)>>>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, Layout)>>>,
     front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     good: std::sync::Arc<std::sync::Mutex<String>>,

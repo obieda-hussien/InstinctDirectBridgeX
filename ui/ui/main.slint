@@ -36,8 +36,11 @@ component LogRow inherits Rectangle {
     in property <Card> card;
     // Snug to what a two-line row actually measures - padding, label, value and a two-line note - and nothing more.
     // The row stays a fixed height because the scroll range is arithmetic over rows and stride, and an exact range
-    // is worth more than rows that fit their own text exactly.
-    height: 94px;
+    // is worth more than rows that fit their own text exactly. A tab whose notes are longer (a task's error) says so
+    // with a taller row rather than sharing this one.
+    in property <length> row-height: 94px;
+    in property <length> note-height: 30px;
+    height: row-height;
     background: #111C2E;
     border-width: 1px;
     border-color: #1E3050;
@@ -52,7 +55,7 @@ component LogRow inherits Rectangle {
             text: card.detail;
             color: #8FA3BF;
             font-size: 11px;
-            height: 30px;
+            height: note-height;
             wrap: word-wrap;
             overflow: elide;
         }
@@ -89,6 +92,8 @@ export component Shell inherits Window {
     in property <bool> grid: true;
     in property <[Card]> wide-cards;
     in property <int> row-stride: 106;
+    in property <length> row-height: 94px;
+    in property <length> note-height: 30px;
     // When the numbers on screen were read, and how often to read them again. A window showing an hour-old number is
     // worse than one that says it is stale, so it reads on its own and the footer says when.
     in property <string> read-at: "";
@@ -264,7 +269,11 @@ export component Shell inherits Window {
                         if root.wide : VerticalLayout {
                             width: parent.width;
                             spacing: 10px;
-                            for card in root.wide-cards : LogRow { card: card; }
+                            for card in root.wide-cards : LogRow {
+                                card: card;
+                                row-height: root.row-height;
+                                note-height: root.note-height;
+                            }
                         }
 
                         columns := HorizontalLayout {

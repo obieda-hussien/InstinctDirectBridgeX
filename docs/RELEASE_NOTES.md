@@ -1,21 +1,29 @@
-# Release notes - v1.21.28
+# Release notes - v1.21.29
 
-Published 2027-01-01 as tag `v1.21.28`, cut from `main`. Supersedes v1.21.27, which stays published as it was.
+Published 2027-01-01 as tag `v1.21.29`, cut from `main`. Supersedes v1.21.28, which stays published as it was.
 
 ## What this one is for
 
-The Pairing & Access tab answered with a count and the newest name. The question a person opens that tab with is which
-clients can act through this bridge, and which of them is still holding a live token - so it is now a list.
+The rule for a tab's shape is what its value is made of, not which tab it is: a tab whose value is prose is one
+column, a tab whose value is values keeps the grid. A task's useful text is the error that stopped it, and an error cut
+to one line in a card is a failure nobody can diagnose.
 
-- **Every client is a card.** The kind and whether it is active or revoked in small type, the client's name as the
-  value, and underneath either its live tokens and when it was last seen, or the date it was revoked.
-- **A client with no last-seen time says `never seen`** rather than showing the word `null`, and a client the bridge
-  never named falls back to its id instead of a blank card.
-- **The summary card counts both ways**: how many clients, how many live tokens across them, and how many are revoked.
-- The tab stays a two-column grid: nothing on it is prose, so the grid is the right shape for scanning it, and the
-  Execution Log remains the one tab that is a single column.
+- **Tasks is a list.** One full-width row per task: when it was created and its state in small type, the tool as the
+  value, and the error in full underneath with the attempt count after it. A task that has not failed says how many
+  tries it has had instead, which is the same question asked of a task that is still going.
+- **The row is taller than the log's**, 132px with 60px for the note, so an error gets four lines before it elides. A
+  tab now carries its own row geometry, and the scroll range stays arithmetic over rows and stride.
+- **The summary card counts by state**: running, pending, failed and done, so the tab answers "is anything stuck?"
+  before a person reads a single row.
+- Status, Connections, Permissions, Internet Access, Chat and Pairing & Access are values and keep the grid.
+
+## Two bugs from the pairing slice, recorded because they are one class of mistake
+
+The reader's vocabulary leaking onto the screen, in v1.21.28: the summary card read `13 with a live token` when 13 was
+the number of tokens rather than the number of clients, and a client with no last-seen time showed the literal word
+`null` because the field reader hands back the JSON word. Both are fixed there. A raw field is not a sentence.
 
 ## Measured
 
-- Twelve clients against a bridge that returns them, two revoked and one never seen: the top of the list, and the end
-  of it landing on the last client with no pane past it.
+- Fourteen tasks against a bridge that returns them, one carrying an error long enough to need three lines: the top of
+  the list with the error readable in full, and the end of it landing on the last task with no pane past it.
