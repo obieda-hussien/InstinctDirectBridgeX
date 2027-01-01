@@ -1,3 +1,38 @@
+# Release notes - v1.21.9
+
+Published 2027-01-01 as tag `v1.21.9`, cut from `main`. Supersedes v1.21.7, which stays published as it was. (1.21.8 was
+cut, built and not published: its windows end-to-end run failed on the intermittent below, so its work ships here with
+the fix.)
+
+## What this one is for
+
+There was one list of what is waiting for the owner and two places it could be kept. Now a question is visible and
+answerable wherever it was asked - on the dashboard and on the phone - and the sentence that tells the owner his bridge
+is down is no longer said on a single missed answer.
+
+- **The core writes its questions down.** Its own gate kept requests in memory only, so a write asked for through the
+  core's door waited for an answer the owner could never give. Every request it asks now leaves the same row the host's
+  gate leaves - tool, target, arguments hash, state, expiry and a nonce - in the table the dashboard and the phone
+  already read.
+- **The ids no longer repeat.** The counter started at one in every process, so a restarted core could name a second
+  question `ask-0001` while the first was still on screen. Ids come from random bytes now, and each request carries its
+  own nonce for a phone to sign.
+- **The dashboard shows both and answers both**, and so does the phone. Pressing approve sends the answer to the process
+  holding the question, journalled with the same words as any other answer; a core that is not running says so rather
+  than reporting an answer that did not land. Nothing about what the owner sees or approves changed: same card, same
+  button, same signature over the same request.
+- **The phone's approval path got its first end-to-end test before it was changed.** A real P-256 key, a registered
+  session, the device cookie, the same-site header, a row with its nonce and a signature over `id.nonce.decision`. Three
+  tests hold the path: a core-asked request answered from the phone and forwarded to the core, a signature over another
+  request refused, and a host-asked request still answered here.
+- **One missed answer is retried.** The windows end-to-end run failed on the same check four times and passed it on the
+  same code eight times: the seal request made just after a phone registers its key returns nothing, the page says "the
+  Rust core is not answering", and every other request in that run goes through. That sentence has to mean what it says,
+  so a single miss is tried once more. Writing the test for it found a real bug in the retry - an `HttpRequestMessage`
+  cannot be sent twice - so each attempt builds its own.
+
+204 core tests and 775 host tests pass.
+
 # Release notes - v1.21.8
 
 Published 2027-01-01 as tag `v1.21.8`, cut from `main`. Supersedes v1.21.7, which stays published as it was.
