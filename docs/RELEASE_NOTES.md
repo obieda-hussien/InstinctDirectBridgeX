@@ -1,3 +1,30 @@
+# Release notes - v1.21.23
+
+Published 2027-01-01 as tag `v1.21.23`, cut from `main`. Supersedes v1.21.22, which stays published as it was.
+
+## What this one is for
+
+The owner said make it scroll and show all ninety-four tools, so the counter is gone and the list scrolls.
+
+- **Permissions lists every tool in the profile**, not the first eight with a count. The count was honest but it was
+  still a list that stopped; the tools are the thing he wants to see.
+- **The cards scroll inside the window.** The content of a scroller sizes to what it holds unless it is told its
+  width, and two columns that size to their contents shrink to two thirds of the window and leave the right third
+  empty - that is what the first attempt did. The content is now pinned to the scroller's own width, so only the
+  height moves and the two columns keep their width at any length.
+- **The scroll range is arithmetic, not a layout question.** Asking a layout for its preferred height inside the
+  scroll binding gave a number that scrolled past the end and showed an empty pane, twice, with two different
+  spellings. The window now knows how many rows it holds, and a card is 96px with a 10px gap, so the range is that
+  arithmetic: exact, and checkable in a picture.
+- **The runner photographs the Permissions tab twice**, at the top and scrolled to the end, so the last tool being
+  reachable is in the run's evidence rather than asserted.
+
+## Measured
+
+- Captured here against a bridge answering twenty tool rows: the top of the list, and the end of it, the last card
+  reading `filesystem.list_directory`.
+- The windows job's captures now include both, on the runner.
+
 # Release notes - v1.21.22
 
 Published 2027-01-01 as tag `v1.21.22`, cut from `main`. Supersedes v1.21.21, which stays published as it was.

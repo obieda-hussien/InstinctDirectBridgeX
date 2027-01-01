@@ -230,12 +230,15 @@ jobs:
             $env:BRIDGE_ADMIN_TOKEN = & "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe" "--print-admin-token" "--data=$data"
             # One picture per tab. The window opens on the tab it is told to, because clicking a tab is not a thing
             # this probe can do - and a strip that only looks right on its first tab is a strip nobody has checked.
-            foreach ($tab in @(@{Index = 0; Name = "phase2-status"}, @{Index = 1; Name = "phase2-connections"},
-                               @{Index = 2; Name = "phase2-permissions"}, @{Index = 3; Name = "phase2-tasks"},
-                               @{Index = 4; Name = "phase2-log"}, @{Index = 5; Name = "phase2-internet"},
-                               @{Index = 6; Name = "phase2-chat"}, @{Index = 7; Name = "phase2-pairing"})) {
+            # Permissions twice: once at the top, and once scrolled to the end, because a picture of the top of a long
+            # list proves the first screen and nothing about whether the last tool can be reached.
+            foreach ($tab in @(@{Index = 0; Name = "phase2-status"; Args = @()}, @{Index = 1; Name = "phase2-connections"; Args = @()},
+                               @{Index = 2; Name = "phase2-permissions"; Args = @()}, @{Index = 2; Name = "phase2-permissions-bottom"; Args = @("--scroll=end")},
+                               @{Index = 3; Name = "phase2-tasks"; Args = @()},
+                               @{Index = 4; Name = "phase2-log"; Args = @()}, @{Index = 5; Name = "phase2-internet"; Args = @()},
+                               @{Index = 6; Name = "phase2-chat"; Args = @()}, @{Index = 7; Name = "phase2-pairing"; Args = @()})) {
               if ($ui -ne $null -and -not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
-              $ui = Start-Process -FilePath $bin -ArgumentList "--url=http://127.0.0.1:8801", "--tab=$($tab.Index)" -PassThru
+              $ui = Start-Process -FilePath $bin -ArgumentList (@("--url=http://127.0.0.1:8801", "--tab=$($tab.Index)") + $tab.Args) -PassThru
               Start-Sleep -Seconds 6
               python tests/ui_shot.py "http://127.0.0.1:8801" (Join-Path $env:RUNNER_TEMP "ui") $tab.Name
               if ($LASTEXITCODE -ne 0) { throw "the phase-2 window did not photograph cleanly on $($tab.Name) ($LASTEXITCODE)" }

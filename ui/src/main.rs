@@ -234,12 +234,9 @@ fn split_columns(shell: &Shell, cards: &[Card]) {
     shell.set_cards_left(slint::ModelRc::new(slint::VecModel::from(left)));
     shell.set_cards_right(slint::ModelRc::new(slint::VecModel::from(right)));
     shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
+    // The window needs the number of rows to know how far it can scroll, and a card is a fixed 96px plus a 10px gap.
+    shell.set_rows(((cards.len() + 1) / 2) as i32);
 }
-
-/// How many tools the Permissions tab puts on the screen before it says how many are left. Eight tools plus the
-/// profile card and the "not on this screen" card is ten cards: five rows of two, which is what the window holds.
-/// Twelve was the first try and the sixth row ran off the bottom of the window, halfway down a card.
-const SHOWN_PERMISSIONS: usize = 8;
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut url = "http://127.0.0.1:8787".to_string();
@@ -247,6 +244,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Which tab to show first. Only a capture needs it: the runner photographs each tab in turn, and clicking a tab
     // in a photograph is not a thing a test can do.
     let mut first_tab = 0usize;
+    let mut scroll_end = false;
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         if let Some(value) = argument.strip_prefix("--url=") {
@@ -255,6 +253,8 @@ fn main() -> Result<(), slint::PlatformError> {
             token = value.to_string();
         } else if let Some(value) = argument.strip_prefix("--tab=") {
             first_tab = value.parse::<usize>().unwrap_or(0);
+        } else if let Some(value) = argument.strip_prefix("--scroll=") {
+            scroll_end = value.eq_ignore_ascii_case("end");
         }
     }
 
@@ -386,7 +386,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 value: profile.into(),
                 detail: format!("{} allowed of {} tools in this profile", allowed, rows.len()).into(),
             }];
-            for row in rows.iter().take(SHOWN_PERMISSIONS) {
+            for row in rows.iter() {
                 let name = field(row, "toolName").unwrap_or_else(|| "a tool the bridge no longer has".into());
                 let category = field(row, "category").unwrap_or_else(|| "?".into());
                 let permitted = field(row, "allowed").as_deref() == Some("true");
@@ -399,13 +399,6 @@ fn main() -> Result<(), slint::PlatformError> {
                         (true, false) => "allowed".into(),
                         (false, _) => "not allowed in this profile".into(),
                     },
-                });
-            }
-            if rows.len() > SHOWN_PERMISSIONS {
-                cards.push(Card {
-                    label: "NOT ON THIS SCREEN".into(),
-                    value: format!("{} more tools", rows.len() - SHOWN_PERMISSIONS).into(),
-                    detail: "the window shows the first ones; /admin/permissions has the whole list".into(),
                 });
             }
             cards
@@ -523,6 +516,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let opening = per_tab.get(first_tab).map(|_| first_tab).unwrap_or(0);
     shell.set_current(opening as i32);
+    shell.set_scroll_end(scroll_end);
     shell.set_section(per_tab[opening].0.clone().into());
     split_columns(&shell, &per_tab[opening].1);
 

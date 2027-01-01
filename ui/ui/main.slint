@@ -45,6 +45,13 @@ export component Shell inherits Window {
     // when clicked, and nothing else, is a tab that lies about what it did.
     in-out property <int> current: 0;
     in property <string> section: "RUNNING NOW";
+    // True to open with the cards scrolled to the last row. Only a capture needs it: a photograph of the top of a
+    // long list proves the first screen and nothing about whether the last tool can be reached.
+    in property <bool> scroll-end: false;
+    // How many rows of cards the tab holds. The card is 96px and the gap 10px, so the height of the list is a
+    // number the program knows exactly - asking a layout for its preferred height inside the scroll binding gave a
+    // number that scrolled past the end and showed an empty pane.
+    in property <int> rows: 0;
     callback pick(int);
 
     width: 986px;
@@ -155,25 +162,48 @@ export component Shell inherits Window {
                     letter-spacing: 0.7px;
                 }
 
-                // The cards fit the window: five rows of two, which is what the tallest tab builds. A tab that
-                // wants more than that says how many are not on the screen instead of running off the bottom - the
-                // first attempt at the Permissions list did exactly that and clipped a row halfway down a card.
-                HorizontalLayout {
-                    spacing: 12px;
+                // The cards scroll. A tab can be longer than the window - Permissions lists every tool in the
+                // profile - and the answer is to scroll it, not to stop the list and count what is missing.
+                //
+                // The width is the part that has to be said out loud: the content of a scroller sizes to what it
+                // holds unless it is told otherwise, and two columns that size to their contents shrink to two
+                // thirds of the window and leave the right third empty. That is what the first attempt did. Here
+                // the content is pinned to the scroller's own width, so only the height moves.
+                scroller := Flickable {
                     vertical-stretch: 1;
+                    width: 100%;
+                    viewport-width: self.width;
+                    viewport-height: sheet.height;
+                    // The list is as tall as its cards and the gaps between them, with no gap after the last one.
+                    viewport-y: root.scroll-end ? 0px - max(0px, root.rows * 106px - 10px - self.height) : 0px;
 
-                    VerticalLayout {
-                        spacing: 10px;
-                        horizontal-stretch: 1;
-                        for card in root.cards-left : CardFace { card: card; }
-                        Rectangle { vertical-stretch: 1; background: transparent; }
-                    }
+                    // A Flickable places its content at the content's own preferred size, so the content has to be
+                    // told its width explicitly - and a width taken from the Flickable itself is the only one that
+                    // makes two columns fill the window instead of shrinking to what the cards happen to want.
+                    sheet := Rectangle {
+                        width: scroller.width;
+                        // At least as tall as the window, and taller when the cards need it: the scroll range is
+                        // this height minus the window, so a sheet that reported only the cards' preferred height
+                        // scrolled past the end and showed an empty pane.
+                        height: max(scroller.height, root.rows * 106px - 10px);
+                        background: transparent;
 
-                    VerticalLayout {
-                        spacing: 10px;
-                        horizontal-stretch: 1;
-                        for card in root.cards-right : CardFace { card: card; }
-                        Rectangle { vertical-stretch: 1; background: transparent; }
+                        columns := HorizontalLayout {
+                            width: parent.width;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                spacing: 10px;
+                                horizontal-stretch: 1;
+                                for card in root.cards-left : CardFace { card: card; }
+                            }
+
+                            VerticalLayout {
+                                spacing: 10px;
+                                horizontal-stretch: 1;
+                                for card in root.cards-right : CardFace { card: card; }
+                            }
+                        }
                     }
                 }
             }
