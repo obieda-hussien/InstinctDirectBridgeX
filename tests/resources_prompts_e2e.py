@@ -10,6 +10,7 @@ Usage: python3 resources_prompts_e2e.py http://127.0.0.1:8858/mcp <data dir>
 import asyncio
 import json
 import re
+import time
 import sys
 import urllib.request
 
@@ -182,8 +183,20 @@ async def main():
 
             # The journal must show the reads. This is the assertion that keeps a resource from being a
             # way to look at the machine without leaving a trace.
-            tail = await call_tool(session, "bridge.audit_tail", {"limit": 200})
-            rows = tail.get("data", {}).get("entries", [])
+            #
+            # It is read until it stops growing rather than once: the last prompt was answered a few milliseconds
+            # before this line, and a journal write that has not landed yet reads as a missing row. That is a probe
+            # measuring the runner, not the product - run 53145407301 failed this check with 3 rows where 4 were
+            # written, on a commit that touched none of this.
+            rows = []
+            deadline = time.monotonic() + 10
+            while True:
+                tail = await call_tool(session, "bridge.audit_tail", {"limit": 200})
+                rows = tail.get("data", {}).get("entries", [])
+                seen = len([r for r in rows if r.get("action") == "prompt_get"])
+                if seen >= 4 or time.monotonic() > deadline:
+                    break
+                await asyncio.sleep(0.25)
             resource_rows = [r for r in rows if r.get("action") == "resource_read"]
             prompt_rows = [r for r in rows if r.get("action") == "prompt_get"]
             targets = {r.get("target") for r in resource_rows}
