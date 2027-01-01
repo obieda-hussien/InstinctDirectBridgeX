@@ -52,12 +52,23 @@ export component Shell inherits Window {
     // number the program knows exactly - asking a layout for its preferred height inside the scroll binding gave a
     // number that scrolled past the end and showed an empty pane.
     in property <int> rows: 0;
+    // When the numbers on screen were read, and how often to read them again. A window showing an hour-old number is
+    // worse than one that says it is stale, so it reads on its own and the footer says when.
+    in property <string> read-at: "";
+    in property <duration> refresh-every: 15s;
     callback pick(int);
+    callback tick();
 
     width: 986px;
     height: 701px;
     background: #0B1220;
     title: "Instinct Direct Bridge X";
+
+    Timer {
+        interval: root.refresh-every;
+        running: true;
+        triggered => { root.tick(); }
+    }
 
     VerticalLayout {
         Rectangle {
@@ -216,6 +227,8 @@ export component Shell inherits Window {
             HorizontalLayout {
                 padding-right: 22px;
                 Rectangle { horizontal-stretch: 1; }
+                Text { text: root.read-at; color: #5C6C84; font-size: 10px; vertical-alignment: center; }
+                Rectangle { width: 12px; background: transparent; }
                 Text { text: root.footer; color: #5C6C84; font-size: 10px; vertical-alignment: center; }
             }
         }

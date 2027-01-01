@@ -238,37 +238,25 @@ fn split_columns(shell: &Shell, cards: &[Card]) {
     shell.set_rows(((cards.len() + 1) / 2) as i32);
 }
 
-fn main() -> Result<(), slint::PlatformError> {
-    let mut url = "http://127.0.0.1:8787".to_string();
-    let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
-    // Which tab to show first. Only a capture needs it: the runner photographs each tab in turn, and clicking a tab
-    // in a photograph is not a thing a test can do.
-    let mut first_tab = 0usize;
-    let mut scroll_end = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(argument) = args.next() {
-        if let Some(value) = argument.strip_prefix("--url=") {
-            url = value.to_string();
-        } else if let Some(value) = argument.strip_prefix("--token=") {
-            token = value.to_string();
-        } else if let Some(value) = argument.strip_prefix("--tab=") {
-            first_tab = value.parse::<usize>().unwrap_or(0);
-        } else if let Some(value) = argument.strip_prefix("--scroll=") {
-            scroll_end = value.eq_ignore_ascii_case("end");
-        }
-    }
+/// The wall clock as UTC HH:MM:SS, for the line that says when the numbers on screen were read. UTC because a bare
+/// time in a window that talks to a local server is a time a person has to guess the zone of.
+fn clock() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let seconds = now % 86_400;
+    format!("{:02}:{:02}:{:02} UTC", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+}
 
-    let shell = Shell::new()?;
-    shell.set_tabs(slint::ModelRc::new(slint::VecModel::from(vec![
-        "Status".into(),
-        "Connections".into(),
-        "Permissions".into(),
-        "Tasks".into(),
-        "Execution Log".into(),
-        "Internet Access".into(),
-        "Chat".into(),
-        "Pairing & Access".into(),
-    ])));
+/// Every tab's cards, read from the bridge in one pass. It takes no window, so the reading can happen on a thread of
+/// its own and a slow route makes the numbers late instead of freezing the window. The flag says whether the bridge
+/// answered at all, and the string is the endpoint line the header shows.
+fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) {
+    let url = url.to_string();
+    let token = token.to_string();
+    let mut online = true;
+    let mut endpoint_line = String::new();
 
     // What the bridge says about itself, or the sentence saying why it could not be asked. A window that shows
     // nothing when the bridge is down is a window that looks broken; this one says which it is. Every value below is
@@ -277,10 +265,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut cards: Vec<Card> = Vec::new();
     match admin_get(&url, "/admin/status", &token) {
         Ok(body) => {
-            shell.set_pill("BRIDGE ONLINE".into());
             let listening = field(&body, "listeningOn").unwrap_or_default();
             let endpoint = field(&body, "mcpEndpoint").unwrap_or_default();
-            shell.set_endpoint(if endpoint.is_empty() { format!("{}", url) } else { endpoint.clone() }.into());
+            endpoint_line = if endpoint.is_empty() { url.clone() } else { endpoint.clone() };
             cards.push(Card {
                 label: "ENDPOINT".into(),
                 value: if listening.is_empty() { url.clone() } else { listening }.into(),
@@ -344,7 +331,8 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
         Err(refusal) => {
-            shell.set_pill("BRIDGE NOT ANSWERING".into());
+            online = false;
+            endpoint_line = url.clone();
             cards.push(Card { label: "ENDPOINT".into(), value: url.clone().into(), detail: refusal.clone().into() });
         }
     }
@@ -514,20 +502,133 @@ fn main() -> Result<(), slint::PlatformError> {
         Err(refusal) => vec![Card { label: "PAIRING & ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
 
+    (per_tab, online, endpoint_line)
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    let mut url = "http://127.0.0.1:8787".to_string();
+    let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
+    // Which tab to show first. Only a capture needs it: the runner photographs each tab in turn, and clicking a tab
+    // in a photograph is not a thing a test can do.
+    let mut first_tab = 0usize;
+    let mut scroll_end = false;
+    // How often the window reads the bridge again on its own. Fifteen seconds is short enough that a task starting
+    // shows up while a person is still looking at the tab, and long enough that an idle window is not a busy one.
+    let mut refresh_seconds = 15u64;
+    let mut args = std::env::args().skip(1);
+    while let Some(argument) = args.next() {
+        if let Some(value) = argument.strip_prefix("--url=") {
+            url = value.to_string();
+        } else if let Some(value) = argument.strip_prefix("--token=") {
+            token = value.to_string();
+        } else if let Some(value) = argument.strip_prefix("--tab=") {
+            first_tab = value.parse::<usize>().unwrap_or(0);
+        } else if let Some(value) = argument.strip_prefix("--scroll=") {
+            scroll_end = value.eq_ignore_ascii_case("end");
+        } else if let Some(value) = argument.strip_prefix("--refresh=") {
+            refresh_seconds = value.parse::<u64>().unwrap_or(15).max(1);
+        }
+    }
+
+    let shell = Shell::new()?;
+    shell.set_tabs(slint::ModelRc::new(slint::VecModel::from(vec![
+        "Status".into(),
+        "Connections".into(),
+        "Permissions".into(),
+        "Tasks".into(),
+        "Execution Log".into(),
+        "Internet Access".into(),
+        "Chat".into(),
+        "Pairing & Access".into(),
+    ])));
+
+    // The first read happens before the window is shown, so it opens with numbers rather than an empty pane.
+    let (mut per_tab, online, endpoint_line) = snapshot(&url, &token);
+    shell.set_pill(if online { "BRIDGE ONLINE".into() } else { "BRIDGE NOT ANSWERING".into() });
+    shell.set_endpoint(endpoint_line.into());
     let opening = per_tab.get(first_tab).map(|_| first_tab).unwrap_or(0);
     shell.set_current(opening as i32);
     shell.set_scroll_end(scroll_end);
     shell.set_section(per_tab[opening].0.clone().into());
     split_columns(&shell, &per_tab[opening].1);
 
+    shell.set_read_at(format!("read at {}", clock()).into());
+    // Slint carries a duration as milliseconds.
+    shell.set_refresh_every((refresh_seconds as i64) * 1000);
+
+    // What the window shows, shared with the reading thread: the cards, which tab is in front, whether a read is
+    // already out, and when the last read that worked happened. A second read while the first is still out would
+    // queue behind a slow route and pile up, so a tick that arrives mid-read is dropped.
+    let tabs = std::sync::Arc::new(std::sync::Mutex::new(per_tab));
+    let current = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(opening));
+    let reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let last_good = std::sync::Arc::new(std::sync::Mutex::new(clock()));
+
     let weak = shell.as_weak();
-    let per_tab = std::rc::Rc::new(per_tab);
+    let picked = std::sync::Arc::clone(&tabs);
+    let picked_index = std::sync::Arc::clone(&current);
     shell.on_pick(move |index| {
         let Some(shell) = weak.upgrade() else { return };
-        let Some((section, cards)) = per_tab.get(index as usize) else { return };
+        picked_index.store(index.max(0) as usize, std::sync::atomic::Ordering::SeqCst);
+        let Ok(tabs) = picked.lock() else { return };
+        let Some((section, cards)) = tabs.get(index as usize) else { return };
         shell.set_current(index);
         shell.set_section(section.clone().into());
         split_columns(&shell, cards);
+    });
+
+    // The refresh. It reads on a thread of its own and hands the result back to the UI thread, so a route that takes
+    // ten seconds makes the numbers late, never the window frozen.
+    let weak = shell.as_weak();
+    let shared = std::sync::Arc::clone(&tabs);
+    let front = std::sync::Arc::clone(&current);
+    let busy = std::sync::Arc::clone(&reading);
+    let good = std::sync::Arc::clone(&last_good);
+    let read_url = url.clone();
+    let read_token = token.clone();
+    shell.on_tick(move || {
+        if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let weak = weak.clone();
+        let shared = std::sync::Arc::clone(&shared);
+        let front = std::sync::Arc::clone(&front);
+        let busy = std::sync::Arc::clone(&busy);
+        let good = std::sync::Arc::clone(&good);
+        let read_url = read_url.clone();
+        let read_token = read_token.clone();
+        std::thread::spawn(move || {
+            let (fresh, online, endpoint) = snapshot(&read_url, &read_token);
+            let stamp = clock();
+            let index = front.load(std::sync::atomic::Ordering::SeqCst);
+            let _ = slint::invoke_from_event_loop(move || {
+                busy.store(false, std::sync::atomic::Ordering::SeqCst);
+                let Some(shell) = weak.upgrade() else { return };
+                // A failed read keeps the cards the window already has. Swapping in the failure would throw away the
+                // last good numbers to say it could not get new ones, which is the wrong trade: the old numbers are
+                // still the best answer, and the line at the bottom says how old they are.
+                if online {
+                    if let Ok(mut kept) = good.lock() {
+                        *kept = stamp.clone();
+                    }
+                    if let Ok(mut tabs) = shared.lock() {
+                        *tabs = fresh;
+                        if let Some((section, cards)) = tabs.get(index) {
+                            shell.set_section(section.clone().into());
+                            split_columns(&shell, cards);
+                        }
+                    }
+                    shell.set_endpoint(endpoint.into());
+                }
+                shell.set_pill(if online { "BRIDGE ONLINE".into() } else { "BRIDGE NOT ANSWERING".into() });
+                shell.set_read_at(if online {
+                    format!("read at {}", stamp)
+                } else {
+                    let since = good.lock().map(|kept| kept.clone()).unwrap_or_else(|_| "an earlier read".into());
+                    format!("the bridge could not be reached at {} - these are the numbers from {}", stamp, since)
+                }.into());
+            });
+        });
     });
     shell.run()
 }
