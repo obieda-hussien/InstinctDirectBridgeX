@@ -65,28 +65,39 @@ public sealed class CoreDoor
         {
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
-        using var request = new HttpRequestMessage(HttpMethod.Post, "core/mobile/seal")
+        // One retry, because the failure this covers is a page that tells the owner the bridge is broken when it is not.
+        // The windows e2e has failed on exactly this check four times and passed on the same code eight times, always on
+        // the seal request made immediately after a phone registered its key, and every other request in those runs went
+        // through. A second attempt costs a tenth of a second; a false "the Rust core is not answering" costs the owner's
+        // trust in the sentence the rest of the product relies on.
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            Content = JsonContent.Create(new System.Text.Json.Nodes.JsonObject { ["html"] = html }, options: relaxed)
-        };
-        request.Headers.Add("X-Bridge-Core-Token", _token);
-        // The key rides in a header, not beside the page: the page is a document that talks about keys, and the core's
-        // field scanner took the first match it found and read the page instead of the key.
-        request.Headers.Add("X-Bridge-Phone-Key", phoneKey);
+            // A message that has been sent cannot be sent again, so each attempt carries its own.
+            using var request = new HttpRequestMessage(HttpMethod.Post, "core/mobile/seal")
+            {
+                Content = JsonContent.Create(new System.Text.Json.Nodes.JsonObject { ["html"] = html }, options: relaxed)
+            };
+            request.Headers.Add("X-Bridge-Core-Token", _token);
+            // The key rides in a header, not beside the page: the page is a document that talks about keys, and the core's
+            // field scanner took the first match it found and read the page instead of the key.
+            request.Headers.Add("X-Bridge-Phone-Key", phoneKey);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_timeout);
-        try
-        {
-            using var response = await _http.SendAsync(request, timeout.Token);
-            var text = await response.Content.ReadAsStringAsync(timeout.Token);
-            var answer = JsonNode.Parse(text) as JsonObject;
-            return answer?["envelope"]?.GetValue<string>();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_timeout);
+            try
+            {
+                using var response = await _http.SendAsync(request, timeout.Token);
+                var text = await response.Content.ReadAsStringAsync(timeout.Token);
+                var answer = JsonNode.Parse(text) as JsonObject;
+                if (answer?["envelope"]?.GetValue<string>() is { } envelope) return envelope;
+            }
+            catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
+            {
+                // The sentence below is the answer when the second attempt fails too.
+            }
+            if (attempt == 1) await Task.Delay(150, cancellationToken);
         }
-        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
-        {
-            return null;
-        }
+        return null;
     }
 
     /// <summary>One of the core's own pages or files: the status, the type, the headers a phone needs, and the bytes.</summary>
