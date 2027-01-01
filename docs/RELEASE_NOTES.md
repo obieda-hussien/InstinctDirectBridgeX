@@ -1,33 +1,26 @@
-# Release notes - v1.21.31
+# Release notes - v1.21.32
 
-Published 2027-01-01 as tag `v1.21.31`, cut from `main`. Supersedes v1.21.30, which stays published as it was.
+Published 2027-01-01 as tag `v1.21.32`, cut from `main`. Supersedes v1.21.31, which stays published as it was.
 
 ## What this one is for
 
-The bridge speaks OmniLink's desktop transport itself, in Rust, instead of carrying a JVM sidecar. The transport is
-folded into the core as a module and it is **off by default**: nothing binds, no port opens, until a machine asks.
+The OmniLink vector fixture stays in the repository - throwaway test identities are ordinary practice, and the
+alternative is a rework of a vector test that currently proves 28 things - but it is now unmistakable to anyone who
+opens it, and the runtime is proven not to be able to reach it.
 
-- **The proven crate, unchanged.** Its files moved to `core/src/omnilink/` and their internal paths were rewritten;
-  nothing else in them was edited. It is not re-expressed on `ring`, which the core already uses, because
-  re-expressing proven crypto is how a byte-for-byte proof stops being one.
-- **The 28 SDK vectors run as a test.** `core/tests/omnilink_vectors.rs` holds the bytes the real SDK produced and
-  checks every one of them, and the count too: a proof that quietly covers 27 of 28 is not the proof that was made.
-- **Off, and two defaults that matter.** `BRIDGE_OMNILINK_ENABLED` must be `1`, `true` or `on`; the address defaults
-  to loopback rather than every interface, because publishing an address is the tunnel's job; and there is no
-  generated-on-first-use key, because a key that changes at restart is a phone that has to be paired again after every
-  reboot.
-- **Proven on Windows**, which is the one part of the crate's proof that did not exist: the windows e2e job now runs
-  those vectors and the two default tests on the Windows runner.
-- **The rest of the bridge is untouched.** No door, no tool, no route and no setting changed. The listener is the only
-  new thing and it is closed.
+- **The file says what it is, in its own first key.** `_fixture` carries the sentence: throwaway keys generated for the
+  proof, belonging to no machine, not this bridge's identity and never will be, and nothing outside
+  `core/tests/omnilink_vectors.rs` may load them.
+- **The test asserts that key is still there** and still says it, so the warning cannot be quietly dropped by a later
+  edit.
+- **`core/tests/fixtures/README.md`** states the rules beside the file, and `docs/OMNILINK.md` says the same where it
+  already records where the crate came from.
+- **No runtime path can reach it.** The fixture sits under `core/tests/`, is reached only through `include_str!` in that
+  one test, and nothing in `core/src/`, `src/` or `ui/src/` names it. The core's identity comes only from the file
+  `BRIDGE_OMNILINK_KEY` names - no fallback, no default, no fixture path - so an absent setting means nothing listens.
 
-## Cost
+## Measured
 
-Measured on the release binary with `opt-level = "z"` and LTO: 3,115,416 bytes before, 3,272,952 after. **+157,536
-bytes**, about 154 KB, 5.1% of the core binary, against a 214 MB installer.
-
-## What it does not prove
-
-A real OmniLink client on Windows: the SDK harness is Kotlin on the JVM and it drove the server from Linux. And the
-layers above the secure session - multiplexing, reliability, file transfer, the policy surface - are not implemented;
-`docs/OMNILINK.md` lists them as the proof did.
+- The release `bridge-core` binary does not contain the fixture's key bytes: both a private-key fragment and a
+  public-key fragment from the fixture were searched for in it and are absent.
+- The 28 vectors still pass, with the new assertion beside them.

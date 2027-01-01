@@ -21,6 +21,13 @@ drift from what was proven without this failing.
 The vector file carries the proof's throwaway key material, because deriving the SPKI and the signatures needs it. It
 is a fixture generated for the test and is not any identity the bridge uses.
 
+**These are throwaway identities, not anybody's key.** They belong to no machine, they are not this bridge's identity
+and never will be, and nothing outside `core/tests/omnilink_vectors.rs` may load them - the file sits under
+`core/tests/`, it is reached only through `include_str!` in that one test, and no library or binary code references it.
+The core's own identity comes only from the file `BRIDGE_OMNILINK_KEY` names: there is no fallback, no default and no
+fixture path in the runtime, so an absent setting means nothing listens rather than something loading a test key. The
+file says the same in its own first key, `_fixture`, and the test asserts that key is still there and still says it.
+
 ## Off by default, and what that means exactly
 
 Nothing binds. There is no listener on any address, no open port, until a machine sets:

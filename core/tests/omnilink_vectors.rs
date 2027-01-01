@@ -21,6 +21,11 @@ use serde_json::Value;
 
 const VECTORS: &str = include_str!("fixtures/omnilink-vectors.json");
 
+/// The file says in its own first key what it is, and this is the check that keeps it saying so: the identities in it
+/// are throwaway, they belong to no machine, and no runtime path may load this file. The core's identity comes only
+/// from the file `BRIDGE_OMNILINK_KEY` names, with no fallback to a fixture.
+const FIXTURE_NOTE: &str = "_fixture";
+
 struct Checker {
     failures: usize,
     checks: usize,
@@ -84,6 +89,11 @@ fn role_from(value: &Value, path: &str) -> PeerRole {
 fn the_sdk_vectors_hold_on_this_machine() {
     let text = VECTORS;
     let v: Value = serde_json::from_str(text).expect("vectors file is valid JSON");
+    let note = v[FIXTURE_NOTE].as_str().unwrap_or_default();
+    assert!(
+        note.contains("throwaway") && note.contains("not this bridge's identity"),
+        "the vector file no longer says in its own shape that its identities are throwaway fixtures"
+    );
     let mut c = Checker::new();
 
     // 1. Long-lived identity: PKCS#8 -> SPKI must equal the SDK's own encoding.
