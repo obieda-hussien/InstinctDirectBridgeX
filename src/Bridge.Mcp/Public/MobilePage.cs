@@ -404,7 +404,16 @@ public static class MobilePage
             if (string.IsNullOrWhiteSpace(session.PublicKey))
                 return Results.Json(new { error = "this phone has no signing key registered" }, statusCode: 400);
 
+            // A request this process is holding, or one the core asked and wrote down. Both are answered the same way:
+            // the id has to name a pending request, the signature has to verify over that request's own nonce, and the
+            // answer goes to whichever process is holding it.
             var pending = confirmations.Find(id);
+            var askedByTheCore = false;
+            if (pending is null)
+            {
+                pending = confirmations.FromStore().FirstOrDefault(p => p.Id == id);
+                askedByTheCore = pending is not null;
+            }
             if (pending is null || pending.State != "pending")
                 return Results.Json(new { error = "that request is not waiting any more" }, statusCode: 404);
 
@@ -439,6 +448,25 @@ public static class MobilePage
                 audit.Record("mobile", "mobile.approval", "refused",
                     detail: "a signature from " + session.Label + " did not verify for " + pending.Id);
                 return Results.Json(new { error = "the signature did not verify" }, statusCode: 403);
+            }
+
+            if (askedByTheCore)
+            {
+                // The core holds the question, so the answer goes there. A core that will not take it says so: an answer
+                // reported as taken while the request still waits is the one thing this route must never do.
+                var allow = decision == MobileApproval.Approve;
+                var body = System.Text.Encoding.UTF8.GetBytes(
+                    "{\"id\":" + System.Text.Json.JsonSerializer.Serialize(pending.Id) +
+                    ",\"allow\":" + (allow ? "true" : "false") + "}");
+                var page = core is null ? null : await core.PostAsync("core/pending/answer", body, context.RequestAborted);
+                if (page is null || page.Status != 200)
+                    return Results.Json(new { error = "the core did not take the answer: start the bridge again" },
+                        statusCode: 502);
+
+                audit.Record("mobile", "mobile.approval", allow ? "approved" : "denied",
+                    toolName: pending.Tool, target: pending.Target,
+                    detail: session.Label + " answered " + pending.Id + " with " + decision + " (asked by the core)");
+                return Results.Json(new { ok = true, state = allow ? "approved" : "denied" });
             }
 
             var answered = decision == MobileApproval.Approve
@@ -961,7 +989,7 @@ public static class MobilePage
         catch (Exception) { }
 
         int waiting = 0;
-        try { waiting = confirmations.Waiting().Count; } catch (Exception) { }
+        try { waiting = confirmations.Waiting().Count + confirmations.FromStore().Count; } catch (Exception) { }
 
         // What the tasks are doing, read from the task's own steps and the journal, and sanitized on the
         // way out. Read-only: nothing here can start, stop or change a task.
@@ -973,10 +1001,16 @@ public static class MobilePage
         var approvals = new List<MobileApprovalRow>();
         try
         {
-            approvals.AddRange(confirmations.Waiting().Select(p => new MobileApprovalRow(
-                p.Id, p.Tool,
-                p.Target ?? "",
-                Ago(p.CreatedAt.ToString("O"), DateTimeOffset.UtcNow), p.Nonce)));
+            // What this host is holding, and what the core asked and wrote down. A question the owner cannot see is a
+            // write waiting for an answer he can never give, whichever process asked it.
+            var held = confirmations.Waiting();
+            var askedByTheCore = confirmations.FromStore();
+            approvals.AddRange(held.Concat(askedByTheCore)
+                .OrderBy(p => p.CreatedAt)
+                .Select(p => new MobileApprovalRow(
+                    p.Id, p.Tool,
+                    p.Target ?? "",
+                    Ago(p.CreatedAt.ToString("O"), DateTimeOffset.UtcNow), p.Nonce)));
         }
         catch (Exception) { }
 
