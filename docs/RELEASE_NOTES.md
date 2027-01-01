@@ -1,3 +1,29 @@
+# Release notes - v1.21.19
+
+Published 2027-01-01 as tag `v1.21.19`, cut from `main`. Supersedes v1.21.18, which stays published as it was.
+
+## What this one is for
+
+Three more of the phase-2 window's tabs read the live bridge, and the runner photographs all eight.
+
+- **Execution Log reads `/admin/log`**: how many rows are in the last fifty, and the newest one in words - who acted,
+  what they did, and what the journal recorded. A count alone would leave the reader opening something else.
+- **Internet Access reads `/admin/status`** and answers the question the tab's name asks: is this bridge on https or
+  plain http on loopback, where is it listening, and is any public address reported at all. With no public address it
+  says so in a sentence - nothing of this bridge is published, only this machine can reach it.
+- **Pairing & Access reads `/admin/clients`**: how many clients are paired, and the newest one by name.
+- **Chat still says it is not ported yet**, and why: its answer is one object holding a list of messages, and this
+  window has no reader for a nested list. Saying that is better than a count that would be wrong.
+- **The runner now photographs all eight tabs**, one launch each, so the strip and every tab's own face are in the run's
+  evidence rather than only the first four.
+
+## Measured
+
+- Captured on a Linux box against a bridge answering those routes: Execution Log reading `2 in the last 50` with
+  `newest: client:paired-1 tool_call ok`, and Internet Access reading `https on loopback` with its listening address and
+  `PUBLIC ADDRESS none` - "nothing of this bridge is published: only this machine can reach it".
+- The windows job's own eight captures are the evidence that counts.
+
 # Release notes - v1.21.18
 
 Published 2027-01-01 as tag `v1.21.18`, cut from `main`. Supersedes v1.21.17, which stays published as it was.

@@ -231,7 +231,9 @@ jobs:
             # One picture per tab. The window opens on the tab it is told to, because clicking a tab is not a thing
             # this probe can do - and a strip that only looks right on its first tab is a strip nobody has checked.
             foreach ($tab in @(@{Index = 0; Name = "phase2-status"}, @{Index = 1; Name = "phase2-connections"},
-                               @{Index = 2; Name = "phase2-permissions"}, @{Index = 3; Name = "phase2-tasks"})) {
+                               @{Index = 2; Name = "phase2-permissions"}, @{Index = 3; Name = "phase2-tasks"},
+                               @{Index = 4; Name = "phase2-log"}, @{Index = 5; Name = "phase2-internet"},
+                               @{Index = 6; Name = "phase2-chat"}, @{Index = 7; Name = "phase2-pairing"})) {
               if ($ui -ne $null -and -not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
               $ui = Start-Process -FilePath $bin -ArgumentList "--url=http://127.0.0.1:8801", "--tab=$($tab.Index)" -PassThru
               Start-Sleep -Seconds 6

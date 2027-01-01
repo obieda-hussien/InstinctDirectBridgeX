@@ -342,20 +342,74 @@ fn main() -> Result<(), slint::PlatformError> {
         Err(refusal) => vec![Card { label: "TASKS".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
 
-    // The rest are still to be ported. Each says so, with the route it will read, rather than showing an empty frame
-    // that looks like a bridge with nothing to say.
-    for (name, route) in [
-        ("EXECUTION LOG", "/admin/log?limit=50"),
-        ("INTERNET ACCESS", "/admin/status"),
-        ("CHAT", "/admin/chat?limit=50"),
-        ("PAIRING & ACCESS", "/admin/clients"),
-    ] {
-        per_tab.push((name.to_string(), vec![Card {
-            label: name.into(),
-            value: "not ported yet".into(),
-            detail: format!("this tab is still the WPF one; the port reads {}", route).into(),
-        }]));
-    }
+    // Execution log: what the bridge did, newest first, and the newest row in words.
+    per_tab.push(("EXECUTION LOG".to_string(), match admin_get(&url, "/admin/log?limit=50", &token) {
+        Ok(body) => {
+            let rows = objects(&body);
+            let newest = rows.first().map(|row| {
+                format!("newest: {} {} {}",
+                    field(row, "actor").unwrap_or_else(|| "?".into()),
+                    field(row, "action").unwrap_or_else(|| "?".into()),
+                    field(row, "decision").unwrap_or_else(|| "".into())).trim_end().to_string()
+            }).unwrap_or_else(|| "the journal is empty".to_string());
+            vec![Card {
+                label: "EXECUTION LOG".into(),
+                value: format!("{} in the last 50", rows.len()).into(),
+                detail: newest.into(),
+            }]
+        }
+        Err(refusal) => vec![Card { label: "EXECUTION LOG".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
+
+    // Internet access: what this bridge serves, and whether anything of it is reachable from outside.
+    per_tab.push(("INTERNET ACCESS".to_string(), match admin_get(&url, "/admin/status", &token) {
+        Ok(body) => {
+            let public = field(&body, "publicAddress");
+            vec![Card {
+                label: "LISTENING".into(),
+                value: match flag(&body, "httpsEnabled") {
+                    Some(true) => "https on loopback".into(),
+                    Some(false) => "http on loopback".into(),
+                    None => "not reported".into(),
+                },
+                detail: field(&body, "listeningOn").unwrap_or_else(|| "the bridge did not report where it listens".into()).into(),
+            },
+            Card {
+                label: "PUBLIC ADDRESS".into(),
+                value: public.clone().unwrap_or_else(|| "none".into()).into(),
+                detail: match public {
+                    Some(_) => "a public address is reported by this bridge".into(),
+                    None => "nothing of this bridge is published: only this machine can reach it".into(),
+                },
+            }]
+        }
+        Err(refusal) => vec![Card { label: "INTERNET ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
+
+    // Chat: the conversation the bridge keeps with the person. The answer is one object holding a messages list, and
+    // this window reads the object's own fields rather than guessing at a nested array it has no reader for yet.
+    per_tab.push(("CHAT".to_string(), vec![Card {
+        label: "CHAT".into(),
+        value: "not ported yet".into(),
+        detail: "this tab is still the WPF one; the port reads /admin/chat?limit=50".into(),
+    }]));
+
+    // Pairing and access: who may act through this bridge.
+    per_tab.push(("PAIRING & ACCESS".to_string(), match admin_get(&url, "/admin/clients", &token) {
+        Ok(body) => {
+            let rows = objects(&body);
+            let newest = rows.first().map(|row| {
+                format!("newest: {}", field(row, "clientName").or_else(|| field(row, "clientId"))
+                    .unwrap_or_else(|| "an unnamed client".into()))
+            }).unwrap_or_else(|| "no client has been paired".to_string());
+            vec![Card {
+                label: "CLIENTS".into(),
+                value: format!("{} paired", rows.len()).into(),
+                detail: newest.into(),
+            }]
+        }
+        Err(refusal) => vec![Card { label: "PAIRING & ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
 
     let opening = per_tab.get(first_tab).map(|_| first_tab).unwrap_or(0);
     shell.set_current(opening as i32);
