@@ -1,3 +1,44 @@
+# Release notes - v1.21.11
+
+Published 2027-01-01 as tag `v1.21.11`, cut from `main`. Supersedes v1.21.10, which stays published as it was.
+
+## What this one is for
+
+Phase 1 closes, and the uninstaller stops leaving its own runtime behind.
+
+- **The admin door is split where it can be.** Thirteen of the dashboard's fifty-three routes are now answered by the Rust
+  core and one more has its write there: the confirmation switch, the administrator switch's write, the conversation's
+  three (read, mark-read, and the bytes of an attachment), on top of health, browser status, tasks, the phone's status and
+  pairing, and the tunnel's three. The host keeps serving the rest and asks the core for these.
+- **One writer per store, which is what decides the rest.** Thirty-nine routes stay the host's because their store has a
+  second writer, or because they read the tool catalog: the gate spends a grant's use on the hot path, the host creates
+  phone sessions and writes their state keys, the pairing code is cleared where it is spent, and the tunnel's settings live
+  in a config file the running host holds in memory. `docs/MIGRATION.md` names every one of them with the reason, so phase
+  3 starts from a list.
+- **The switch stays the owner's.** Both switch routes are on the admin door, which takes the dashboard's token, and a
+  client token opens no admin route whatever scope it carries. A test starts the real core, mints a local client with full
+  scope through the product's own door, presents that token at the core's own switch route, and gets 401 with the row
+  unmoved.
+- **The uninstaller stops its own sidecar before deleting.** An upgrade that left the bridge's OmniLink sidecar holding
+  `omni\omni-runtime` made the uninstaller finish with exit code 0 and leave eighteen files behind - `jvm.dll` and
+  `lib\modules` among them - and the install directory with them. The uninstaller now stops the `java.exe` that lives
+  inside its own runtime folder, scoped by path, and nothing else: a Java the owner runs for anything else is not its to
+  kill, and the windows end-to-end run proves that with a second java, started from another folder, that has to survive the
+  uninstall.
+- **The upgrade step measures the product again.** It prints what is still running after the upgraded bridge stops, prints
+  the uninstaller's presence, exit code and the listing of anything left in the install directory, and checks that the java
+  outside the install is still alive afterwards.
+
+## Also in this build
+
+- The conversation's unread count is measured against the host's own watermark row, written in the host's own timestamp
+  format, so the count and the mark cannot disagree about what "now" looks like.
+- An attachment whose row exists but whose bytes are gone answers 404 rather than an empty file.
+
+## Measured
+
+- Core: 207 library tests and every suite green. Host: 778 tests green.
+
 # Release notes - v1.21.10
 
 Published 2027-01-01 as tag `v1.21.10`, cut from `main`. Supersedes v1.21.7, which stays published as it was. (1.21.8 and

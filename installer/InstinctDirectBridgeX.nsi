@@ -400,6 +400,15 @@ Section "Uninstall"
   ; while it works, so it goes too.
   nsExec::ExecToLog 'taskkill /f /t /im InstinctBridgeXDashboard.exe'
   nsExec::ExecToLog 'taskkill /f /t /im Bridge.Elevated.exe'
+
+  ; The bundled runtime is the one thing a hard kill of the bridge can leave holding files: the sidecar is a java
+  ; process, and Windows will not delete jvm.dll or lib\modules while it has them mapped. The job object normally
+  ; takes it with the bridge, but "normally" is what left eighteen files behind on an upgrade (run 53074246838,
+  ; step "upgrade over an existing install": exit code 0 and the whole of omni\ still there). So the uninstaller
+  ; stops it itself - and stops only the java that lives inside its own runtime folder. A java anywhere else on
+  ; the machine is the owner's and is not this uninstaller's to kill; the e2e proves that with a second java
+  ; running from another folder that has to survive.
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "Get-Process -Name java -ErrorAction SilentlyContinue | Where-Object { $$_.Path -ieq \"$INSTDIR\omni\omni-runtime\bin\java.exe\" } | ForEach-Object { Stop-Process -Id $$_.Id -Force }"'
   Sleep 900
 
   ; The browser half goes first, while the executable that knows how to unregister it is still on disk. Doing

@@ -691,6 +691,36 @@ jobs:
           $installDirKey = (Get-ItemProperty "HKCU:\Software\InstinctDirectBridgeX" -ErrorAction SilentlyContinue).InstallDir
           Say ("  install dir registry: " + $installDirKey)
 
+          # The same check the fresh install gets, in the upgrade case where the uninstall failed: after the
+          # upgraded bridge is stopped, nothing from the install directory may still be running. The sidecar is
+          # a java process, and one that outlives the bridge holds jvm.dll and lib\modules, which is what left
+          # eighteen files behind here (run 53074246838). Printed rather than thrown: the uninstaller now stops
+          # the java inside its own runtime, and this line is how a reader tells "the job object took it" from
+          # "the uninstaller had to".
+          $leftAfterStop = @()
+          for ($i = 0; $i -lt 20; $i++) {
+            $leftAfterStop = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$install*" })
+            if ($leftAfterStop.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 500
+          }
+          Say ("  still running after the upgraded bridge stopped: " + (@($leftAfterStop | ForEach-Object { $_.ProcessName + "(" + $_.Id + ")" }) -join ", "))
+
+          # And the other half of the uninstaller's new rule: it stops the java inside its own runtime and no
+          # other. This starts a java from somewhere else entirely - the runner's own JDK, running a program that
+          # sleeps - and the check after the uninstall is that it is still there. A kill that got the scope wrong
+          # would take it too, and the owner's own Java is not this uninstaller's to kill.
+          $decoySource = Join-Path $env:RUNNER_TEMP "Decoy.java"
+          Set-Content -Path $decoySource -Value 'public class Decoy { public static void main(String[] a) throws Exception { Thread.sleep(600000); } }'
+          $decoyJava = Join-Path $env:JAVA_HOME "bin\java.exe"
+          $decoy = $null
+          if (Test-Path $decoyJava) {
+            $decoy = Start-Process -FilePath $decoyJava -ArgumentList $decoySource -PassThru
+            Start-Sleep -Seconds 4
+            Say ("  a java outside the install, started before the uninstall: running " + (-not $decoy.HasExited))
+          } else {
+            Say ("  no java outside the install to test the scope with: " + $decoyJava + " is missing")
+          }
+
           $uninstaller = Join-Path $install "Uninstall.exe"
           $uninstallerPresent = Test-Path $uninstaller
           $uninstallExit = "not run"
@@ -709,6 +739,11 @@ jobs:
             Say ("  left in the install directory after uninstall (" + $left.Count + "): " + (($left | Select-Object -First 25) -join ", "))
           }
           Check (-not (Test-Path $install)) "the uninstaller removed the install directory"
+          if ($decoy -ne $null) {
+            Say ("  the java outside the install after the uninstall: running " + (-not $decoy.HasExited))
+            Check (-not $decoy.HasExited) "the uninstaller left a java outside its own runtime alone"
+            Stop-Process -Id $decoy.Id -Force -ErrorAction SilentlyContinue
+          }
           $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
           # curl exits 7 when nothing is listening, which is exactly the answer this check wants. pwsh
           # would inherit that as the step's exit code and fail a step whose every check printed ok -
