@@ -1,3 +1,43 @@
+# Release notes - v1.21.16
+
+Published 2027-01-01 as tag `v1.21.16`, cut from `main`. Supersedes v1.21.15, which stays published as it was.
+
+## What this one is for
+
+Several tabs open at once, and a picture of one of them, and a download that says where the file landed.
+
+- **Tabs have names.** A Chrome tab id is a number that means nothing an hour later, and a page that navigates keeps
+  its id while changing everything a caller would have used to recognise it. So a tab the bridge opens gets a name:
+  the one the caller asked for (`browser.open` takes `label`), or the next free `tab-1`, `tab-2`. The name stays with
+  the tab while the page navigates, `browser.tabs` lists it beside the title and URL, and every tool that takes a tab
+  takes the name as well as the id. A name whose tab has closed is an error that says the tab is gone - never a quiet
+  fallback to whatever tab is in front, which would act on the wrong page.
+- **`browser.screenshot` photographs one tab.** Chrome only photographs the tab its window is showing, so the tab is
+  brought to the front, captured, and the tab that was in front is put back; the answer says whether the view had to
+  move. The PNG is saved to `%LOCALAPPDATA%\InstinctDirectBridgeX\screenshots` beside the desktop screenshots, and
+  the answer carries the path, the byte size and the pixel size read from the file's own header.
+- **`browser.download` says where the file landed.** It waits for the download to finish and answers with the path,
+  the folder, the bytes and the type, with `uniquify` so a second copy of a name arrives beside the first instead of
+  replacing it. A download the browser reports as interrupted is an error, not a "started".
+- **The extension's host permission is now `<all_urls>`, and that is Chrome's rule, not a preference.** A picture of a
+  tab needs `chrome.tabs.captureVisibleTab`, and Chrome refuses that call to an extension holding `http://*/*` and
+  `https://*/*`: with those it answers "Either the '<all_urls>' or 'activeTab' permission is required", and with
+  `<all_urls>` it returns the image. Measured both ways. `activeTab` is granted by a click on the extension's own
+  toolbar button, so it cannot cover a capture an agent asks for, and the alternative - `chrome.debugger` - can also
+  read every cookie in the profile, which this product has refused from the start. `file://` is reached only if the
+  owner turns on "Allow access to file URLs" himself, which is off by default, and every non-http(s) URL is still
+  refused at the bridge's own tool layer before a browser is asked anything. The extension is version 0.2.0.
+
+## Measured
+
+- The browser e2e drives a real Chromium and checks, on a page this repository serves: three tabs open at once - two
+  named, one named by the bridge - each listed with its own id and its own url; a call by name reading the tab it
+  names rather than whichever tab is in front; a name no tab holds coming back as an error that names it; a
+  screenshot that is a file on disk at the size the answer claims, with a PNG signature and a pixel size; and a
+  download through the owner's own confirmation whose reported path exists with exactly the bytes that were served,
+  finished rather than only started, at the size it claims.
+- Host: the C# suite green on the same commit.
+
 # Release notes - v1.21.15
 
 Published 2027-01-01 as tag `v1.21.15`, cut from `main`. Supersedes v1.21.14, which stays published as it was.
