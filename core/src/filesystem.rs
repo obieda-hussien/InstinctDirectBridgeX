@@ -209,11 +209,25 @@ mod more_tests {
     /// One root for the whole module, created once. It deliberately does not wipe on every call: a helper that deletes
     /// the folder it returns would delete the file the previous line just wrote, which is exactly how these tests failed
     /// the first time they ran.
+    /// One root per test, not one per process.
+    ///
+    /// It used to be `bridge-core-fs2-<pid>`, shared by every test in this module, and cargo runs tests in parallel
+    /// threads: one test wrote and deleted files in the folder another was enumerating, and Windows answered the
+    /// listing with "Access is denied" (run 53135062729, job 164539161161, 208 passed and this one failed). The
+    /// test was right and the fixture was wrong. Each test now gets its own folder, keyed by a counter that only
+    /// moves once per thread - which is once per test - so no test can disturb another's files.
     fn root() -> PathBuf {
-        let mut path = std::env::temp_dir();
-        path.push(format!("bridge-core-fs2-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&path);
-        path
+        thread_local! {
+            static ROOT: PathBuf = {
+                static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut path = std::env::temp_dir();
+                path.push(format!("bridge-core-fs2-{}-{}", std::process::id(), index));
+                let _ = std::fs::create_dir_all(&path);
+                path
+            };
+        }
+        ROOT.with(|path| path.clone())
     }
 
     #[test]
