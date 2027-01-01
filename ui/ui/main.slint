@@ -135,7 +135,9 @@ export component Shell inherits Window {
                         alignment: center;
 
                         Text { text: card.label; color: #8FA3BF; font-size: 10px; width: 150px; vertical-alignment: center; }
-                        Text { text: card.value; color: #E7EEF9; font-size: 12px; font-weight: 600; width: 220px; vertical-alignment: center; }
+                        // Wide enough for the longest value the Status tab has: "oauth for clients + dashboard token"
+                        // was clipped to "…dashboard to" at 220px, and a value cut in half reads as a different value.
+                        Text { text: card.value; color: #E7EEF9; font-size: 12px; font-weight: 600; width: 300px; vertical-alignment: center; overflow: elide; }
                         Text { text: card.detail; color: #8FA3BF; font-size: 11px; vertical-stretch: 1; vertical-alignment: center; overflow: elide; }
                     }
                 }

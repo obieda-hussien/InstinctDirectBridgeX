@@ -1,3 +1,33 @@
+# Release notes - v1.21.15
+
+Published 2027-01-01 as tag `v1.21.15`, cut from `main`. Supersedes v1.21.14, which stays published as it was.
+
+## What this one is for
+
+The phase-2 window now reads the status answer the bridge actually sends, and shows nothing it did not get.
+
+- **The colon after the endpoint is gone.** The card printed `https://127.0.0.1:8787:` because the reader kept the quote
+  that ends the field. The reader now returns the value without it, so the endpoint reads as the bridge wrote it, and the
+  card carries the MCP endpoint beside it as its detail line.
+- **The transport is no longer "unknown".** It was unknown because the window looked for a field the bridge does not send.
+  It reads the fields the answer has - `httpsEnabled`, `oauthEnabled`, `activeProfile`, `listeningOn`, `mcpEndpoint`,
+  `toolsTotal`, `tasksRunning`, `tasksPending`, `connectionsActive`, `bridgeVersion` - and the transport card says `https`
+  with the sentence that the certificate is this bridge's own, made on this machine.
+- **A field that is not in the answer says so.** A card whose field is absent reads "not reported" instead of a blank, a
+  zero, or a guess. The reader takes the top-level field of that name and only that one: a status answer carries a device
+  object and a network object, and a reader that took the first match would show a nested value as if it were the bridge's.
+  A window that shows a plausible wrong number is worse than one that says the bridge did not report it.
+- **A value is never cut in half.** The value column holds the longest thing the Status tab prints ("oauth for clients +
+  dashboard token") instead of eliding it at the old width.
+
+## Measured
+
+- The window is built in the windows job against a live bridge and photographed through the bridge's own
+  `desktop.screenshot_window` (`tests/ui_shot.py`), with a frame under six thousand bytes counted as a failure.
+- The capture shows ENDPOINT `https://127.0.0.1:8787` with the MCP endpoint beside it, TRANSPORT `https`, AUTH
+  `oauth for clients + dashboard token` with the permission profile, TOOLS `104`, TASKS `1 running, 2 waiting`,
+  CONNECTIONS `3` with the bridge's own version - every value read from the status answer, none of them clipped.
+
 # Release notes - v1.21.14
 
 Published 2027-01-01 as tag `v1.21.14`, cut from `main`. Supersedes v1.21.13, which stays published as it was. (1.21.13

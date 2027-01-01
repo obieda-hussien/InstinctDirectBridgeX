@@ -38,21 +38,97 @@ fn admin_get(url: &str, path: &str, token: &str) -> Result<String, String> {
     Ok(body.to_string())
 }
 
-/// One field out of a JSON object, as a string. Enough for the four values this slice shows, and honest about what it
-/// is: a reader for this window, not a JSON parser for the product.
+/// One field of the top-level object, as text.
+///
+/// Top level, not "the first place that name appears": a status answer carries a device object and a network object,
+/// and a reader that took the first match would happily show a nested value as if it were the bridge's own. A window
+/// that shows a plausible wrong number is worse than one that says the bridge did not report it.
 fn field(body: &str, name: &str) -> Option<String> {
-    let key = format!("\"{}\"", name);
-    let start = body.find(&key)? + key.len();
-    let rest = &body[start..];
-    let colon = rest.find(':')? + 1;
-    let rest = rest[colon..].trim_start();
-    if let Some(rest) = rest.strip_prefix('"') {
-        let end = rest.find('"')?;
-        return Some(rest[..end].to_string());
+    let bytes = body.as_bytes();
+    let mut depth = 0i32;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] as char {
+            '"' => {
+                let start = index + 1;
+                let mut end = start;
+                let mut escaped = false;
+                while end < bytes.len() {
+                    let c = bytes[end] as char;
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        break;
+                    }
+                    end += 1;
+                }
+                let text = &body[start..end];
+                if depth == 1 && text == name {
+                    let mut cursor = end + 1;
+                    while cursor < bytes.len() && (bytes[cursor] as char).is_whitespace() {
+                        cursor += 1;
+                    }
+                    if cursor < bytes.len() && bytes[cursor] as char == ':' {
+                        cursor += 1;
+                        while cursor < bytes.len() && (bytes[cursor] as char).is_whitespace() {
+                            cursor += 1;
+                        }
+                        if cursor < bytes.len() && bytes[cursor] as char == '"' {
+                            let value_start = cursor + 1;
+                            let mut value_end = value_start;
+                            let mut inner_escape = false;
+                            while value_end < bytes.len() {
+                                let c = bytes[value_end] as char;
+                                if inner_escape {
+                                    inner_escape = false;
+                                } else if c == '\\' {
+                                    inner_escape = true;
+                                } else if c == '"' {
+                                    break;
+                                }
+                                value_end += 1;
+                            }
+                            return Some(body[value_start..value_end].to_string());
+                        }
+                        let mut value_end = cursor;
+                        while value_end < bytes.len() && !matches!(bytes[value_end] as char, ',' | '}' | ']') {
+                            value_end += 1;
+                        }
+                        let value = body[cursor..value_end].trim();
+                        return if value.is_empty() { None } else { Some(value.to_string()) };
+                    }
+                }
+                index = end + 1;
+            }
+            '{' | '[' => {
+                depth += 1;
+                index += 1;
+            }
+            '}' | ']' => {
+                depth -= 1;
+                index += 1;
+            }
+            _ => index += 1,
+        }
     }
-    let end = rest.find(|c: char| c == ',' || c == '}' || c == '\n').unwrap_or(rest.len());
-    let value = rest[..end].trim().to_string();
-    if value.is_empty() { None } else { Some(value) }
+    None
+}
+
+/// A switch the bridge reported, or nothing when it did not report it. `Some(false)` and `None` are different answers:
+/// one is a bridge that says the transport is plain, the other is a bridge that did not say.
+fn flag(body: &str, name: &str) -> Option<bool> {
+    match field(body, name)?.as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// A number the bridge reported, or nothing.
+fn number(body: &str, name: &str) -> Option<u64> {
+    field(body, name)?.parse::<u64>().ok()
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -80,28 +156,76 @@ fn main() -> Result<(), slint::PlatformError> {
     ])));
 
     // What the bridge says about itself, or the sentence saying why it could not be asked. A window that shows
-    // nothing when the bridge is down is a window that looks broken; this one says which it is.
+    // nothing when the bridge is down is a window that looks broken; this one says which it is. Every value below is
+    // read from the field /admin/status actually returns, and a field the answer does not carry says so rather than
+    // showing a dash or a guess.
     let mut cards: Vec<Card> = Vec::new();
     match admin_get(&url, "/admin/status", &token) {
         Ok(body) => {
             shell.set_pill("BRIDGE ONLINE".into());
-            shell.set_endpoint(format!("MCP endpoint: {}/mcp", url).into());
-            let port = field(&body, "port").unwrap_or_default();
+            let listening = field(&body, "listeningOn").unwrap_or_default();
+            let endpoint = field(&body, "mcpEndpoint").unwrap_or_default();
+            shell.set_endpoint(if endpoint.is_empty() { format!("{}", url) } else { endpoint.clone() }.into());
             cards.push(Card {
                 label: "ENDPOINT".into(),
-                value: format!("{}:{}", url.trim_start_matches("http://"), port).into(),
-                detail: "loopback only: nothing outside this machine can reach the admin API".into(),
+                value: if listening.is_empty() { url.clone() } else { listening }.into(),
+                detail: if endpoint.is_empty() {
+                    "the bridge did not report its MCP endpoint".into()
+                } else {
+                    endpoint.into()
+                },
             });
             cards.push(Card {
                 label: "TRANSPORT".into(),
-                value: field(&body, "https").map(|value| if value == "true" { "https".to_string() } else { "http".to_string() })
-                    .unwrap_or_else(|| "unknown".to_string()).into(),
-                detail: "the certificate is the bridge's own, made on this machine".into(),
+                value: match flag(&body, "httpsEnabled") {
+                    Some(true) => "https".into(),
+                    Some(false) => "http".into(),
+                    None => "not reported".into(),
+                },
+                detail: match flag(&body, "httpsEnabled") {
+                    Some(true) => "the certificate is this bridge's own, made on this machine",
+                    Some(false) => "plain http on loopback only: nothing outside this machine can reach it",
+                    None => "the bridge did not report whether it serves https",
+                }.into(),
             });
             cards.push(Card {
                 label: "AUTH".into(),
-                value: "oauth + dashboard token".into(),
-                detail: field(&body, "version").unwrap_or_default().into(),
+                value: match flag(&body, "oauthEnabled") {
+                    Some(true) => "oauth for clients + dashboard token".into(),
+                    Some(false) => "dashboard token only".into(),
+                    None => "not reported".into(),
+                },
+                detail: match field(&body, "activeProfile") {
+                    Some(profile) => format!("permission profile: {}", profile),
+                    None => "the bridge did not report the permission profile".into(),
+                }.into(),
+            });
+            cards.push(Card {
+                label: "TOOLS".into(),
+                value: match number(&body, "toolsTotal") {
+                    Some(total) => format!("{}", total).into(),
+                    None => "not reported".into(),
+                },
+                detail: "tools this bridge can call, across every door".into(),
+            });
+            cards.push(Card {
+                label: "TASKS".into(),
+                value: match (number(&body, "tasksRunning"), number(&body, "tasksPending")) {
+                    (Some(running), Some(pending)) => format!("{} running, {} waiting", running, pending).into(),
+                    _ => "not reported".into(),
+                },
+                detail: "tasks the bridge is running or has queued".into(),
+            });
+            cards.push(Card {
+                label: "CONNECTIONS".into(),
+                value: match number(&body, "connectionsActive") {
+                    Some(active) => format!("{}", active).into(),
+                    None => "not reported".into(),
+                },
+                detail: match field(&body, "bridgeVersion") {
+                    Some(version) => format!("this bridge is version {}", version),
+                    None => "the bridge did not report its version".into(),
+                }.into(),
             });
         }
         Err(refusal) => {
