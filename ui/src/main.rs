@@ -569,8 +569,9 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, Layout)>, bool, 
         Err(refusal) => vec![Card { label: "INTERNET ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
     }, Layout::Grid));
 
-    // Chat: the conversation the bridge keeps with the person. The answer is one object holding a messages list, and
-    // this window reads the object's own fields rather than guessing at a nested array it has no reader for yet.
+    // Chat: the conversation itself, newest first, one full-width row per message. The message is prose, so it gets a
+    // column like the journal and the tasks: the author above it in bold, the words underneath and wrapped, and the
+    // time in small type beside the author. A chat read as a count and a clipped first line is not a conversation.
     per_tab.push(("CHAT".to_string(), match admin_get(&url, "/admin/chat?limit=50", &token) {
         Ok(body) => {
             if let Some(refusal) = field(&body, "error") {
@@ -578,23 +579,40 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, Layout)>, bool, 
             } else {
                 let messages = array_after(&body, "messages").map(|list| objects(&list)).unwrap_or_default();
                 let unread = number(&body, "unread");
-                let newest = messages.first().map(|row| {
-                    let text = field(row, "text").unwrap_or_default();
-                    let shown: String = text.chars().take(60).collect();
-                    format!("newest from {}: {}", field(row, "author").unwrap_or_else(|| "?".into()), shown)
-                }).unwrap_or_else(|| "no message yet".to_string());
-                vec![Card {
-                    label: "CHAT".into(),
+                let thread = field(&body, "thread").unwrap_or_else(|| "default".into());
+                let mut cards: Vec<Card> = vec![Card {
+                    label: "CONVERSATION".into(),
                     value: match unread {
                         Some(count) => format!("{} messages, {} unread", messages.len(), count).into(),
                         None => format!("{} messages", messages.len()).into(),
                     },
-                    detail: newest.into(),
-                }]
+                    detail: if messages.is_empty() {
+                        format!("nothing has been said in the {} thread yet", thread)
+                    } else {
+                        format!("the {} thread, newest first", thread)
+                    }.into(),
+                }];
+                for row in &messages {
+                    let author = field(row, "author").unwrap_or_else(|| "?".into());
+                    let at = field(row, "at").map(|stamp| when(&stamp)).unwrap_or_else(|| "--".into());
+                    let text = field(row, "text").unwrap_or_default();
+                    let attached = array_after(row, "attachments").map(|list| objects(&list).len()).unwrap_or(0);
+                    let note = if attached == 0 {
+                        text
+                    } else {
+                        format!("{} [{} attachment{}]", text, attached, if attached == 1 { "" } else { "s" })
+                    };
+                    cards.push(Card {
+                        label: at.into(),
+                        value: author.into(),
+                        detail: note.into(),
+                    });
+                }
+                cards
             }
         }
         Err(refusal) => vec![Card { label: "CHAT".into(), value: "not reported".into(), detail: refusal.into() }],
-    }, Layout::Grid));
+    }, Layout::Rows { row: 112, note: 60 }));
 
     // Pairing and access: every client that may act through this bridge, one card each. A count says how many there
     // are; the list says which, and which of them is still holding a live token - and that is the question a person
