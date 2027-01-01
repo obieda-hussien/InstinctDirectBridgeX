@@ -1,3 +1,28 @@
+# Release notes - v1.21.7
+
+Published 2027-01-01 as tag `v1.21.7`, cut from `main`. Supersedes v1.21.6, which stays published as it was.
+
+## What this one is for
+
+The task store belongs to the core. Every transition of every durable task is the core's to write, and the host asks.
+
+- **The runner writes through the core.** Create, lease, transition, attempts, checkpoint, complete, fail, step and the
+  startup reconciliation all go to the core when one is running, and the host writes nothing; with no core at all the
+  host keeps its own path, because a bridge with no core still has to run the work. There is no per-call fallback: a
+  core that will not take a write throws, because a task that was not written down cannot be reported on and one that
+  was not moved cannot be finished. Reads stay local - the runner reads its own task after every transition.
+- **The two decisions an owner makes are the store's too.** `tasks.cancel` and `tasks.resolve` are on the core's
+  registry, which is 39 tools. Resolve was the last write still reaching the table itself: its retry decision reset the
+  row with its own UPDATE, which would have written locally while everything around it went to the core. It is one
+  write on the door now.
+- **A repair that cannot run no longer stops the bridge.** The startup reconciliation runs while the host is being
+  built, and it goes to the core, so a core that was not answering made the whole host fail to start. It now says so
+  once as a warning, leaves the tasks exactly as they are - a Running task still reads as Running - and reconciles on
+  the next start, or as soon as a core answers.
+
+The task tools that run work - start, start_async, batch - stay in the host, which is where the tools are. 202 core
+tests and 769 host tests pass, and the host-beside-a-real-core path is green in the windows end-to-end run.
+
 # Release notes - v1.21.6
 
 Published 2027-01-01 as tag `v1.21.6`, cut from `main`. Supersedes v1.21.5, which stays published as it was.
