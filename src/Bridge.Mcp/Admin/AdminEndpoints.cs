@@ -598,6 +598,11 @@ public static class AdminEndpoints
             return Results.Json(rows);
         });
 
+        // How much the log above is a tail of. A separate route rather than a field on /log: the array shape is what
+        // the WPF dashboard and the tests already read, and folding a number into it would break both readers for a
+        // fact that is not about the rows themselves. Read-only and behind the same dashboard token as the rest.
+        group.MapGet("/log/total", () => Results.Json(new { total = audit.Count() }));
+
         // What the tasks are doing right now: their steps and the last lines they wrote, sanitized for a
         // screen that is not the owner's own desk. Read-only, and loopback-only like the rest of this group.
         group.MapGet("/progress", () =>

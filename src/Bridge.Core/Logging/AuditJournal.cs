@@ -66,6 +66,14 @@ public sealed class AuditJournal
         }
     }
 
+    /// <summary>How many rows the journal holds. The log page returns a tail, and a reader has to be able to tell
+    /// whether the fifty rows in front of them are the whole journal or the newest fifty of something longer.</summary>
+    public long Count()
+    {
+        using var conn = _db.Open();
+        return Sql.ScalarLong(conn, "SELECT COUNT(*) FROM audit_event;");
+    }
+
     public IReadOnlyList<AuditEvent> Tail(int limit = 200)
     {
         using var conn = _db.Open();

@@ -433,16 +433,40 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
         Ok(body) => {
             let rows = objects(&body);
             let mut cards: Vec<Card> = Vec::new();
-            let showing = if rows.is_empty() {
-                "the journal is empty: the bridge has not recorded anything yet".to_string()
-            } else if rows.len() >= 50 {
-                format!("the newest {} rows; the journal may hold older ones", rows.len())
-            } else {
-                format!("all {} rows the journal holds", rows.len())
+            // How much this is a tail of, when the bridge will say. A bridge that does not report a total falls back
+            // to the two sentences, which are still true: what was asked for came back whole, or it did not.
+            let total = admin_get(&url, "/admin/log/total", &token)
+                .ok()
+                .and_then(|body| number(&body, "total"));
+            let (value, showing) = match total {
+                Some(total) if rows.is_empty() => (
+                    "nothing yet".to_string(),
+                    "the journal is empty: the bridge has not recorded anything yet".to_string(),
+                ),
+                Some(total) if (rows.len() as u64) < total => (
+                    format!("{} of {}", rows.len(), total),
+                    format!("showing the newest {} of the {} rows this journal holds", rows.len(), total),
+                ),
+                Some(total) => (
+                    format!("{} of {}", rows.len(), total),
+                    format!("showing all {} rows this journal holds", total),
+                ),
+                None if rows.is_empty() => (
+                    "nothing yet".to_string(),
+                    "the journal is empty: the bridge has not recorded anything yet".to_string(),
+                ),
+                None if rows.len() >= 50 => (
+                    format!("{} rows", rows.len()),
+                    format!("the newest {} rows; the journal may hold older ones", rows.len()),
+                ),
+                None => (
+                    format!("{} rows", rows.len()),
+                    format!("all {} rows the journal holds", rows.len()),
+                ),
             };
             cards.push(Card {
                 label: "WHAT THIS LIST IS".into(),
-                value: format!("{} rows", rows.len()).into(),
+                value: value.into(),
                 detail: showing.into(),
             });
             for row in &rows {
