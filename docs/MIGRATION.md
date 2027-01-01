@@ -103,3 +103,49 @@ The route count in SERVER-SURFACE.md still says what has to move; this section s
 - Nothing gets a second implementation while it is being ported. .NET keeps serving what is not yet ported, and the
   split stays visible: a route the core does not carry answers `not in this core`.
 - Every release note carries the measured before-and-after for size, memory and response time.
+
+## What phase 1 carries into phase 3, by name
+
+Phase 1 closes with the admin door split as far as it can be split without the tool catalog. This is the list, so phase 3
+starts from a list rather than from rediscovery. A route is named here only because it cannot move yet, and each name
+carries the reason.
+
+**Group 1 - the route reads the tool catalog.** The catalog is the host's 100-odd tool definitions, and several lean on
+Windows APIs. A core answering any of these would answer with a shorter catalog than the dashboard shows, which is worse
+than not answering: a wrong list reads as a complete one. The core answers none of them, and
+`core/src/admin.rs::a_route_this_core_does_not_answer_is_not_answered` is the test that keeps it that way.
+
+- `GET /profile`, `POST /profile` - the active permission profile and the profiles the catalog defines.
+- `GET /permissions` - what the catalog allows, per tool and per client.
+- `GET /saved-tasks`, `POST /saved-tasks`, `POST /saved-tasks/{id}/remove` - every one of them refuses a tool the phone may
+  not start, which is a catalog question.
+- `GET /elevation` - the read reports which tools the switch governs, which is the catalog. Its write is already the
+  core's (`POST /elevation`).
+
+**Group 2 - the state is the host's process or the operating system.** These move when the thing they read moves, and
+several are the last things in phase 3 on purpose.
+
+- The journal: `GET /log`, `GET /audit/verify`. The chain is signed with a key the host holds; moving the read without the
+  key would be a verification that cannot verify. The journal moves whole or not at all.
+- The host's own memory: `GET /confirmations`, `POST /confirmations/{id}` (the pending requests a host-side tool asked
+  for), `GET /connections` (the calls in flight right now).
+- The operating system: `GET /startup`, `POST /startup` (the Windows registry), `POST /tunnel/agent/download` (a client
+  binary fetched and written), `POST /token/rotate` (the dashboard's token, which the host generates and stores).
+- Secrets the host holds: `POST /tunnel/token`, `POST /tunnel/token/clear` (the tunnel provider's token, stored as a
+  DPAPI blob only the host can open).
+- Composed state: `GET /status`, `GET /progress`, `GET /network`, `GET /transfers`, `GET /omni/status`, `GET /omni/peers`,
+  `POST /omni/peers/approve`, `POST /omni/peers/reject`, `POST /omni/disconnect` - each answers with several of the above
+  plus the OmniLink sidecar process, which is not HTTP at all.
+- `POST /mobile/enable` - the switch lives in the host's config file and its memory, and the page is the host's.
+
+**Group 3 - movable now, store by store.** These are the ones phase 1 finishes: each is a store the core can own outright,
+and each moves as one commit with the host delegating and stopping its own write.
+
+- Moved: `GET /chat` (the conversation, with unread read from the host's watermark), `GET /confirmation-switch`,
+  `POST /confirmation-switch`, `POST /elevation`.
+- Still to move: `GET /chat/file/{id}`, `POST /chat/read`, `POST /mobile/session/{id}/revoke`, `POST /mobile/token`,
+  `POST /pairing`, `GET /grants`, `POST /grants`, `POST /grants/{id}/revoke`, `GET /groups`, `POST /groups/{name}`,
+  `POST /tunnel/auto-connect`, `POST /tunnel/hostname`, `POST /tunnel/hostname/clear`.
+
+The OAuth door (the eight public routes in `src/Bridge.Mcp/Security/OAuthEndpoints.cs`) is not in this list: it is phase 1
+too, but it is the phone's door rather than the admin API, and its writes already go through the core's own OAuth routes.
