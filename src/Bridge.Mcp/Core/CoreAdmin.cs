@@ -110,6 +110,46 @@ public sealed class CoreAdmin
         return SendAsync(HttpMethod.Get, query, null, _readTimeout, cancellationToken);
     }
 
+    /// <summary>One attachment's bytes, with the type and the name it was sent under.</summary>
+    public sealed record CoreFile(string ContentType, string FileName, byte[] Bytes);
+
+    /// <summary>An attachment, or the sentence saying why there is none: "no such file" and "the core is not answering"
+    /// are different answers and the dashboard shows them differently.</summary>
+    public sealed record CoreFileResult(CoreFile? File, string? Error);
+
+    public async Task<CoreFileResult> ChatFileAsync(string id, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return new CoreFileResult(null, "the Rust core is not running, so the file is not served here");
+        if (string.IsNullOrWhiteSpace(id)) return new CoreFileResult(null, null);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "admin/chat/file/" + Uri.EscapeDataString(id));
+        request.Headers.Add("X-Bridge-Admin-Token", _tokens.Current);
+        using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        clock.CancelAfter(_readTimeout);
+        try
+        {
+            using var response = await _http.SendAsync(request, clock.Token);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return new CoreFileResult(null, null);
+            if (!response.IsSuccessStatusCode)
+                return new CoreFileResult(null, "the core answered " + (int)response.StatusCode + " for that file");
+            var bytes = await response.Content.ReadAsByteArrayAsync(clock.Token);
+            var type = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            var name = response.Content.Headers.ContentDisposition?.FileName?.Trim('"') ?? id;
+            return new CoreFileResult(new CoreFile(type, name, bytes), null);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new CoreFileResult(null, "the Rust core did not answer in time");
+        }
+        catch (HttpRequestException)
+        {
+            return new CoreFileResult(null, "the Rust core is not answering");
+        }
+    }
+
+    /// <summary>Mark a thread read, which moves the watermark the unread count is measured against.</summary>
+    public Task<CoreAnswer> MarkChatReadAsync(string? thread, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/chat/read", new JsonObject { ["thread"] = thread ?? "" }, _readTimeout, cancellationToken);
+
     /// <summary>
     /// The administrator switch's write. Its read is still the host's, because it composes the tool catalog and the last
     /// elevated call with the value; the value itself is the row this asks the core to write.

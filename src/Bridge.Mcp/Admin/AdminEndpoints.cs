@@ -228,8 +228,18 @@ public static class AdminEndpoints
 
         // The owner has read a thread. Kept in the bridge, not in the window, so the count is still right after the
         // window is closed and opened again tomorrow.
-        group.MapPost("/chat/read", (ChatRead request) =>
+        group.MapPost("/chat/read", async (ChatRead request) =>
         {
+            // The watermark is the core's to write when it came up with the host, because the core is what measures the
+            // unread count against it. A configured core that will not take it is a sentence; the local write below is for a
+            // machine with no core, where the host is the only reader and writer there is.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var answer = await coreAdmin.MarkChatReadAsync(request?.Thread);
+                if (!answer.Ok)
+                    return Results.Json(new { error = answer.Error ?? "the thread could not be marked read" }, statusCode: 503);
+                return Results.Json(answer.Data);
+            }
             var thread = string.IsNullOrWhiteSpace(request?.Thread)
                 ? Bridge.Core.Data.ChatStore.DefaultThread
                 : request!.Thread!.Trim().ToLowerInvariant();
@@ -239,8 +249,18 @@ public static class AdminEndpoints
 
         // One attachment, as bytes. The dashboard opens it; nothing on the tunnel origin can, because the phone page's
         // route list is a separate allow-list and this is not on it.
-        group.MapGet("/chat/file/{id}", (string id) =>
+        group.MapGet("/chat/file/{id}", async (string id) =>
         {
+            // The bytes are the core's to serve when it came up with the host: it owns the conversation and the rows that
+            // name the files. A core that cannot answer is a sentence; a machine with no core keeps the local read.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var file = await coreAdmin.ChatFileAsync(id);
+                if (file.Error is not null)
+                    return Results.Json(new { error = file.Error }, statusCode: 503);
+                if (file.File is null) return Results.NotFound();
+                return Results.File(file.File.Bytes, file.File.ContentType, file.File.FileName);
+            }
             var attachment = Bridge.Core.Data.ChatAttachments.ById(db, id);
             if (attachment is null) return Results.NotFound();
             var path = Bridge.Core.Data.ChatAttachments.PathOf(Bridge.Core.Data.ChatAttachments.DataDirectoryOf(db), attachment);

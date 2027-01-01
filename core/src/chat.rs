@@ -227,6 +227,32 @@ impl Store {
         Ok(attachment)
     }
 
+    /// One attachment by the id the dashboard was given, or nothing when there is no such row.
+    pub fn attachment_by_id(&self, id: &str) -> Option<Attachment> {
+        let connection = self.open(false).ok()?;
+        connection
+            .query_row(
+                "SELECT id, message_id, filename, mime_type, byte_size, sha256 FROM chat_attachment WHERE id = ?1 LIMIT 1;",
+                params![id],
+                |row| {
+                    Ok(Attachment {
+                        id: row.get(0)?,
+                        message_id: row.get(1)?,
+                        filename: row.get(2)?,
+                        mime_type: row.get(3)?,
+                        byte_size: row.get::<_, i64>(4)? as u64,
+                        sha256: row.get(5)?,
+                    })
+                },
+            )
+            .ok()
+    }
+
+    /// Where the bytes of one attachment are kept: under their hash, in the folder beside the conversation's file.
+    pub fn stored_path(&self, attachment: &Attachment) -> PathBuf {
+        self.attachment_folder().join(&attachment.sha256)
+    }
+
     /// The attachments of one message, oldest first.
     pub fn attachments(&self, message_id: &str) -> Vec<Attachment> {
         let Ok(connection) = self.open(false) else { return Vec::new() };

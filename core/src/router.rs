@@ -55,6 +55,10 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch.set" },
     // The conversation the dashboard reads. Its writes have been the core's since the chat cutover; this is the read.
     Route { method: "GET", pattern: "/admin/chat", name: "admin.chat" },
+    // One attachment's bytes, under the id the dashboard was given.
+    Route { method: "GET", pattern: "/admin/chat/file/{id}", name: "admin.chat.file" },
+    // Marking a thread read: the watermark the unread count is measured against.
+    Route { method: "POST", pattern: "/admin/chat/read", name: "admin.chat.read" },
     // The administrator switch's write. Its read stays the host's for now: it composes the tool catalog and the journal's
     // last elevated call, and neither is in this core yet.
     Route { method: "POST", pattern: "/admin/elevation", name: "admin.elevation.set" },

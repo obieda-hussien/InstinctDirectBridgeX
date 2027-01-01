@@ -353,11 +353,14 @@ fn handle<S: Read + Write>(
                 data_dir,
                 port,
             };
-            match admin::route(name, &context, query, &body) {
+            let params: Vec<(String, String)> = matched.as_ref().map(|hit| hit.parameters.clone()).unwrap_or_default();
+            match admin::route(name, &context, query, &body, &params) {
                 Some(admin::Answer::Json(body)) => reply(&mut stream, 200, &body),
                 Some(admin::Answer::Refused(reason)) => {
                     reply(&mut stream, 503, &format!("{{\"error\":{}}}", json::quote(&reason)))
                 }
+                Some(admin::Answer::File { content_type, filename, bytes }) => reply_file(&mut stream, 200, &content_type, &filename, &bytes),
+                Some(admin::Answer::Missing(reason)) => reply(&mut stream, 404, &format!("{{\"error\":{}}}", json::quote(&reason))),
                 None => reply(
                     &mut stream,
                     404,
@@ -723,6 +726,27 @@ fn reply<S: Write>(stream: &mut S, code: u16, body: &str) -> std::io::Result<()>
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(body.as_bytes())?;
+    stream.flush()
+}
+
+/// A file the dashboard opens: its type, the name it was sent under, and the bytes. `nosniff` and a `no-store` cache for
+/// the same reason the pages have them - the bytes came from the owner's own machine and are not a public document.
+fn reply_file<S: Write>(stream: &mut S, code: u16, content_type: &str, filename: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let reason = match code {
+        200 => "OK",
+        _ => "OK",
+    };
+    let head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Disposition: inline; filename=\"{}\"\r\n\
+         Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        code,
+        reason,
+        content_type,
+        bytes.len(),
+        filename.replace('"', "")
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(bytes)?;
     stream.flush()
 }
 

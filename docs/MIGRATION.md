@@ -141,11 +141,12 @@ several are the last things in phase 3 on purpose.
 **Group 3 - movable now, store by store.** These are the ones phase 1 finishes: each is a store the core can own outright,
 and each moves as one commit with the host delegating and stopping its own write.
 
-- Moved: `GET /chat` (the conversation, with unread read from the host's watermark), `GET /confirmation-switch`,
-  `POST /confirmation-switch`, `POST /elevation`.
-- Still to move: `GET /chat/file/{id}`, `POST /chat/read`, `POST /mobile/session/{id}/revoke`, `POST /mobile/token`,
-  `POST /pairing`, `GET /grants`, `POST /grants`, `POST /grants/{id}/revoke`, `GET /groups`, `POST /groups/{name}`,
-  `POST /tunnel/auto-connect`, `POST /tunnel/hostname`, `POST /tunnel/hostname/clear`.
+- Moved: `GET /chat` (the conversation, with unread read from the host's watermark), `GET /chat/file/{id}` (the bytes,
+  from the row and the folder beside it), `POST /chat/read` (the watermark, written in the host's own timestamp format),
+  `GET /confirmation-switch`, `POST /confirmation-switch`, `POST /elevation`.
+- Still to move: `POST /mobile/session/{id}/revoke`, `POST /mobile/token`, `POST /pairing`, `GET /grants`,
+  `POST /grants`, `POST /grants/{id}/revoke`, `GET /groups`, `POST /groups/{name}`, `POST /tunnel/auto-connect`,
+  `POST /tunnel/hostname`, `POST /tunnel/hostname/clear`.
 
 The OAuth door (the eight public routes in `src/Bridge.Mcp/Security/OAuthEndpoints.cs`) is not in this list: it is phase 1
 too, but it is the phone's door rather than the admin API, and its writes already go through the core's own OAuth routes.

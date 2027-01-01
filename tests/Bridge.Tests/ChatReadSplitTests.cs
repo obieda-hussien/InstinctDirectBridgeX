@@ -94,6 +94,36 @@ public sealed class ChatReadSplitTests : IDisposable
             Assert.True(fromAgent.IsSuccessStatusCode, await fromAgent.Content.ReadAsStringAsync());
             var again = JsonDocument.Parse(await (await http.GetAsync(origin + "/admin/chat?thread=deploys")).Content.ReadAsStringAsync()).RootElement;
             Assert.Equal(1, again.GetProperty("unread").GetInt32());
+
+            // The owner looks: the watermark moves through the core, and the count the core reports goes to zero.
+            var marked = await http.PostAsJsonAsync(origin + "/admin/chat/read", new { thread = "deploys" });
+            Assert.True(marked.IsSuccessStatusCode, await marked.Content.ReadAsStringAsync());
+            var markedJson = JsonDocument.Parse(await marked.Content.ReadAsStringAsync()).RootElement;
+            Assert.Equal("deploys", markedJson.GetProperty("thread").GetString());
+            Assert.Equal(0, markedJson.GetProperty("unread").GetInt32());
+            var after = JsonDocument.Parse(await (await http.GetAsync(origin + "/admin/chat?thread=deploys")).Content.ReadAsStringAsync()).RootElement;
+            Assert.Equal(0, after.GetProperty("unread").GetInt32());
+
+            // A file sent with a message is served by the core, as bytes, under the name it was sent with.
+            var file = Path.Combine(_directory, "notes.txt");
+            await File.WriteAllTextAsync(file, "the bytes the dashboard opens");
+            var withFile = await http.PostAsJsonAsync(origin + "/admin/chat",
+                new { text = "a file", author = "owner", thread = "deploys", file });
+            Assert.True(withFile.IsSuccessStatusCode, await withFile.Content.ReadAsStringAsync());
+            var listed = JsonDocument.Parse(await (await http.GetAsync(origin + "/admin/chat?thread=deploys")).Content.ReadAsStringAsync()).RootElement;
+            var withAttachments = listed.GetProperty("messages").EnumerateArray()
+                .Last(m => m.GetProperty("attachments").GetArrayLength() == 1);
+            var attachmentId = withAttachments.GetProperty("attachments")[0].GetProperty("id").GetString()!;
+            Assert.Equal("notes.txt", withAttachments.GetProperty("attachments")[0].GetProperty("name").GetString());
+
+            var bytes = await http.GetAsync(origin + "/admin/chat/file/" + attachmentId);
+            Assert.True(bytes.IsSuccessStatusCode, await bytes.Content.ReadAsStringAsync());
+            Assert.Equal("the bytes the dashboard opens", await bytes.Content.ReadAsStringAsync());
+            Assert.Equal("text/plain", bytes.Content.Headers.ContentType?.MediaType);
+
+            // An id nothing was stored under is a 404, not an empty file.
+            var missing = await http.GetAsync(origin + "/admin/chat/file/att-nothing");
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         }
         finally
         {

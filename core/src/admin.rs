@@ -66,10 +66,15 @@ impl Token {
     }
 }
 
-/// What one admin route answers: the JSON body, or the sentence saying why not.
+/// What one admin route answers: the JSON body, the sentence saying why not, or bytes with their type.
 pub enum Answer {
     Json(String),
     Refused(String),
+    /// A file the dashboard opens rather than reads: the type, the name it was sent under, and the bytes.
+    File { content_type: String, filename: String, bytes: Vec<u8> },
+    /// The thing asked for is not here. A 404, not a refusal: "there is no such file" and "this core cannot read it" are
+    /// different answers and a dashboard shows them differently.
+    Missing(String),
 }
 
 /// What a route is allowed to look at. One argument rather than six, because every route that needs something new would
@@ -90,7 +95,7 @@ pub struct Context<'a> {
 /// The body is here because two routes now read one: the tunnel's own take no body, and the confirmation switch reads the
 /// dashboard's `decision`. A route that needs a body and is handed an empty one writes the default, so the body travels as
 /// a required argument rather than as something each route fetches for itself.
-pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<Answer> {
+pub fn route(name: &str, context: &Context, query: &str, body: &str, params: &[(String, String)]) -> Option<Answer> {
     let browser = context.browser;
     let db = context.db;
     let tunnel = context.tunnel;
@@ -176,6 +181,41 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
             Ok(body) => Answer::Json(body),
             Err(refusal) => Answer::Refused(refusal),
         }),
+        // One attachment, as bytes. The dashboard opens it; nothing on the tunnel origin can, because the phone page's route
+        // list is a separate allow-list and this is not on it.
+        "admin.chat.file" => {
+            let id = params.iter().find(|(key, _)| key == "id").map(|(_, value)| value.as_str()).unwrap_or_default();
+            Some(match context.chat.attachment_by_id(id) {
+                Some(attachment) => {
+                    let path = context.chat.stored_path(&attachment);
+                    match std::fs::read(&path) {
+                        Ok(bytes) => Answer::File {
+                            content_type: attachment.mime_type.clone(),
+                            filename: attachment.filename.clone(),
+                            bytes,
+                        },
+                        // A row without its bytes is a 404 rather than an empty file: an empty file is a document the
+                        // dashboard would show as a real one.
+                        Err(_) => Answer::Missing(format!("the bytes for {} are not on this machine", attachment.filename)),
+                    }
+                }
+                None => Answer::Missing(format!("no attachment has the id {}", id)),
+            })
+        }
+        // Marking a thread read: the watermark the unread count is measured against. It is the host's own settings key and the
+        // host's own timestamp format, so the count above and this write cannot disagree about what "now" looks like.
+        "admin.chat.read" => {
+            let asked = json::field(body, "thread").unwrap_or_default();
+            let thread = if asked.trim().is_empty() {
+                crate::chat::DEFAULT_THREAD.to_string()
+            } else {
+                asked.trim().to_lowercase()
+            };
+            Some(match db.set_setting(&format!("chat.read.owner.{}", thread), &crate::chat::iso8601_utc(std::time::SystemTime::now())) {
+                Ok(()) => Answer::Json(format!("{{\"thread\":{},\"unread\":0}}", json::quote(&thread))),
+                Err(refusal) => Answer::Refused(refusal),
+            })
+        }
         // The administrator switch. The dashboard's read stays in the host, because it composes the tool catalog and the
         // journal's last elevated call with the value - but the value itself is this row, and this core is now its writer.
         "admin.elevation.set" => {
@@ -325,7 +365,17 @@ mod tests {
     /// The route without a body, which is what most of these tests ask for. The body is a required argument on the real
     /// function so a route that reads one cannot be handed nothing by accident; here it is spelled once.
     fn call(name: &str, context: &Context, query: &str) -> Option<Answer> {
-        route(name, context, query, "")
+        route(name, context, query, "", &[])
+    }
+
+    /// What an answer is, for a test that expected a different one.
+    fn describe(answer: Answer) -> String {
+        match answer {
+            Answer::Json(body) => body,
+            Answer::Refused(reason) => reason,
+            Answer::File { filename, .. } => format!("a file ({})", filename),
+            Answer::Missing(reason) => reason,
+        }
     }
 
     /// A route's context with a folder of its own. The name is per test on purpose: tests run in parallel in one process,
@@ -407,13 +457,13 @@ mod tests {
                 assert!(body.contains("\"status\":\"ok\""), "{}", body);
                 assert!(body.contains("\"schema\":10"), "{}", body);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
         let nowhere = crate::db::Db::at(std::env::temp_dir().join(format!("admin-health-none-{}", std::process::id())).join("bridge.db"));
         let missing = call("admin.health", &a_context("health-missing", &browser, &nowhere, None), "").expect("a route");
         match missing {
             Answer::Json(body) => assert!(body.contains("unavailable"), "{}", body),
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
     }
 
@@ -428,7 +478,7 @@ mod tests {
                 assert!(body.contains("\"connected\":true"), "{}", body);
                 assert!(body.contains("\"extensions\":[\"0.1.0\"]"), "{}", body);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
     }
 
@@ -440,6 +490,7 @@ mod tests {
         match answer {
             // No database here: the route says so rather than answering an empty list, which would read as "no tasks".
             Answer::Refused(reason) => assert!(reason.contains("no bridge database yet"), "{}", reason),
+            other => panic!("{}", describe(other)),
             Answer::Json(body) => panic!("answered with a list it could not have read: {}", body),
         }
     }
@@ -457,7 +508,7 @@ mod tests {
                 // The address is always something true: loopback when there is nothing else.
                 assert!(body.contains("\"origin\":\"http://127.0.0.1:8787\""), "{}", body);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
     }
 
@@ -481,7 +532,7 @@ mod tests {
                 let written = crate::mobile::pairing_code(context.data_dir, crate::time::now()).expect("the code");
                 assert_eq!(written.code, code);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
         let _ = std::fs::remove_file(context.data_dir.join("bridge.config.json"));
         let _ = std::fs::remove_file(context.data_dir.join("mobile.pairing"));
@@ -518,7 +569,7 @@ mod tests {
             other => panic!("{}", other.is_none()),
         }
 
-        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"off\"}") {
+        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"off\"}", &[]) {
             Some(Answer::Json(body)) => {
                 assert!(body.contains("\"enabled\":false"), "{}", body);
                 assert!(body.contains("\"previous\":true"), "the answer says what it replaced: {}", body);
@@ -528,7 +579,7 @@ mod tests {
         assert_eq!(db.setting(CONFIRMATION_KEY).expect("a row").as_deref(), Some("false"));
 
         // Anything that is not "off" turns it back on, which is how the host read the dashboard's body.
-        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"on\"}") {
+        match route("admin.confirmation_switch.set", &context, "", "{\"decision\":\"on\"}", &[]) {
             Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":true"), "{}", body),
             _ => panic!("the switch was not written back on"),
         }
@@ -547,14 +598,14 @@ mod tests {
         let context = a_context("elevation-write", &browser, &db, None);
 
         // No row yet, and no field in the body: the switch is on, which is the default the dashboard shows.
-        match route("admin.elevation.set", &context, "", "{}") {
+        match route("admin.elevation.set", &context, "", "{}", &[]) {
             Some(Answer::Json(body)) => {
                 assert!(body.contains("\"enabled\":true"), "{}", body);
                 assert!(body.contains("\"previous\":true"), "{}", body);
             }
             _ => panic!("the administrator switch was not written"),
         }
-        match route("admin.elevation.set", &context, "", "{\"enabled\":false}") {
+        match route("admin.elevation.set", &context, "", "{\"enabled\":false}", &[]) {
             Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":false"), "{}", body),
             _ => panic!("the administrator switch was not written off"),
         }
@@ -562,6 +613,35 @@ mod tests {
         // Its read is not answered here: the host composes it with the catalog and the journal, and a core that answered
         // half of it would be a second implementation of the same route.
         assert!(call("admin.elevation", &context, "").is_none());
+    }
+
+    /// Marking a thread read writes the host's own watermark key, in the host's own timestamp format, so the unread count
+    /// the core reports is measured against what this wrote and not against a second notion of "now".
+    #[test]
+    fn marking_a_thread_read_writes_the_hosts_watermark_in_the_hosts_own_format() {
+        let browser = Browser::new();
+        let db = a_database_with_settings("chat-read");
+        let context = a_context("chat-read", &browser, &db, None);
+
+        // An empty thread is the default one, and the name is stored lowercased, which is how the host stores it.
+        match route("admin.chat.read", &context, "", "{\"thread\":\"  Deploys \"}", &[]) {
+            Some(Answer::Json(body)) => {
+                assert!(body.contains("\"thread\":\"deploys\""), "{}", body);
+                assert!(body.contains("\"unread\":0"), "{}", body);
+            }
+            _ => panic!("the thread was not marked read"),
+        }
+        let stamp = db.setting("chat.read.owner.deploys").expect("a watermark").expect("a value");
+        // yyyy-MM-ddTHH:mm:ss.fffffff+00:00, the host's "O" format to the character.
+        assert_eq!(stamp.len(), 33, "{}", stamp);
+        assert!(stamp.ends_with("+00:00"), "{}", stamp);
+        assert_eq!(&stamp[10..11], "T", "{}", stamp);
+
+        match route("admin.chat.read", &context, "", "{}", &[]) {
+            Some(Answer::Json(body)) => assert!(body.contains("\"thread\":\"main\""), "{}", body),
+            _ => panic!("the default thread was not marked read"),
+        }
+        assert!(db.setting("chat.read.owner.main").expect("a watermark").is_some());
     }
 
     /// The door's rule, asserted where it can be broken: every admin route is owner-only, and the switch is one of them. A
@@ -610,11 +690,12 @@ mod tests {
                 assert!(body.contains("\"configured\":false"), "{}", body);
                 assert!(body.contains("\"running\":false"), "{}", body);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
         // And starting one is refused in words, not answered as if it had started.
         match call("admin.tunnel.start", &a_context("tunnel-start", &browser, &db, None), "").expect("a route") {
             Answer::Refused(reason) => assert!(reason.contains("cannot be started from here"), "{}", reason),
+            other => panic!("{}", describe(other)),
             Answer::Json(body) => panic!("claimed to start a tunnel it has no client for: {}", body),
         }
     }
@@ -637,7 +718,7 @@ mod tests {
                 // Built and not started: nothing opens a public address by itself.
                 assert!(body.contains("\"running\":false"), "{}", body);
             }
-            Answer::Refused(reason) => panic!("refused: {}", reason),
+            other => panic!("{}", describe(other)),
         }
     }
 }
