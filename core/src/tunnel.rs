@@ -1269,6 +1269,12 @@ mod tests {
     /// A stand-in client: it prints one line and then waits, the way the real one announces an address and stays up.
     /// Windows has no shebang, so the stand-in there is cmd's own echo with a ping to keep the process alive.
     fn a_stand_in(line: Option<&str>, keep_running: bool) -> (String, Vec<String>) {
+        // Every stand-in script gets a name nobody else is using, so no test can write one while another runs it.
+        fn next_stand_in() -> u64 {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        }
+
         #[cfg(windows)]
         {
             let mut script = String::from("@echo off\r\n");
@@ -1278,9 +1284,13 @@ mod tests {
             if keep_running {
                 script.push_str("ping -n 20 127.0.0.1 >nul\r\n");
             }
+            // A name of its own for every call. Two tests whose stand-in line happened to be the same length shared a
+            // path, so one was writing the file while the other was running it, and the kernel answered "Text file busy"
+            // - a failure in the harness that read like a failure in the tunnel. (ci, 2027-01-01.)
             let path = std::env::temp_dir().join(format!(
-                "bridge-tunnel-standin-{}-{}.cmd",
+                "bridge-tunnel-standin-{}-{}-{}.cmd",
                 std::process::id(),
+                next_stand_in(),
                 line.map(|text| text.len()).unwrap_or(0)
             ));
             std::fs::write(&path, script).expect("a stand-in script");
@@ -1297,8 +1307,9 @@ mod tests {
                 script.push_str("sleep 20\n");
             }
             let path = std::env::temp_dir().join(format!(
-                "bridge-tunnel-standin-{}-{}-{}.sh",
+                "bridge-tunnel-standin-{}-{}-{}-{}.sh",
                 std::process::id(),
+                next_stand_in(),
                 line.map(|text| text.len()).unwrap_or(0),
                 keep_running
             ));
