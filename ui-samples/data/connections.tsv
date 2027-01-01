@@ -1,0 +1,25 @@
+# The Connections tab, exactly as the dashboard drew it in docs/dashboard/02-tab.png (run 53075458985).
+# One line per thing on the screen: key<TAB>value. Both samples read this one file, so the only difference
+# between the two pictures is the toolkit.
+title	INSTINCT DIRECT BRIDGE X
+pill	BRIDGE ONLINE
+endpoint	MCP endpoint: https://127.0.0.1:8787/mcp
+tab0	Status
+tab1	Connections
+tab2	Permissions
+tab3	Tasks
+tab4	Execution Log
+tab5	Internet Access
+tab6	Chat
+tab7	Pairing & Access
+heading	WHO HAS CALLED THIS BRIDGE
+blurb	Newest first. One row per connection: which client, from where, and whether it was let in. The Execution Log has every call those connections made.
+col0	TIME
+col1	CLIENT
+col2	KIND
+col3	REMOTE
+col4	OUTCOME
+col5	DETAIL
+row0	2027-01-01T02:28:19.04	dashboard probe	mcp_session	127.0.0.1	accepted	streamable http session qocGFV2RSj4F6BI
+row1	2027-01-01T02:28:18.77	dashboard probe	mcp_session	127.0.0.1	accepted	streamable http session
+footer	v1.21.11 · local admin API only
