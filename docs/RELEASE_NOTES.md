@@ -1,3 +1,28 @@
+# Release notes - v1.21.17
+
+Published 2027-01-01 as tag `v1.21.17`, cut from `main`. Supersedes v1.21.16, which stays published as it was.
+
+## What this one is for
+
+The rest of the tab work: put a named tab in front of the person, and close one when he says so.
+
+- **`browser.switch` brings one named tab to the front of its window** and the window to the front, so the person is
+  looking at the page the agent is working on instead of being told about it. It answers with the tab, its url, its
+  title and whether it is still loading. Read-class: it moves the view, it changes nothing on the page.
+- **`browser.close` closes one named tab and says what is in front afterwards.** It is in the confirmation gate's own
+  list, not only marked mutating in the catalog, because a tab can hold a draft, a half-filled form or a checkout and
+  nothing in a tab id says which. The tab's name goes with it, so a later call that used the name is told the tab is
+  gone rather than landing on another tab.
+- **`browser.tabs` is how an agent sees what he has open without reading his pages**: window, tab, name, title, url,
+  which tab is in front, and nothing of the content.
+
+## Measured
+
+- The browser e2e drives a real Chromium and checks: switching to a named tab answers with that tab and its own url;
+  closing a named tab through the owner's own confirmation says which tab it closed; the closed tab is gone from the
+  list; and the closed tab's name comes back as an error that says the tab is gone.
+- Host: the C# suite green on the same commit.
+
 # Release notes - v1.21.16
 
 Published 2027-01-01 as tag `v1.21.16`, cut from `main`. Supersedes v1.21.15, which stays published as it was.

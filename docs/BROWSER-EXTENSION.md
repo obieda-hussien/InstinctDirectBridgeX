@@ -147,6 +147,8 @@ audit row.
 | `browser.type` | types into the field a selector names, optionally pressing Enter or submitting the form | **mutating** |
 | `browser.download` | downloads an http or https URL to the browser's own download folder, waits for it, and answers with the path it landed at and its size | **mutating** |
 | `browser.screenshot` | a picture of one tab, saved as a PNG in `%LOCALAPPDATA%\InstinctDirectBridgeX\screenshots`, with the path and the pixel size | read |
+| `browser.switch` | brings one named tab to the front of its window, so the person is looking at the page the agent is working on | read |
+| `browser.close` | closes one named tab and says what is in front afterwards | **mutating** |
 
 ### Naming tabs
 
@@ -160,8 +162,8 @@ error that says the tab is gone, never a quiet fallback to whatever tab is in fr
 before anything is asked of a browser, because a page opened from a local file is a way to read the disk through
 the browser.
 
-`browser.click`, `browser.type` and `browser.download` are in the confirmation gate's own list of tools that always
-ask, not only marked mutating in the catalog: the catalog's flag governs the task journal's checkpoints, and the
+`browser.click`, `browser.type`, `browser.download` and `browser.close` are in the confirmation gate's own list of
+tools that always ask, not only marked mutating in the catalog: the catalog's flag governs the task journal's checkpoints, and the
 gate's list is what decides whether the owner hears about a call. The e2e is what found the difference - the click
 ran without asking while the catalog already said it was mutating.
 

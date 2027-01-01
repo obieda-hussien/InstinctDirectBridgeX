@@ -208,6 +208,44 @@ public sealed class BrowserTools
             return reply.Data;
         });
 
+    [McpServerTool(Name = "browser.switch"),
+     Description("Brings one tab to the front of its window and the window to the front, so the person is looking at the page the agent is working on. Answers with the tab, its url and its title. Read-only on the page: it moves the view, it changes nothing on it.")]
+    public async Task<string> Switch(
+        [Description("The tab to bring to the front. Empty brings the tab in front of the person to the front, which changes nothing.")] int? tabId = null,
+        [Description(TabNameHelp)] string? label = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            var reply = await _channel.SendAsync("switch", JsonSerializer.SerializeToElement(new { tabId, label }));
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.switch", "failed", toolName: "browser.switch", detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            _audit.Record("tool", "browser.switch", "switched", toolName: "browser.switch",
+                target: Text(reply.Data, "label") ?? Text(reply.Data, "url"),
+                detail: "a tab was brought to the front in the connected browser");
+            return reply.Data;
+        });
+
+    [McpServerTool(Name = "browser.close"),
+     Description("Closes one tab and says what is in front afterwards. Mutating: a tab can hold a draft, a half-filled form or a checkout, and nothing in a tab id says which, so the confirmation gate asks the owner before it runs. The tab's name goes with it, and a later call that used the name is told the tab is gone.")]
+    public async Task<string> Close(
+        [Description("The tab to close. Empty closes the tab in front of the person, which is the one the owner is looking at.")] int? tabId = null,
+        [Description(TabNameHelp)] string? label = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            var reply = await _channel.SendAsync("close", JsonSerializer.SerializeToElement(new { tabId, label }));
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.close", "failed", toolName: "browser.close", detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            _audit.Record("tool", "browser.close", "closed", toolName: "browser.close",
+                target: Text(reply.Data, "closed") ?? "a tab",
+                detail: "a tab was closed in the connected browser");
+            return reply.Data;
+        });
+
     [McpServerTool(Name = "browser.screenshot"),
      Description("Takes a picture of one tab and saves it as a PNG in the bridge's screenshots folder, then answers with the path, the size in bytes and the pixel size, so the picture can be opened and looked at. Read-only: it writes one image file and changes nothing on the page. Chrome only photographs the tab its window is showing, so the tab is brought to the front and the tab that was in front is put back; the answer says whether the view had to move.")]
     public async Task<string> Screenshot(

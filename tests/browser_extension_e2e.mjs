@@ -358,6 +358,26 @@ try {
       gone.parsed?.ok === false && JSON.stringify(gone.parsed).includes('no-such-tab'),
       JSON.stringify(gone.parsed ?? gone.body).slice(0, 300));
 
+    // ---- bringing a tab to the front, and closing one ------------------------------------------------
+    const switched = await callTool('browser.switch', { label: 'alpha' });
+    check('switching to a named tab answers with that tab',
+      switched.parsed?.ok === true && switched.parsed?.data?.label === 'alpha'
+      && String(switched.parsed?.data?.url).includes('?one'),
+      JSON.stringify(switched.parsed?.data ?? switched.body).slice(0, 200));
+
+    const closedTab = await callWithApproval('browser.close', { label: 'beta' });
+    check('closing a named tab says which tab it closed',
+      closedTab.parsed?.ok === true && closedTab.parsed?.data?.closed?.label === 'beta',
+      JSON.stringify(closedTab.parsed ?? closedTab.body).slice(0, 300));
+    const afterClose = await callTool('browser.tabs', {});
+    const stillOpen = (afterClose.parsed?.data?.windows ?? []).flatMap((window) => window.tabs ?? []);
+    check('the closed tab is gone from the list', !stillOpen.some((tab) => tab.label === 'beta'),
+      JSON.stringify(stillOpen.filter((tab) => tab.label).map((tab) => tab.label)));
+    const goneName = await callTool('browser.read', { label: 'beta' });
+    check('the closed tab\'s name is an error that says the tab is gone',
+      goneName.parsed?.ok === false && JSON.stringify(goneName.parsed).includes('beta'),
+      JSON.stringify(goneName.parsed ?? goneName.body).slice(0, 300));
+
     // ---- a picture of a tab ---------------------------------------------------------------------------
     const shot = await callTool('browser.screenshot', { label: 'alpha' });
     const picture = shot.parsed?.data ?? {};

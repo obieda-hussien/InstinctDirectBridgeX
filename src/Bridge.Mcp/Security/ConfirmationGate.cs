@@ -51,7 +51,9 @@ public sealed class ConfirmationGate
         // file on the machine: none of the three can be judged harmless from the tool name and its arguments,
         // because the meaning is on the page. The e2e found this - the click ran without asking
         // (run 52809570329, job 163467533823).
-        "browser.click", "browser.type", "browser.download"
+        // browser.close is here for the same reason: a tab can be a draft, a half-filled form or a checkout, and
+        // the tab id says nothing about which.
+        "browser.click", "browser.type", "browser.download", "browser.close"
     };
 
     /// <summary>

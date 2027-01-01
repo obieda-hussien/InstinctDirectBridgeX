@@ -567,6 +567,46 @@ const actions = {
     };
   },
 
+  /** Brings one tab to the front of its window and the window to the front, which is what a person does when
+   * they want to look at a page rather than have it read to them. Read-class: it moves the view, it changes
+   * nothing on the page. */
+  async switch({ tabId, label }) {
+    const chosen = await resolveTab({ tabId, label });
+    const tab = await chrome.tabs.get(chosen.id);
+    await chrome.tabs.update(chosen.id, { active: true });
+    try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (error) { /* a window that will not focus is still the window the tab is in */ }
+    const now = await chrome.tabs.get(chosen.id);
+    return {
+      tabId: now.id, label: chosen.label, url: now.url, title: now.title,
+      windowId: now.windowId, loading: now.status === 'loading'
+    };
+  },
+
+  /**
+   * Closes one tab, and says what is in front afterwards.
+   *
+   * Mutating, so the owner is asked first: a tab can hold a draft, a half-filled form or a checkout, and nothing
+   * in a tab id says which. The name goes with the tab, so a later call that used it is told the tab is gone.
+   */
+  async close({ tabId, label }) {
+    const chosen = await resolveTab({ tabId, label });
+    const tab = await chrome.tabs.get(chosen.id);
+    const closed = { tabId: tab.id, label: chosen.label, url: tab.url, title: tab.title };
+    await chrome.tabs.remove(chosen.id);
+    const map = await labelMap();
+    if (chosen.label && map[chosen.label] === chosen.id) {
+      delete map[chosen.label];
+      await keepLabels(map);
+    }
+    const [front] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+    return {
+      closed,
+      nowInFront: front
+        ? { tabId: front.id, label: await nameOf(front.id), url: front.url, title: front.title }
+        : null
+    };
+  },
+
   /**
    * A picture of one tab, which is the thing a text read cannot show: a layout, a chart, a colour, a broken render.
    *
