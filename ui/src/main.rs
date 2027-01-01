@@ -223,6 +223,19 @@ fn number(body: &str, name: &str) -> Option<u64> {
     field(body, name)?.parse::<u64>().ok()
 }
 
+/// Fills the two columns from one list, alternating, so reading down the left column and then down the right is the
+/// order the program built the cards in.
+fn split_columns(shell: &Shell, cards: &[Card]) {
+    let mut left: Vec<Card> = Vec::new();
+    let mut right: Vec<Card> = Vec::new();
+    for (index, card) in cards.iter().enumerate() {
+        if index % 2 == 0 { left.push(card.clone()); } else { right.push(card.clone()); }
+    }
+    shell.set_cards_left(slint::ModelRc::new(slint::VecModel::from(left)));
+    shell.set_cards_right(slint::ModelRc::new(slint::VecModel::from(right)));
+    shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let mut url = "http://127.0.0.1:8787".to_string();
     let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
@@ -480,7 +493,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let opening = per_tab.get(first_tab).map(|_| first_tab).unwrap_or(0);
     shell.set_current(opening as i32);
     shell.set_section(per_tab[opening].0.clone().into());
-    shell.set_cards(slint::ModelRc::new(slint::VecModel::from(per_tab[opening].1.clone())));
+    split_columns(&shell, &per_tab[opening].1);
 
     let weak = shell.as_weak();
     let per_tab = std::rc::Rc::new(per_tab);
@@ -489,7 +502,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some((section, cards)) = per_tab.get(index as usize) else { return };
         shell.set_current(index);
         shell.set_section(section.clone().into());
-        shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.clone())));
+        split_columns(&shell, cards);
     });
     shell.run()
 }

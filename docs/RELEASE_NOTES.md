@@ -1,3 +1,30 @@
+# Release notes - v1.21.21
+
+Published 2027-01-01 as tag `v1.21.21`, cut from `main`. Supersedes v1.21.20, which stays published as it was.
+
+## What this one is for
+
+The dashboard redesign the owner picked from two rendered options: two columns, and the value is the biggest thing on
+a card.
+
+- **Two cards per row instead of one.** The old card was a row: label on the left, value in the middle, detail on the
+  right - the shape the WPF window had. It reads fine for six rows and badly for twelve, because everything is the
+  same size and the eye has nothing to land on.
+- **Inside a card: a small label, the value as the largest thing, and the detail underneath** as a note about that
+  value rather than a third column to compare across rows. The value is what a person scans for, so it is what the
+  card is built around.
+- **The reading order is the order the cards were built in**: down the left column, then down the right. The split is
+  done in the program, because Slint cannot filter a list into two halves, and both columns are drawn by one card
+  component so the two halves cannot drift apart.
+- **A tab with two cards fills one row of two**, which is what Internet Access shows, rather than leaving half a row of
+  empty space in a column layout.
+
+## Measured
+
+- Captured here against a bridge answering those routes: the Status tab as three rows of two, and Internet Access as
+  one row of two, both reading live values.
+- The windows job's eight captures are the evidence that counts: every tab, on the runner, in this layout.
+
 # Release notes - v1.21.20
 
 Published 2027-01-01 as tag `v1.21.20`, cut from `main`. Supersedes v1.21.19, which stays published as it was.

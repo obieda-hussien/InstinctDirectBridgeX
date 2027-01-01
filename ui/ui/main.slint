@@ -9,6 +9,26 @@ export struct Card {
     detail: string,
 }
 
+/// One card: a small label, the value as the biggest thing on it, and the detail underneath as a note about the
+/// value rather than as a third column to compare across rows.
+export component CardFace inherits Rectangle {
+    in property <Card> card;
+    height: 96px;
+    background: #111C2E;
+    border-width: 1px;
+    border-color: #1E3050;
+    border-radius: 8px;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text { text: card.label; color: #7E93B0; font-size: 9px; font-weight: 700; letter-spacing: 0.7px; }
+        Text { text: card.value; color: #E7EEF9; font-size: 16px; font-weight: 700; overflow: elide; }
+        Text { text: card.detail; color: #8FA3BF; font-size: 10px; overflow: elide; }
+        Rectangle { vertical-stretch: 1; background: transparent; }
+    }
+}
+
 export component Shell inherits Window {
     in property <string> product-name: "INSTINCT DIRECT BRIDGE X";
     in property <string> pill: "BRIDGE ONLINE";
@@ -16,6 +36,11 @@ export component Shell inherits Window {
     in property <string> footer: "phase 2 · this window is the port, not the product";
     in property <[string]> tabs;
     in property <[Card]> cards;
+    // The same cards, split into two columns by the program: the value is the thing a person scans for, so it is
+    // the largest thing in a card and the label above it is small. Slint cannot filter a list into two halves, so
+    // the split is done in Rust and arrives as two lists.
+    in property <[Card]> cards-left;
+    in property <[Card]> cards-right;
     // Which tab is showing, and the line above the cards. The strip is clickable: a tab that only changes colour
     // when clicked, and nothing else, is a tab that lies about what it did.
     in-out property <int> current: 0;
@@ -130,24 +155,22 @@ export component Shell inherits Window {
                     letter-spacing: 0.7px;
                 }
 
-                for card in root.cards : Rectangle {
-                    height: 52px;
-                    background: #111C2E;
-                    border-width: 1px;
-                    border-color: #1E3050;
-                    border-radius: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    vertical-stretch: 1;
 
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 18px;
-                        alignment: center;
+                    VerticalLayout {
+                        spacing: 10px;
+                        horizontal-stretch: 1;
+                        for card in root.cards-left : CardFace { card: card; }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
+                    }
 
-                        Text { text: card.label; color: #8FA3BF; font-size: 10px; width: 150px; vertical-alignment: center; }
-                        // Wide enough for the longest value the Status tab has: "oauth for clients + dashboard token"
-                        // was clipped to "…dashboard to" at 220px, and a value cut in half reads as a different value.
-                        Text { text: card.value; color: #E7EEF9; font-size: 12px; font-weight: 600; width: 300px; vertical-alignment: center; overflow: elide; }
-                        Text { text: card.detail; color: #8FA3BF; font-size: 11px; vertical-stretch: 1; vertical-alignment: center; overflow: elide; }
+                    VerticalLayout {
+                        spacing: 10px;
+                        horizontal-stretch: 1;
+                        for card in root.cards-right : CardFace { card: card; }
+                        Rectangle { vertical-stretch: 1; background: transparent; }
                     }
                 }
 
