@@ -1,3 +1,29 @@
+# Release notes - v1.21.22
+
+Published 2027-01-01 as tag `v1.21.22`, cut from `main`. Supersedes v1.21.21, which stays published as it was.
+
+## What this one is for
+
+The tab that fills up: Permissions lists the profile's tools, one card each, and the layout is shown at capacity.
+
+- **Permissions answers "which ones", not only "how many".** A count tells the owner nothing he can act on. The tab now
+  shows the profile card, then one card per tool with its category above, the tool's name as the value, and its
+  permission underneath - allowed, allowed and needs elevation, or not allowed in this profile.
+- **The list stops at what the window holds, and says so.** Eight tools plus the profile card and a last card reading
+  "12 more tools / the window shows the first ones; /admin/permissions has the whole list". A list that silently stops
+  is a list that lies about being complete.
+- **The first attempt at this broke, and the fix is in the layout's shape, not in a smaller number alone.** With twelve
+  tools the sixth row ran off the bottom of the window and clipped a card halfway down. Scrolling inside the window was
+  tried and did not take: the content of a Slint ScrollView sized to its contents, so the two columns shrank to
+  two-thirds of the width and left the right third empty. What ships is the version that fits: five rows of two, full
+  width, with the count of what is not on the screen.
+
+## Measured
+
+- Captured here against a bridge answering twenty tool rows: five rows of two, the last one reading "NOT ON THIS
+  SCREEN / 12 more tools", with no card clipped and no empty column.
+- The windows job's eight captures are the evidence that counts, and the Permissions tab is one of them.
+
 # Release notes - v1.21.21
 
 Published 2027-01-01 as tag `v1.21.21`, cut from `main`. Supersedes v1.21.20, which stays published as it was.

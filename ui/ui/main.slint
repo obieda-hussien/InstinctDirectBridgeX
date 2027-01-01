@@ -155,6 +155,9 @@ export component Shell inherits Window {
                     letter-spacing: 0.7px;
                 }
 
+                // The cards fit the window: five rows of two, which is what the tallest tab builds. A tab that
+                // wants more than that says how many are not on the screen instead of running off the bottom - the
+                // first attempt at the Permissions list did exactly that and clipped a row halfway down a card.
                 HorizontalLayout {
                     spacing: 12px;
                     vertical-stretch: 1;
@@ -173,8 +176,6 @@ export component Shell inherits Window {
                         Rectangle { vertical-stretch: 1; background: transparent; }
                     }
                 }
-
-                Rectangle { vertical-stretch: 1; background: transparent; }
             }
         }
 

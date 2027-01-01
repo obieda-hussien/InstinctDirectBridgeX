@@ -236,6 +236,11 @@ fn split_columns(shell: &Shell, cards: &[Card]) {
     shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
 }
 
+/// How many tools the Permissions tab puts on the screen before it says how many are left. Eight tools plus the
+/// profile card and the "not on this screen" card is ten cards: five rows of two, which is what the window holds.
+/// Twelve was the first try and the sixth row ran off the bottom of the window, halfway down a card.
+const SHOWN_PERMISSIONS: usize = 8;
+
 fn main() -> Result<(), slint::PlatformError> {
     let mut url = "http://127.0.0.1:8787".to_string();
     let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
@@ -367,17 +372,43 @@ fn main() -> Result<(), slint::PlatformError> {
         Err(refusal) => vec![Card { label: "CONNECTIONS".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
 
-    // Permissions: the profile's own table of tools and what each may do.
+    // Permissions: the profile's own table of tools, one card per tool, because a count answers "how many" and the
+    // question this tab is for is "which ones". The summary comes first, then the tools in the order the bridge
+    // lists them, then a card that says how many are not on the screen - a list that silently stops is a list that
+    // lies about being complete.
     per_tab.push(("PERMISSIONS".to_string(), match admin_get(&url, "/admin/permissions", &token) {
         Ok(body) => {
             let rows = objects(&body);
             let allowed = rows.iter().filter(|row| field(row, "allowed").as_deref() == Some("true")).count();
             let profile = rows.first().and_then(|row| field(row, "profileName")).unwrap_or_else(|| "unreported".into());
-            vec![Card {
-                label: "PERMISSIONS".into(),
-                value: format!("{} allowed of {}", allowed, rows.len()).into(),
-                detail: format!("permission profile: {}", profile).into(),
-            }]
+            let mut cards = vec![Card {
+                label: "PERMISSION PROFILE".into(),
+                value: profile.into(),
+                detail: format!("{} allowed of {} tools in this profile", allowed, rows.len()).into(),
+            }];
+            for row in rows.iter().take(SHOWN_PERMISSIONS) {
+                let name = field(row, "toolName").unwrap_or_else(|| "a tool the bridge no longer has".into());
+                let category = field(row, "category").unwrap_or_else(|| "?".into());
+                let permitted = field(row, "allowed").as_deref() == Some("true");
+                let elevation = field(row, "requiresElevation").as_deref() == Some("true");
+                cards.push(Card {
+                    label: category.to_uppercase().into(),
+                    value: name.into(),
+                    detail: match (permitted, elevation) {
+                        (true, true) => "allowed, and it needs elevation".into(),
+                        (true, false) => "allowed".into(),
+                        (false, _) => "not allowed in this profile".into(),
+                    },
+                });
+            }
+            if rows.len() > SHOWN_PERMISSIONS {
+                cards.push(Card {
+                    label: "NOT ON THIS SCREEN".into(),
+                    value: format!("{} more tools", rows.len() - SHOWN_PERMISSIONS).into(),
+                    detail: "the window shows the first ones; /admin/permissions has the whole list".into(),
+                });
+            }
+            cards
         }
         Err(refusal) => vec![Card { label: "PERMISSIONS".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
