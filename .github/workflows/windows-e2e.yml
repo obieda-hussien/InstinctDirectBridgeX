@@ -228,10 +228,16 @@ jobs:
             # The token goes in the environment, not in the command line: a command line is readable by every
             # process on the machine, and this one is a secret.
             $env:BRIDGE_ADMIN_TOKEN = & "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe" "--print-admin-token" "--data=$data"
-            $ui = Start-Process -FilePath $bin -ArgumentList "--url=http://127.0.0.1:8801" -PassThru
-            Start-Sleep -Seconds 6
-            python tests/ui_shot.py "http://127.0.0.1:8801" (Join-Path $env:RUNNER_TEMP "ui")
-            if ($LASTEXITCODE -ne 0) { throw "the phase-2 window did not photograph cleanly ($LASTEXITCODE)" }
+            # One picture per tab. The window opens on the tab it is told to, because clicking a tab is not a thing
+            # this probe can do - and a strip that only looks right on its first tab is a strip nobody has checked.
+            foreach ($tab in @(@{Index = 0; Name = "phase2-status"}, @{Index = 1; Name = "phase2-connections"},
+                               @{Index = 2; Name = "phase2-permissions"}, @{Index = 3; Name = "phase2-tasks"})) {
+              if ($ui -ne $null -and -not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+              $ui = Start-Process -FilePath $bin -ArgumentList "--url=http://127.0.0.1:8801", "--tab=$($tab.Index)" -PassThru
+              Start-Sleep -Seconds 6
+              python tests/ui_shot.py "http://127.0.0.1:8801" (Join-Path $env:RUNNER_TEMP "ui") $tab.Name
+              if ($LASTEXITCODE -ne 0) { throw "the phase-2 window did not photograph cleanly on $($tab.Name) ($LASTEXITCODE)" }
+            }
           } finally {
             if ($ui -ne $null -and -not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue }
             if (-not $hostProcess.HasExited) { Stop-Process -Id $hostProcess.Id -Force -ErrorAction SilentlyContinue }

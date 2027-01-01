@@ -116,6 +116,51 @@ fn field(body: &str, name: &str) -> Option<String> {
     None
 }
 
+/// Every object in a JSON array, as its own text, so the same field reader works on a row as on an answer.
+///
+/// Not a JSON parser: it walks braces and strings and cuts at depth 1. The window reads three shapes the bridge
+/// writes itself, and a dependency for that would be a dependency to keep current for no gain.
+fn objects(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let mut rows = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let mut index = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let c = bytes[index] as char;
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else {
+            match c {
+                '"' => in_string = true,
+                '{' => {
+                    if depth == 0 {
+                        start = index;
+                    }
+                    depth += 1;
+                }
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        rows.push(body[start..=index].to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+    rows
+}
+
 /// A switch the bridge reported, or nothing when it did not report it. `Some(false)` and `None` are different answers:
 /// one is a bridge that says the transport is plain, the other is a bridge that did not say.
 fn flag(body: &str, name: &str) -> Option<bool> {
@@ -134,12 +179,17 @@ fn number(body: &str, name: &str) -> Option<u64> {
 fn main() -> Result<(), slint::PlatformError> {
     let mut url = "http://127.0.0.1:8787".to_string();
     let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
+    // Which tab to show first. Only a capture needs it: the runner photographs each tab in turn, and clicking a tab
+    // in a photograph is not a thing a test can do.
+    let mut first_tab = 0usize;
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         if let Some(value) = argument.strip_prefix("--url=") {
             url = value.to_string();
         } else if let Some(value) = argument.strip_prefix("--token=") {
             token = value.to_string();
+        } else if let Some(value) = argument.strip_prefix("--tab=") {
+            first_tab = value.parse::<usize>().unwrap_or(0);
         }
     }
 
@@ -233,6 +283,93 @@ fn main() -> Result<(), slint::PlatformError> {
             cards.push(Card { label: "ENDPOINT".into(), value: url.clone().into(), detail: refusal.clone().into() });
         }
     }
-    shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards)));
+    let mut per_tab: Vec<(String, Vec<Card>)> = Vec::new();
+    // In the strip's own order: Status, Connections, Permissions, Tasks, Execution Log, Internet Access, Chat,
+    // Pairing & Access. A click hands back the strip's index, so this vector and the strip must not drift apart.
+    per_tab.push(("RUNNING NOW".to_string(), cards));
+
+    // Connections: what has talked to this bridge, newest first.
+    per_tab.push(("CONNECTIONS".to_string(), match admin_get(&url, "/admin/connections?limit=50", &token) {
+        Ok(body) => {
+            let rows = objects(&body);
+            let newest = rows.first().map(|row| {
+                format!("newest: {} {} from {}",
+                    field(row, "kind").unwrap_or_else(|| "?".into()),
+                    field(row, "outcome").unwrap_or_else(|| "?".into()),
+                    field(row, "clientName").or_else(|| field(row, "clientId")).unwrap_or_else(|| "an unnamed client".into()))
+            }).unwrap_or_else(|| "nothing has connected yet".to_string());
+            vec![Card {
+                label: "CONNECTIONS".into(),
+                value: format!("{} in the last 50", rows.len()).into(),
+                detail: newest.into(),
+            }]
+        }
+        Err(refusal) => vec![Card { label: "CONNECTIONS".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
+
+    // Permissions: the profile's own table of tools and what each may do.
+    per_tab.push(("PERMISSIONS".to_string(), match admin_get(&url, "/admin/permissions", &token) {
+        Ok(body) => {
+            let rows = objects(&body);
+            let allowed = rows.iter().filter(|row| field(row, "allowed").as_deref() == Some("true")).count();
+            let profile = rows.first().and_then(|row| field(row, "profileName")).unwrap_or_else(|| "unreported".into());
+            vec![Card {
+                label: "PERMISSIONS".into(),
+                value: format!("{} allowed of {}", allowed, rows.len()).into(),
+                detail: format!("permission profile: {}", profile).into(),
+            }]
+        }
+        Err(refusal) => vec![Card { label: "PERMISSIONS".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
+
+    // Tasks: what the bridge ran, and what state it is in. A count with no newest row makes the reader open
+    // something else to find out what the bridge is doing.
+    per_tab.push(("TASKS".to_string(), match admin_get(&url, "/admin/tasks?limit=50", &token) {
+        Ok(body) => {
+            let rows = objects(&body);
+            let running = rows.iter().filter(|row| field(row, "state").as_deref() == Some("running")).count();
+            let newest = rows.first().map(|row| {
+                format!("newest: {} is {}",
+                    field(row, "toolName").unwrap_or_else(|| "a tool".into()),
+                    field(row, "state").unwrap_or_else(|| "in an unreported state".into()))
+            }).unwrap_or_else(|| "no task has run yet".to_string());
+            vec![Card {
+                label: "TASKS".into(),
+                value: format!("{} recorded, {} running", rows.len(), running).into(),
+                detail: newest.into(),
+            }]
+        }
+        Err(refusal) => vec![Card { label: "TASKS".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
+
+    // The rest are still to be ported. Each says so, with the route it will read, rather than showing an empty frame
+    // that looks like a bridge with nothing to say.
+    for (name, route) in [
+        ("EXECUTION LOG", "/admin/log?limit=50"),
+        ("INTERNET ACCESS", "/admin/status"),
+        ("CHAT", "/admin/chat?limit=50"),
+        ("PAIRING & ACCESS", "/admin/clients"),
+    ] {
+        per_tab.push((name.to_string(), vec![Card {
+            label: name.into(),
+            value: "not ported yet".into(),
+            detail: format!("this tab is still the WPF one; the port reads {}", route).into(),
+        }]));
+    }
+
+    let opening = per_tab.get(first_tab).map(|_| first_tab).unwrap_or(0);
+    shell.set_current(opening as i32);
+    shell.set_section(per_tab[opening].0.clone().into());
+    shell.set_cards(slint::ModelRc::new(slint::VecModel::from(per_tab[opening].1.clone())));
+
+    let weak = shell.as_weak();
+    let per_tab = std::rc::Rc::new(per_tab);
+    shell.on_pick(move |index| {
+        let Some(shell) = weak.upgrade() else { return };
+        let Some((section, cards)) = per_tab.get(index as usize) else { return };
+        shell.set_current(index);
+        shell.set_section(section.clone().into());
+        shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.clone())));
+    });
     shell.run()
 }

@@ -5,9 +5,11 @@ Phase 2 replaces the WPF dashboard with a Rust window, and a UI that "builds" is
 evidence that counts is a frame. So this starts nothing and decides nothing - it finds the window the phase-2 binary
 put on screen, asks the bridge's own desktop tool to photograph it, and refuses a frame that is blank.
 
-Usage: python tests/ui_shot.py <baseUrl> <outDir>
+Usage: python tests/ui_shot.py <baseUrl> <outDir> [name]
   baseUrl  http://127.0.0.1:8799  (the bridge, admin API on, BRIDGE_ADMIN_TOKEN in the environment)
   outDir   where the picture is written
+  name     the file name without .png, "phase2-status" by default: one picture per tab, because a tab strip that
+           only looks right on the first tab is a strip nobody has checked
 
 Exits 0 only when a frame was captured, it was not blank, and it showed the window's own title bar.
 """
@@ -20,6 +22,7 @@ import urllib.request
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8799"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "ui-shot"
+NAME = sys.argv[3] if len(sys.argv) > 3 else "phase2-status"
 ADMIN = os.environ.get("BRIDGE_ADMIN_TOKEN", "")
 PROCESS = "bridge-ui"
 
@@ -100,7 +103,7 @@ def main():
     check(bool(path) and os.path.exists(path), "the bridge photographed the window", json.dumps(data)[:200])
     check(size >= BLANK_BELOW_BYTES, "the frame is not blank", str(size) + " bytes")
     if path and os.path.exists(path):
-        target = os.path.join(OUT, "phase2-status.png")
+        target = os.path.join(OUT, NAME + ".png")
         with open(path, "rb") as reader, open(target, "wb") as writer:
             writer.write(reader.read())
         print("saved " + target)

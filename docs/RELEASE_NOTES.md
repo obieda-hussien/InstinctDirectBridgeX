@@ -1,3 +1,32 @@
+# Release notes - v1.21.18
+
+Published 2027-01-01 as tag `v1.21.18`, cut from `main`. Supersedes v1.21.17, which stays published as it was.
+
+## What this one is for
+
+The phase-2 window's tab strip works, and three of its tabs read the live bridge.
+
+- **The strip is clickable.** A tab changes colour when it is clicked and the cards below change with it. Before this,
+  the strip was a picture of eight names: every tab looked like a tab and none of them did anything.
+- **Connections reads `/admin/connections`**: how many connection events there are in the last fifty, and the newest
+  one with its kind, its outcome and the client's name rather than an identifier.
+- **Permissions reads `/admin/permissions`**: how many of the active profile's tools are allowed, out of how many, and
+  which profile that is.
+- **Tasks reads `/admin/tasks`**: how many tasks are recorded, how many are running, and the newest one with its tool
+  and its state.
+- **The other four say they are not ported yet, and which route they will read.** An empty frame that looks like a
+  bridge with nothing to say is worse than a sentence that says the tab is still the WPF one.
+- **The runner photographs every tab it can show.** `tests/ui_shot.py` takes a name, and the windows job opens the
+  window on each of the first four tabs and photographs it, so a strip that only looks right on its first tab cannot
+  pass.
+
+## Measured
+
+- Captured on a Linux box against a bridge answering those four routes: the Status tab as before, Connections reading
+  `2 in the last 50` with `newest: tool_call ok from phone`, Tasks reading `3 recorded, 1 running` with
+  `newest: browser.screenshot is running`, and Permissions reading its profile's allowed count.
+- The windows job's own four captures are the evidence that counts, and they are attached to the run.
+
 # Release notes - v1.21.17
 
 Published 2027-01-01 as tag `v1.21.17`, cut from `main`. Supersedes v1.21.16, which stays published as it was.
