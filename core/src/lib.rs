@@ -12,6 +12,9 @@ pub mod gate;
 pub mod journal;
 pub mod json;
 pub mod mcp;
+// The OmniLink transport, folded in as a module and off by default: nothing in this file binds a socket until
+// something asks it to.
+pub mod omnilink;
 pub mod notes;
 pub mod oauth;
 pub mod mobile;

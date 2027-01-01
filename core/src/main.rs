@@ -9,7 +9,7 @@
 //! than an empty success, because the split has to be visible to the caller: a tool that silently does nothing is
 //! worse than one that says where it lives.
 
-use bridge_core::{admin, browser::Browser, chat, db::Db, router, tls, filesystem, gate::Decision, journal::Journal, json, notes, pending::{Answer, Waiting}, process, queue, registry, shell, status, tasks, time};
+use bridge_core::{admin, browser::Browser, chat, db::Db, router, tls, filesystem, gate::Decision, journal::Journal, json, notes, omnilink, pending::{Answer, Waiting}, process, queue, registry, shell, status, tasks, time};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
@@ -119,6 +119,54 @@ fn main() {
             }
         }
     });
+
+    // OmniLink, when this machine has asked for it and given this bridge an identity. Off is the default and it is the
+    // whole point: the code is here, the port is not open, and nothing is bound until someone says so. An identity
+    // file that is missing is a refusal rather than a generated key, because a key that changes at restart is a phone
+    // that has to be paired again after every reboot.
+    if omnilink::serve::requested() {
+        let address = omnilink::serve::address();
+        match std::env::var(omnilink::serve::KEY_VAR) {
+            Ok(path) if !path.trim().is_empty() => match std::fs::read_to_string(path.trim()) {
+                Ok(hex_key) => {
+                    let peer_id = std::env::var("BRIDGE_OMNILINK_PEER_ID")
+                        .unwrap_or_else(|_| "instinct-direct-bridge".to_string());
+                    match omnilink::identity::Identity::from_pkcs8_hex(
+                        &peer_id,
+                        omnilink::PeerRole::Desktop,
+                        hex_key.trim(),
+                        Vec::new(),
+                    ) {
+                        Ok(identity) => {
+                            // No trusted peers yet, so every client is refused with a pairing code. That is the
+                            // negative control from the proof, and it is the right default for a listener whose
+                            // trust list is not configured: a refusal is auditable, an admission is not.
+                            let trust = omnilink::trust::InMemoryPeerTrustStore::default();
+                            let config = omnilink::TransportConfig::default();
+                            std::thread::spawn(move || {
+                                if let Err(error) = omnilink::serve::serve(&address, identity, &trust, config) {
+                                    eprintln!("bridge-core: omnilink cannot listen on {}: {}", address, error);
+                                }
+                            });
+                        }
+                        Err(error) => eprintln!(
+                            "bridge-core: the omnilink identity was refused, so nothing is listening: {}",
+                            error
+                        ),
+                    }
+                }
+                Err(error) => eprintln!(
+                    "bridge-core: omnilink was asked for but {} cannot be read, so nothing is listening: {}",
+                    path.trim(),
+                    error
+                ),
+            },
+            _ => eprintln!(
+                "bridge-core: omnilink was asked for but {} is not set, so nothing is listening",
+                omnilink::serve::KEY_VAR
+            ),
+        }
+    }
 
     // The door a phone and the tunnel reach, over TLS, when the host has given this core a certificate. No certificate
     // means no second door rather than a plain one: an HTTPS address that answers in the clear is the worst of both.

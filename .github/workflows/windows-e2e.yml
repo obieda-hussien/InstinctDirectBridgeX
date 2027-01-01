@@ -27,6 +27,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: build the rust core
         run: cargo build --release --manifest-path core/Cargo.toml --locked
+      - name: the omnilink transport against the SDK's own vectors, on Windows
+        # The transport crate was built and run on Linux only, and Windows was the one part of its proof that did not
+        # exist. These are the bytes the real OmniLink SDK produced - 28 of them - plus the two tests that keep the
+        # listener off unless a machine asks for it. It reproduces them here or this job fails.
+        run: cargo test --manifest-path core/Cargo.toml --locked --test omnilink_vectors --test omnilink_off_by_default
       - name: pin the version this run builds
         shell: pwsh
         run: |
