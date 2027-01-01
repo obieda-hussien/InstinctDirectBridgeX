@@ -196,4 +196,48 @@ public class BrowserToolsTests : IDisposable
         Assert.False(ToolCatalog.Find("browser.scroll")!.Mutating);
         Assert.False(ToolCatalog.Find("browser.hover")!.Mutating);
     }
+
+    /// A wait that found the element answers with what it saw; a wait that ran out is an error that says how long it
+    /// waited. Reporting the second as success is the failure this tool exists to prevent - an agent told "ok" goes on
+    /// to read a page that never had the element.
+    [Fact]
+    public async Task Waiting_answers_with_what_it_saw_and_a_wait_that_ran_out_is_an_error()
+    {
+        var found = new FakeChannel { Reply = BrowserReply.Ok(new { found = true, visible = true, usable = true, tag = "div", waitedMs = 750 }) };
+        var answer = await Tools(found).Wait("#late", timeoutMs: 5000);
+        Assert.Contains("\"waitedMs\":750", answer);
+        Assert.Equal("wait", found.Sent.Single().Action);
+        Assert.Equal(5000, found.Sent.Single().Arguments!.Value.GetProperty("timeoutMs").GetInt32());
+        Assert.False(ToolCatalog.Find("browser.wait")!.Mutating);
+
+        var missed = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { found = false, waitedMs = 5000, reason = "nothing matched that selector before the wait ran out" })
+        };
+        var refused = await Tools(missed).Wait("#never", timeoutMs: 5000);
+        Assert.Contains("browser.not_found", refused);
+        Assert.Contains("waited 5000ms", refused);
+    }
+
+    /// The readable text is the page's words without its furniture, and a selector that matched nothing says so rather
+    /// than answering an empty string - which would read as a page with no text on it.
+    [Fact]
+    public async Task Reading_the_text_says_which_root_it_read_and_a_missing_selector_is_an_error()
+    {
+        var channel = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { text = "The article's first paragraph.", source = "article", words = 4, chars = 29 })
+        };
+        var answer = await Tools(channel).Text();
+        Assert.Contains("first paragraph", answer);
+        Assert.Equal("text", channel.Sent.Single().Action);
+        Assert.False(ToolCatalog.Find("browser.text")!.Mutating);
+
+        var missing = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { text = "", source = "nothing", reason = "nothing on the page matches that selector" })
+        };
+        var refused = await Tools(missing).Text("#gone");
+        Assert.Contains("browser.not_found", refused);
+    }
 }

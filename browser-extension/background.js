@@ -171,6 +171,84 @@ function hoverElement(selector) {
   return { hovered: true, tag: element.tagName.toLowerCase() };
 }
 
+/**
+ * A cheap fingerprint of the page, taken before and after a click.
+ *
+ * "The click landed" and "the click did something" are different facts, and an agent that is told only the first
+ * will go on to read a page that never changed and conclude the wrong thing. This is deliberately crude - the
+ * element count, the length of the visible text, the title and the URL - because it has to be cheap enough to run
+ * twice around every click, and a change in any of the four is a page that moved.
+ */
+function signature() {
+  const body = document.body;
+  return {
+    url: location.href,
+    title: document.title,
+    nodes: document.querySelectorAll('*').length,
+    text: body ? (body.innerText || '').length : 0
+  };
+}
+
+/** Whether one element is there, and whether a person could actually use it. */
+function probe(selector, wantVisible) {
+  const element = document.querySelector(selector);
+  if (!element) return { found: false, visible: false, usable: false };
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const visible = box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+  const disabled = element.disabled === true || element.getAttribute('aria-disabled') === 'true';
+  return {
+    found: wantVisible ? visible : true,
+    visible,
+    usable: visible && !disabled,
+    tag: element.tagName.toLowerCase(),
+    disabled
+  };
+}
+
+/**
+ * The page's readable text: what a person would read, without the furniture.
+ *
+ * `browser.read` returns the whole body, which on a news page is a headline, forty links and a cookie banner before
+ * the article starts. This walks the content root - main, article, or the body when there is neither - and joins
+ * the text nodes with line breaks where the markup had blocks, so paragraphs survive and navigation does not.
+ * Nothing on the page is changed: the walk happens over a clone.
+ */
+function readableText(selector) {
+  const junk = 'script,style,noscript,svg,canvas,template,nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"],[aria-hidden="true"]';
+  const chosen = selector ? document.querySelector(selector) : (document.querySelector('main, article, [role="main"]') || document.body);
+  if (!chosen) return { text: '', source: 'nothing', reason: 'nothing on the page matches that selector' };
+  const root = chosen.cloneNode(true);
+  root.querySelectorAll(junk).forEach((node) => node.remove());
+  const blocks = /^(p|div|li|h1|h2|h3|h4|h5|h6|tr|section|article|blockquote|pre|ul|ol|table|dd|dt|figcaption|main|form|br)$/;
+  const parts = [];
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      const text = node.textContent.replace(/\s+/g, ' ');
+      if (text.trim()) parts.push(text);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toLowerCase();
+    const block = blocks.test(tag);
+    if (block && parts.length) parts.push('\n');
+    for (const child of node.childNodes) walk(child);
+    if (block) parts.push('\n');
+  };
+  walk(root);
+  const text = parts.join('')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return {
+    text: text.slice(0, 20000),
+    source: selector ? 'selector' : (chosen === document.body ? 'body' : chosen.tagName.toLowerCase()),
+    words: text ? text.split(/\s+/).length : 0,
+    chars: text.length
+  };
+}
+
 const actions = {
   async status() {
     const windows = await chrome.windows.getAll({ populate: true });
@@ -203,20 +281,81 @@ const actions = {
     return Object.assign({ tabId: id }, result.result);
   },
 
+  /**
+   * A click, and then the honest question: did anything happen?
+   *
+   * A click on an element that is there but hidden or disabled does nothing, and a click on a button whose handler
+   * opens a menu somewhere else can leave this page unchanged - two very different facts that both used to read as
+   * `clicked: true`. So the page is fingerprinted before and after, and the answer says which it was.
+   */
   async click({ tabId, selector }) {
     const id = tabId || (await activeTabId());
+    const [before] = await chrome.scripting.executeScript({ target: { tabId: id }, func: signature });
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: (chosen) => {
         const element = document.querySelector(chosen);
         if (!element) return { clicked: false, reason: 'nothing on the page matches that selector' };
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const visible = box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+        const disabled = element.disabled === true || element.getAttribute('aria-disabled') === 'true';
+        if (!visible) return { clicked: false, reason: 'the element is there but not visible, so a click would do nothing' };
+        if (disabled) return { clicked: false, reason: 'the element is there but disabled, so a click would do nothing' };
         element.scrollIntoView({ block: 'center' });
         element.click();
         return { clicked: true, tag: element.tagName.toLowerCase(), text: (element.innerText || '').trim().slice(0, 80) };
       },
       args: [selector]
     });
-    return result.result;
+    if (!result.result || !result.result.clicked) return result.result;
+    // Long enough for a click handler to run and a navigation to start, short enough not to stall the queue.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const [after] = await chrome.scripting.executeScript({ target: { tabId: id }, func: signature });
+    const was = before.result || {};
+    const now = after.result || {};
+    const changed = was.url !== now.url || was.title !== now.title || was.nodes !== now.nodes || was.text !== now.text;
+    return Object.assign({}, result.result, {
+      changed,
+      url: now.url,
+      note: changed
+        ? 'the page changed after the click'
+        : 'the click landed but nothing on the page changed within 400ms: the element may do nothing on its own, or its effect is somewhere this page does not show'
+    });
+  },
+
+  /**
+   * Waits for something to appear, instead of failing on a page that is still catching up.
+   *
+   * A page that renders its content after a fetch is normal, and a tool that reads it once reports "not found" for a
+   * page that was about to be there. This looks every 250ms until the deadline and answers with what it saw and how
+   * long it took - and when the deadline passes it says so, rather than reporting a page it never saw.
+   */
+  async wait({ tabId, selector, timeoutMs, visible }) {
+    const id = tabId || (await activeTabId());
+    const deadline = Date.now() + Math.min(Math.max(typeof timeoutMs === 'number' ? timeoutMs : 10000, 100), 60000);
+    const wanted = visible !== false;
+    const started = Date.now();
+    let last = null;
+    while (Date.now() < deadline) {
+      const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: probe, args: [selector, wanted] });
+      last = result.result || null;
+      if (last && last.found) return Object.assign({}, last, { waitedMs: Date.now() - started });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return Object.assign({ found: false }, last || {}, {
+      waitedMs: Date.now() - started,
+      reason: wanted
+        ? 'nothing matched that selector and became visible before the wait ran out'
+        : 'nothing matched that selector before the wait ran out'
+    });
+  },
+
+  /** The page's readable text, without the furniture. */
+  async text({ tabId, selector }) {
+    const id = tabId || (await activeTabId());
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: readableText, args: [selector || null] });
+    return Object.assign({ tabId: id }, result.result);
   },
 
   async type({ tabId, selector, text, submit }) {

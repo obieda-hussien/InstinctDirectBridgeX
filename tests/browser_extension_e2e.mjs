@@ -36,13 +36,29 @@ function check(name, condition, detail) {
 
 // The page the agent will drive. Small on purpose: one marker, one button that changes the page, one field.
 const page = `<!doctype html><html><head><title>Bridge e2e page</title></head><body>
+<nav id="chrome-nav">NAV-JUNK should never be in the readable text</nav>
+<main>
 <h1 id="marker">BRIDGE-E2E-OK</h1>
+<p id="para">A paragraph a person would read.</p>
 <button id="go" onclick="document.getElementById('marker').textContent='BRIDGE-E2E-CLICKED'">Change the page</button>
+<button id="still">A button that does nothing</button>
+<button id="slow" onclick="setTimeout(() => { const d = document.createElement('p'); d.id = 'slow-result'; d.textContent = 'SLOW-ARRIVED'; document.querySelector('main').appendChild(d); }, 700)">Arrive late</button>
+<button id="off" disabled>Disabled</button>
 <input id="field" />
 <div id="echo"></div>
+</main>
+<footer id="chrome-footer">FOOTER-JUNK should never be in the readable text either</footer>
 <script>document.getElementById('field').addEventListener('input', (e) => {
   document.getElementById('echo').textContent = 'echo:' + e.target.value;
-});</script>
+});
+// The page grows after it has finished loading, which is what a wait is for: a tool that reads once reports
+// "not found" for a page that was about to have the element.
+setTimeout(() => {
+  const late = document.createElement('div');
+  late.id = 'late';
+  late.textContent = 'LATE-ARRIVED';
+  document.getElementById('echo').appendChild(late);
+}, 900);</script>
 </body></html>`;
 
 const site = createServer((request, response) => {
@@ -234,6 +250,46 @@ try {
   const echoed = await callTool('browser.read', { tabId });
   check('the field took the text', (echoed.parsed?.data?.text ?? '').includes('echo:hello-e2e'),
     (echoed.parsed?.data?.text ?? '').slice(0, 300));
+
+  // A wait for something that genuinely arrives late: the button starts a 700ms timer, and the wait has to sit
+  // there until the element exists rather than read once and report "not found".
+  const slow = await callWithApproval('browser.click', { selector: '#slow', tabId });
+  check('the button that answers late was clicked', slow.parsed?.ok === true, JSON.stringify(slow.body).slice(0, 300));
+  const waited = await callTool('browser.wait', { selector: '#slow-result', timeoutMs: 8000, tabId });
+  check('browser.wait found an element the page added late', waited.parsed?.ok === true && waited.parsed?.data?.found === true,
+    JSON.stringify(waited.body).slice(0, 300));
+  check('browser.wait said how long it waited', typeof waited.parsed?.data?.waitedMs === 'number',
+    JSON.stringify(waited.parsed?.data ?? null).slice(0, 200));
+
+  const never = await callTool('browser.wait', { selector: '#never-there', timeoutMs: 1200, tabId });
+  const neverText = JSON.stringify(never.body);
+  check('a wait that ran out is an error, not a quiet success',
+    never.parsed?.ok === false && neverText.includes('browser.not_found') && /waited \d+ms/.test(neverText), neverText.slice(0, 300));
+
+  // The readable text: the article, without the navigation and footer the page also carries.
+  const readable = await callTool('browser.text', { tabId });
+  const words = readable.parsed?.data?.text ?? '';
+  check('browser.text read the content root', words.includes('A paragraph a person would read'), words.slice(0, 200));
+  check('browser.text left the navigation and footer out', !words.includes('NAV-JUNK') && !words.includes('FOOTER-JUNK'),
+    words.slice(0, 300));
+  check('browser.text said where it read from', readable.parsed?.data?.source === 'main', JSON.stringify(readable.parsed?.data?.source));
+
+  const missingText = await callTool('browser.text', { selector: '#no-such-thing', tabId });
+  check('browser.text on a selector that matches nothing is an error',
+    missingText.parsed?.ok === false && JSON.stringify(missingText.body).includes('browser.not_found'),
+    JSON.stringify(missingText.body).slice(0, 200));
+
+  // A click that lands and does nothing is reported as exactly that.
+  const noop = await callWithApproval('browser.click', { selector: '#still', tabId });
+  check('a click that changes nothing says so', noop.parsed?.ok === true && noop.parsed?.data?.changed === false,
+    JSON.stringify(noop.body).slice(0, 400));
+  check('and it explains itself', typeof noop.parsed?.data?.note === 'string' && noop.parsed.data.note.length > 0,
+    JSON.stringify(noop.parsed?.data ?? null).slice(0, 300));
+
+  // A click on a disabled control never reaches the page: it is refused before anything is dispatched.
+  const disabled = await callWithApproval('browser.click', { selector: '#off', tabId });
+  check('a click on a disabled element is refused with a reason',
+    disabled.parsed?.ok === false && JSON.stringify(disabled.body).includes('disabled'), JSON.stringify(disabled.body).slice(0, 300));
 
   const audit = await admin('/log?limit=200');
   const rows = JSON.stringify(audit.body ?? {});

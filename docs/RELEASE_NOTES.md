@@ -1,3 +1,35 @@
+# Release notes - v1.21.12
+
+Published 2027-01-01 as tag `v1.21.12`, cut from `main`. Supersedes v1.21.11, which stays published as it was.
+
+## What this one is for
+
+The browser extension stops being a list of tools and starts behaving like something that drives a browser.
+
+- **`browser.wait`.** Waits for an element to appear, checking every quarter second up to a timeout, and answers with
+  what it saw and how long it took. A page that renders its content after a fetch used to read as "nothing matches that
+  selector"; now the tool sits there until it exists, and a wait that runs out is an error that says how long it waited.
+  Read-only.
+- **`browser.text`.** The page's readable text: the content root - main, article, or the body when there is neither - with
+  navigation, headers, footers, scripts and hidden blocks removed, and paragraphs kept. `browser.read` still returns
+  everything there is to click; this returns what a person would read. A selector that matches nothing is an error, not an
+  empty string. Read-only.
+- **A click now says what happened.** It fingerprints the page before and after, so "the click landed and the page
+  changed" and "the click landed and nothing changed" are different answers with different notes. A click on an element
+  that is present but hidden or disabled never reaches the page: it is refused with that reason, instead of reporting a
+  click that did nothing.
+
+## Proved where it matters
+
+The windows end-to-end run drives all of it on a real page in a real Chromium: a button that answers 700ms late, a wait
+that has to sit there for it, a wait that runs out and says so, the readable text without the page's navigation and
+footer, a text selector that matches nothing, a click that changes nothing (reported as such), and a click on a disabled
+button (refused). The unit tests cover the same answers through the tool layer, including that neither tool is marked
+mutating.
+
+## Measured
+
+- Host: 780 tests green.
 # Release notes - v1.21.11
 
 Published 2027-01-01 as tag `v1.21.11`, cut from `main`. Supersedes v1.21.10, which stays published as it was.

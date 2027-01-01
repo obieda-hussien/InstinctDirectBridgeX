@@ -175,6 +175,81 @@ public sealed class BrowserTools
             return reply.Data;
         });
 
+    [McpServerTool(Name = "browser.wait"),
+     Description("Waits for an element to appear in a tab, checking every quarter second until the timeout, and answers with what it saw and how long it took. Read-only. Use this instead of reading a page that is still loading. A selector that never appears is an error that names the wait, not a quiet success.")]
+    public async Task<string> Wait(
+        [Description("A CSS selector to wait for.")] string selector,
+        [Description("How long to wait in milliseconds. Ten seconds by default, one minute at most.")] int timeoutMs = 10000,
+        [Description("True to wait until the element is visible as well as present.")] bool visible = true,
+        [Description("The tab to wait in. Empty waits in the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(selector)) throw new BridgeToolException("browser.bad_selector", "a wait needs a selector");
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector, timeoutMs, visible });
+            var reply = await _channel.SendAsync("wait", arguments);
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.wait", "failed", toolName: "browser.wait", target: Clip(selector), detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            var missed = Reason(reply.Data, "found");
+            if (missed is not null)
+            {
+                var waited = Waited(reply.Data);
+                var sentence = waited is null ? missed : missed + " (waited " + waited + ")";
+                _audit.Record("tool", "browser.wait", "missed", toolName: "browser.wait", target: Clip(selector), detail: sentence);
+                throw new BridgeToolException("browser.not_found", sentence);
+            }
+            _audit.Record("tool", "browser.wait", "found", toolName: "browser.wait", target: Clip(selector),
+                detail: "the element appeared in the connected browser");
+            return reply.Data;
+        });
+
+    [McpServerTool(Name = "browser.text"),
+     Description("The page's readable text: the content root - main, article, or the body when there is neither - with navigation, headers, footers, scripts and hidden blocks removed, and paragraphs kept. Read-only. Use this when you want what a person would read; browser.read returns the whole body plus the things to click.")]
+    public async Task<string> Text(
+        [Description("A CSS selector to read instead of the page's content root.")] string? selector = null,
+        [Description("The tab to read. Empty reads the tab in front of the person.")] int? tabId = null)
+        => await ToolResult.GuardAsync(async () =>
+        {
+            var arguments = JsonSerializer.SerializeToElement(new { tabId, selector });
+            var reply = await _channel.SendAsync("text", arguments);
+            if (reply.Error is not null)
+            {
+                _audit.Record("tool", "browser.text", "failed", toolName: "browser.text", target: Clip(selector ?? "the page"), detail: reply.Error);
+                throw new BridgeToolException("browser.unavailable", reply.Error);
+            }
+            // A selector that matched nothing answers with an empty text and a reason, which is not the same as a
+            // page with no words on it: one is a miss, the other is an empty page, and they need different replies.
+            if (MatchedNothing(reply.Data) is { } missed) throw new BridgeToolException("browser.not_found", missed);
+            _audit.Record("tool", "browser.text", "read", toolName: "browser.text", target: Clip(selector ?? "the page"),
+                detail: "the page's readable text was read in the connected browser");
+            return reply.Data;
+        });
+
+    /// <summary>The page's own words when a selector matched nothing, or null when it read something.</summary>
+    private static string? MatchedNothing(object? data)
+    {
+        if (data is null) return null;
+        var element = data as JsonElement? ?? JsonSerializer.SerializeToElement(data);
+        if (element.ValueKind != JsonValueKind.Object) return null;
+        if (!element.TryGetProperty("source", out var source) || source.ValueKind != JsonValueKind.String) return null;
+        if (source.GetString() != "nothing") return null;
+        return element.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+            ? reason.GetString()
+            : "nothing on the page matched that selector";
+    }
+
+    /// <summary>How long a wait waited, when the answer says.</summary>
+    private static string? Waited(object? data)
+    {
+        if (data is null) return null;
+        var element = data as JsonElement? ?? JsonSerializer.SerializeToElement(data);
+        if (element.ValueKind != JsonValueKind.Object) return null;
+        if (!element.TryGetProperty("waitedMs", out var value) || value.ValueKind != JsonValueKind.Number) return null;
+        return value.GetInt64() + "ms";
+    }
+
     /// <summary>A selector in a journal row, kept short: the row is evidence, not a copy of the page.</summary>
     private static string Clip(string selector) => selector.Length <= 120 ? selector : selector[..120];
 
