@@ -692,7 +692,22 @@ jobs:
           Say ("  install dir registry: " + $installDirKey)
 
           $uninstaller = Join-Path $install "Uninstall.exe"
-          if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait; Start-Sleep -Seconds 2 }
+          $uninstallerPresent = Test-Path $uninstaller
+          $uninstallExit = "not run"
+          if ($uninstallerPresent) {
+            $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList "/S" -PassThru -Wait
+            $uninstallExit = $uninstallProcess.ExitCode
+            Start-Sleep -Seconds 2
+          }
+          Say ("  uninstaller present: " + $uninstallerPresent + ", exit code: " + $uninstallExit)
+          # Seen once, on the run that upgraded over an existing install, and never since. If it happens again
+          # the listing is the only thing that says whether the directory was left holding files or was made
+          # again empty, so it prints before the check decides.
+          if (Test-Path $install) {
+            $left = @(Get-ChildItem $install -Recurse -Force -ErrorAction SilentlyContinue |
+              ForEach-Object { $_.FullName.Substring($install.Length) })
+            Say ("  left in the install directory after uninstall (" + $left.Count + "): " + (($left | Select-Object -First 25) -join ", "))
+          }
           Check (-not (Test-Path $install)) "the uninstaller removed the install directory"
           $code = & curl.exe -sk -o NUL -w "%{http_code}" https://127.0.0.1:8787/health 2>$null
           # curl exits 7 when nothing is listening, which is exactly the answer this check wants. pwsh
