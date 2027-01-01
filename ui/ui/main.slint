@@ -29,6 +29,34 @@ export component CardFace inherits Rectangle {
     }
 }
 
+/// One full-width row for the Execution Log. A log is read in time order and straight down, so this tab is a single
+/// column: the two-column grid makes a reader's eye jump back every second row. The note wraps to two lines rather
+/// than being cut, because in a log the clipped part is usually the reason.
+component LogRow inherits Rectangle {
+    in property <Card> card;
+    height: 112px;
+    background: #111C2E;
+    border-width: 1px;
+    border-color: #1E3050;
+    border-radius: 8px;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text { text: card.label; color: #7E93B0; font-size: 9px; font-weight: 700; letter-spacing: 0.7px; }
+        Text { text: card.value; color: #E7EEF9; font-size: 15px; font-weight: 700; overflow: elide; }
+        Text {
+            text: card.detail;
+            color: #8FA3BF;
+            font-size: 11px;
+            height: 32px;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Rectangle { vertical-stretch: 1; background: transparent; }
+    }
+}
+
 export component Shell inherits Window {
     in property <string> product-name: "INSTINCT DIRECT BRIDGE X";
     in property <string> pill: "BRIDGE ONLINE";
@@ -52,6 +80,12 @@ export component Shell inherits Window {
     // number the program knows exactly - asking a layout for its preferred height inside the scroll binding gave a
     // number that scrolled past the end and showed an empty pane.
     in property <int> rows: 0;
+    // The one tab that is read rather than scanned gets a single full-width column, and the height of a row is then
+    // its own number: the scroll range is arithmetic over rows and stride, so both have to be known exactly.
+    in property <bool> wide: false;
+    in property <bool> grid: true;
+    in property <[Card]> wide-cards;
+    in property <int> row-stride: 106;
     // When the numbers on screen were read, and how often to read them again. A window showing an hour-old number is
     // worse than one that says it is stale, so it reads on its own and the footer says when.
     in property <string> read-at: "";
@@ -211,7 +245,7 @@ export component Shell inherits Window {
                     viewport-width: self.width;
                     viewport-height: sheet.height;
                     // The list is as tall as its cards and the gaps between them, with no gap after the last one.
-                    viewport-y: root.scroll-end ? 0px - max(0px, root.rows * 106px - 10px - self.height) : 0px;
+                    viewport-y: root.scroll-end ? 0px - max(0px, root.rows * root.row-stride * 1px - 10px - self.height) : 0px;
 
                     // A Flickable places its content at the content's own preferred size, so the content has to be
                     // told its width explicitly - and a width taken from the Flickable itself is the only one that
@@ -221,10 +255,17 @@ export component Shell inherits Window {
                         // At least as tall as the window, and taller when the cards need it: the scroll range is
                         // this height minus the window, so a sheet that reported only the cards' preferred height
                         // scrolled past the end and showed an empty pane.
-                        height: max(scroller.height, root.rows * 106px - 10px);
+                        height: max(scroller.height, root.rows * root.row-stride * 1px - 10px);
                         background: transparent;
 
+                        if root.wide : VerticalLayout {
+                            width: parent.width;
+                            spacing: 10px;
+                            for card in root.wide-cards : LogRow { card: card; }
+                        }
+
                         columns := HorizontalLayout {
+                            visible: root.grid;
                             width: parent.width;
                             spacing: 12px;
 

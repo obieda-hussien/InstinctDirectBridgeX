@@ -225,7 +225,18 @@ fn number(body: &str, name: &str) -> Option<u64> {
 
 /// Fills the two columns from one list, alternating, so reading down the left column and then down the right is the
 /// order the program built the cards in.
-fn split_columns(shell: &Shell, cards: &[Card]) {
+fn split_columns(shell: &Shell, cards: &[Card], wide: bool) {
+    // The grid is for scanning: two columns of short cards. The one tab a person reads down - the Execution Log -
+    // gets a single full-width column instead, because a two-column log makes the eye jump back every second row.
+    shell.set_wide(wide);
+    shell.set_grid(!wide);
+    if wide {
+        shell.set_wide_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
+        shell.set_row_stride(122);
+        // A full-width row is 112px plus the 10px gap.
+        shell.set_rows(cards.len() as i32);
+        return;
+    }
     let mut left: Vec<Card> = Vec::new();
     let mut right: Vec<Card> = Vec::new();
     for (index, card) in cards.iter().enumerate() {
@@ -234,6 +245,7 @@ fn split_columns(shell: &Shell, cards: &[Card]) {
     shell.set_cards_left(slint::ModelRc::new(slint::VecModel::from(left)));
     shell.set_cards_right(slint::ModelRc::new(slint::VecModel::from(right)));
     shell.set_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
+    shell.set_row_stride(106);
     // The window needs the number of rows to know how far it can scroll, and a card is a fixed 96px plus a 10px gap.
     shell.set_rows(((cards.len() + 1) / 2) as i32);
 }
@@ -252,7 +264,7 @@ fn clock() -> String {
 /// Every tab's cards, read from the bridge in one pass. It takes no window, so the reading can happen on a thread of
 /// its own and a slow route makes the numbers late instead of freezing the window. The flag says whether the bridge
 /// answered at all, and the string is the endpoint line the header shows.
-fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) {
+fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, String) {
     let url = url.to_string();
     let token = token.to_string();
     let mut online = true;
@@ -336,10 +348,10 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             cards.push(Card { label: "ENDPOINT".into(), value: url.clone().into(), detail: refusal.clone().into() });
         }
     }
-    let mut per_tab: Vec<(String, Vec<Card>)> = Vec::new();
+    let mut per_tab: Vec<(String, Vec<Card>, bool)> = Vec::new();
     // In the strip's own order: Status, Connections, Permissions, Tasks, Execution Log, Internet Access, Chat,
     // Pairing & Access. A click hands back the strip's index, so this vector and the strip must not drift apart.
-    per_tab.push(("RUNNING NOW".to_string(), cards));
+    per_tab.push(("RUNNING NOW".to_string(), cards, false));
 
     // Connections: what has talked to this bridge, newest first.
     per_tab.push(("CONNECTIONS".to_string(), match admin_get(&url, "/admin/connections?limit=50", &token) {
@@ -358,7 +370,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             }]
         }
         Err(refusal) => vec![Card { label: "CONNECTIONS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     // Permissions: the profile's own table of tools, one card per tool, because a count answers "how many" and the
     // question this tab is for is "which ones". The summary comes first, then the tools in the order the bridge
@@ -392,7 +404,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             cards
         }
         Err(refusal) => vec![Card { label: "PERMISSIONS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     // Tasks: what the bridge ran, and what state it is in. A count with no newest row makes the reader open
     // something else to find out what the bridge is doing.
@@ -412,7 +424,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             }]
         }
         Err(refusal) => vec![Card { label: "TASKS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     // Execution log: the rows the bridge keeps, newest first, as a list a person can read down rather than a count.
     // The endpoint returns a plain array of the newest `limit` rows and no total, so the first card says which of the
@@ -448,7 +460,6 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
                     if !note.is_empty() { note.push_str(" - "); }
                     note.push_str(&detail);
                 }
-                let note: String = note.chars().take(120).collect();
                 cards.push(Card {
                     label: format!("{}  {}", at, actor).into(),
                     value: tool.into(),
@@ -458,7 +469,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             cards
         }
         Err(refusal) => vec![Card { label: "EXECUTION LOG".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, true));
 
     // Internet access: what this bridge serves, and whether anything of it is reachable from outside.
     per_tab.push(("INTERNET ACCESS".to_string(), match admin_get(&url, "/admin/status", &token) {
@@ -483,7 +494,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             }]
         }
         Err(refusal) => vec![Card { label: "INTERNET ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     // Chat: the conversation the bridge keeps with the person. The answer is one object holding a messages list, and
     // this window reads the object's own fields rather than guessing at a nested array it has no reader for yet.
@@ -510,7 +521,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             }
         }
         Err(refusal) => vec![Card { label: "CHAT".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     // Pairing and access: who may act through this bridge.
     per_tab.push(("PAIRING & ACCESS".to_string(), match admin_get(&url, "/admin/clients", &token) {
@@ -527,7 +538,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
             }]
         }
         Err(refusal) => vec![Card { label: "PAIRING & ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
-    }));
+    }, false));
 
     (per_tab, online, endpoint_line)
 }
@@ -537,7 +548,7 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
 /// at a time: a request that arrives while one is still out is dropped rather than queued behind a slow route.
 fn start_read(
     weak: slint::Weak<Shell>,
-    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>)>>>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, bool)>>>,
     front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     good: std::sync::Arc<std::sync::Mutex<String>>,
@@ -563,9 +574,9 @@ fn start_read(
                 }
                 if let Ok(mut tabs) = shared.lock() {
                     *tabs = fresh;
-                    if let Some((section, cards)) = tabs.get(index) {
+                    if let Some((section, cards, wide)) = tabs.get(index) {
                         shell.set_section(section.clone().into());
-                        split_columns(&shell, cards);
+                        split_columns(&shell, cards, *wide);
                     }
                 }
                 shell.set_endpoint(endpoint.into());
@@ -585,7 +596,7 @@ fn start_read(
 /// and the refresh control are two independent callbacks over one read path.
 fn reader(
     weak: slint::Weak<Shell>,
-    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>)>>>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>, bool)>>>,
     front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     good: std::sync::Arc<std::sync::Mutex<String>>,
@@ -650,7 +661,7 @@ fn main() -> Result<(), slint::PlatformError> {
     shell.set_current(opening as i32);
     shell.set_scroll_end(scroll_end);
     shell.set_section(per_tab[opening].0.clone().into());
-    split_columns(&shell, &per_tab[opening].1);
+    split_columns(&shell, &per_tab[opening].1, per_tab[opening].2);
 
     shell.set_read_at(format!("read at {}", clock()).into());
     // Slint carries a duration as milliseconds.
@@ -671,10 +682,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(shell) = weak.upgrade() else { return };
         picked_index.store(index.max(0) as usize, std::sync::atomic::Ordering::SeqCst);
         let Ok(tabs) = picked.lock() else { return };
-        let Some((section, cards)) = tabs.get(index as usize) else { return };
+        let Some((section, cards, wide)) = tabs.get(index as usize) else { return };
         shell.set_current(index);
         shell.set_section(section.clone().into());
-        split_columns(&shell, cards);
+        split_columns(&shell, cards, *wide);
     });
 
     // The refresh. It reads on a thread of its own and hands the result back to the UI thread, so a route that takes
