@@ -1,3 +1,34 @@
+# Release notes - v1.21.8
+
+Published 2027-01-01 as tag `v1.21.8`, cut from `main`. Supersedes v1.21.7, which stays published as it was.
+
+## What this one is for
+
+There was one list of what is waiting for the owner and two places it could be kept. Now a question is visible and
+answerable wherever it was asked - on the dashboard and on the phone.
+
+- **The core writes its questions down.** Its own gate kept requests in memory only, so a write asked for through the
+  core's door waited for an answer the owner could never give. Every request it asks now leaves the same row the host's
+  gate leaves - tool, target, arguments hash, state, expiry and a nonce - in the table the dashboard and the phone
+  already read.
+- **The ids no longer repeat.** The counter started at one in every process, so a restarted core could name a second
+  question `ask-0001` while the first was still on screen. Ids come from random bytes now, and each request carries its
+  own nonce for a phone to sign.
+- **The dashboard shows both and answers both.** Pressing approve sends the answer to the process holding the question,
+  journalled with the same words as any other answer. A core that is not running says so rather than reporting an answer
+  that did not land.
+- **The phone shows both and answers both.** Its list carries what this host holds and what the core asked; its signed
+  answer reaches the right process. Nothing about what the owner sees or approves changed: same card, same button, same
+  signature over the same request.
+
+The change to the phone's approval path was written only after the test that proves it existed, because there was no
+end-to-end signed-approval test before this release. It now has one: a real P-256 key, a registered session, the device
+cookie, the same-site header, a row with its nonce and a signature over `id.nonce.decision`. Three tests hold the path -
+a core-asked request answered from the phone and forwarded to the core, a signature over another request refused, and a
+host-asked request still answered here.
+
+204 core tests and 773 host tests pass.
+
 # Release notes - v1.21.7
 
 Published 2027-01-01 as tag `v1.21.7`, cut from `main`. Supersedes v1.21.6, which stays published as it was.
