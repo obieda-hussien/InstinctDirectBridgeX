@@ -1,26 +1,21 @@
-# Release notes - v1.21.27
+# Release notes - v1.21.28
 
-Published 2027-01-01 as tag `v1.21.27`, cut from `main`. Supersedes v1.21.26, which stays published as it was.
+Published 2027-01-01 as tag `v1.21.28`, cut from `main`. Supersedes v1.21.27, which stays published as it was.
 
 ## What this one is for
 
-Two things: the log row is as tall as a two-line row actually needs, and the log says how much of the journal it is
-showing instead of leaving a reader to guess.
+The Pairing & Access tab answered with a count and the newest name. The question a person opens that tab with is which
+clients can act through this bridge, and which of them is still holding a live token - so it is now a list.
 
-- **The row is 94px, not 112px.** 12px padding, the label, the value, and 30px for the note. The stride follows at
-  104px, so the scroll range stays exact arithmetic and the list still stops at the last row. The note still wraps to
-  two lines rather than being cut.
-- **The bridge reports a real total.** `GET /admin/log/total` answers `{"total": N}` from `AuditJournal.Count()`, a
-  count of the journal's own rows. It is a route of its own rather than a field on `/admin/log` because that endpoint
-  answers with a plain array, and the WPF dashboard and the tests both read that array: folding a number into it would
-  break two readers for a fact that is not about the rows themselves.
-- **The first card says what the list is.** With a total: `50 of 128` and `showing the newest 50 of the 128 rows this
-  journal holds`. A bridge that does not report a total falls back to the sentences from v1.21.25, which are still
-  true: what was asked for came back whole, or it did not.
+- **Every client is a card.** The kind and whether it is active or revoked in small type, the client's name as the
+  value, and underneath either its live tokens and when it was last seen, or the date it was revoked.
+- **A client with no last-seen time says `never seen`** rather than showing the word `null`, and a client the bridge
+  never named falls back to its id instead of a blank card.
+- **The summary card counts both ways**: how many clients, how many live tokens across them, and how many are revoked.
+- The tab stays a two-column grid: nothing on it is prose, so the grid is the right shape for scanning it, and the
+  Execution Log remains the one tab that is a single column.
 
 ## Measured
 
-- The host test `AdminLogTotalTests` against a real host: the total moves when a press the host records lands in the
-  journal, and `/admin/log?limit=1000` still answers with an array exactly as long as that total.
-- The window against a bridge reporting 128 rows: `50 of 128` in the first card, the two-line note unclipped, and the
-  end of the list still the oldest row with no pane past it.
+- Twelve clients against a bridge that returns them, two revoked and one never seen: the top of the list, and the end
+  of it landing on the last client with no pane past it.

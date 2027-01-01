@@ -261,6 +261,13 @@ fn clock() -> String {
     format!("{:02}:{:02}:{:02} UTC", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
 }
 
+/// An ISO timestamp cut to `YYYY-MM-DD HH:MM`, which is what fits on a card and is how a person reads a pairing date.
+/// The date is kept because two clients paired on the same day differ by nothing else a card can show.
+fn when(iso: &str) -> String {
+    let cut: String = iso.chars().take(16).collect();
+    cut.replace('T', " ")
+}
+
 /// Every tab's cards, read from the bridge in one pass. It takes no window, so the reading can happen on a thread of
 /// its own and a slow route makes the numbers late instead of freezing the window. The flag says whether the bridge
 /// answered at all, and the string is the endpoint line the header shows.
@@ -547,19 +554,50 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>, bool)>, bool, St
         Err(refusal) => vec![Card { label: "CHAT".into(), value: "not reported".into(), detail: refusal.into() }],
     }, false));
 
-    // Pairing and access: who may act through this bridge.
+    // Pairing and access: every client that may act through this bridge, one card each. A count says how many there
+    // are; the list says which, and which of them is still holding a live token - and that is the question a person
+    // opens this tab with.
     per_tab.push(("PAIRING & ACCESS".to_string(), match admin_get(&url, "/admin/clients", &token) {
         Ok(body) => {
             let rows = array_after(&body, "clients").map(|list| objects(&list)).unwrap_or_default();
-            let newest = rows.first().map(|row| {
-                format!("newest: {}", field(row, "name").or_else(|| field(row, "id"))
-                    .unwrap_or_else(|| "an unnamed client".into()))
-            }).unwrap_or_else(|| "no client has been paired".to_string());
-            vec![Card {
-                label: "CLIENTS".into(),
-                value: format!("{} paired", rows.len()).into(),
-                detail: newest.into(),
-            }]
+            let revoked = rows.iter().filter(|row| field(row, "revoked").as_deref() == Some("true")).count();
+            let live: u64 = rows.iter().filter_map(|row| number(row, "liveTokens")).sum();
+            let summary = if rows.is_empty() {
+                "no client has been paired: nothing can act through this bridge yet".to_string()
+            } else {
+                format!("{} live tokens, {} revoked", live, revoked)
+            };
+            let mut cards: Vec<Card> = vec![Card {
+                label: "PAIRED CLIENTS".into(),
+                value: format!("{} clients", rows.len()).into(),
+                detail: summary.into(),
+            }];
+            for row in &rows {
+                let name = field(row, "name")
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| field(row, "id"))
+                    .unwrap_or_else(|| "an unnamed client".into());
+                let kind = field(row, "kind").unwrap_or_else(|| "client".into());
+                let is_revoked = field(row, "revoked").as_deref() == Some("true");
+                let note = if is_revoked {
+                    match field(row, "revokedAt").filter(|at| at != "null" && !at.is_empty()) {
+                        Some(at) => format!("revoked {}", when(&at)),
+                        None => "revoked".to_string(),
+                    }
+                } else {
+                    let tokens = number(row, "liveTokens").unwrap_or(0);
+                    match field(row, "lastSeenAt").filter(|at| at != "null" && !at.is_empty()) {
+                        Some(at) => format!("{} live tokens, last seen {}", tokens, when(&at)),
+                        None => format!("{} live tokens, never seen", tokens),
+                    }
+                };
+                cards.push(Card {
+                    label: format!("{} - {}", kind, if is_revoked { "revoked" } else { "active" }).into(),
+                    value: name.into(),
+                    detail: note.into(),
+                });
+            }
+            cards
         }
         Err(refusal) => vec![Card { label: "PAIRING & ACCESS".into(), value: "not reported".into(), detail: refusal.into() }],
     }, false));
