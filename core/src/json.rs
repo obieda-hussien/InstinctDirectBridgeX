@@ -24,6 +24,28 @@ pub fn quote(value: &str) -> String {
     out
 }
 
+/// The same read, but only where the name is an object's key - the name, then a colon.
+///
+/// `field` finds the first place the quoted name appears, and that can be a *value*: a request whose action is
+/// "checkpoint" beside a field called "checkpoint" made the reader hand back the next key's value instead. A caller that
+/// cannot be sure its values never spell a field's name reads it with this.
+pub fn key_field(body: &str, name: &str) -> Option<String> {
+    let key = format!("\"{}\"", name);
+    let mut from = 0usize;
+    while let Some(offset) = body[from..].find(&key) {
+        let after = from + offset + key.len();
+        let rest = body[after..].trim_start();
+        if rest.starts_with(':') {
+            let tail = rest[1..].trim_start();
+            if tail.starts_with('"') {
+                return field(&body[after - key.len()..], name);
+            }
+        }
+        from = after;
+    }
+    None
+}
+
 /// The value of a top-level string field, or None. Small and forgiving: this reads the fields this core asks for and
 /// nothing else.
 pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
@@ -154,6 +176,25 @@ pub fn raw_field(body: &str, name: &str) -> Option<String> {
         None
     } else {
         Some(token)
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    #[test]
+    fn a_name_that_is_also_a_value_is_read_from_the_key_not_from_the_value() {
+        // The bug this exists for: an action called "checkpoint" beside a field called "checkpoint". `field` found the
+        // action's value first and handed back the next key's value - the task id - as the checkpoint.
+        let body = r#"{"action":"checkpoint","id":"task-abc","checkpoint":"{\"phase\":\"started\"}"}"#;
+        assert_eq!(super::field(body, "checkpoint").as_deref(), Some("task-abc"), "the old read, for the record");
+        assert_eq!(super::key_field(body, "checkpoint").as_deref(), Some("{\"phase\":\"started\"}"));
+        assert_eq!(super::key_field(body, "id").as_deref(), Some("task-abc"));
+        assert_eq!(super::key_field(body, "action").as_deref(), Some("checkpoint"));
+        assert_eq!(super::key_field(body, "nothing-here"), None);
+
+        let create = r#"{"action":"create","tool":"shell.run","arguments_json":"{}","timeout_seconds":60}"#;
+        assert_eq!(super::key_field(create, "tool").as_deref(), Some("shell.run"), "the tool of a create");
+        assert_eq!(super::key_field(create, "arguments_json").as_deref(), Some("{}"));
     }
 }
 

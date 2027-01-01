@@ -348,6 +348,323 @@ pub fn tool_resolve(db: &Db, id: &str, decision: &str, note: Option<&str>, now: 
     }
 }
 
+/// One transition written, or the sentence that says why it was not.
+fn exec(db: &Db, sql: &str, params: &[&dyn rusqlite::ToSql], what: &str) -> Result<usize, String> {
+    let connection = db.open(true)?;
+    connection
+        .execute(sql, params)
+        .map_err(|error| format!("the task could not be {}: {}", what, error))
+}
+
+fn identifier() -> String {
+    format!("task-{}", crate::random::bytes(8).map(|bytes| bytes.iter().map(|byte| format!("{:02x}", byte)).collect::<String>()).unwrap_or_default())
+}
+
+/// The host's `TaskState` names, because the column is the host's and a state this store invented would read as a task
+/// nobody can place.
+const KNOWN_STATES: [&str; 8] = ["Pending", "Running", "Completed", "Failed", "Canceled", "Unknown", "RecoveryRequired", "AwaitingApproval"];
+
+fn known_state(state: &str) -> Result<String, String> {
+    STATES
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(state.trim()))
+        .map(|known| known.to_string())
+        .ok_or_else(|| format!("{} is not a task state this store knows", state))
+}
+
+/// Writes one row before the work starts, so an interrupted run leaves a record with a state instead of a gap.
+///
+/// An idempotency key that already has a row returns that row and writes nothing: a retried call must find the original
+/// task, not a second one doing the same thing.
+#[allow(clippy::too_many_arguments)]
+pub fn create(
+    db: &Db,
+    tool: &str,
+    arguments_json: &str,
+    idempotency_key: &str,
+    timeout_seconds: i64,
+    parent_id: &str,
+    max_attempts: i64,
+    state: &str,
+    now: &str,
+) -> Result<Detail, String> {
+    let tool = tool.trim();
+    if tool.is_empty() {
+        return Err("a task needs a tool to run".to_string());
+    }
+    let key = idempotency_key.trim();
+    if !key.is_empty() {
+        let connection = db.open(false)?;
+        let existing: Option<String> = connection
+            .query_row("SELECT id FROM task WHERE idempotency_key = ?1;", [key], |row| row.get(0))
+            .ok();
+        if let Some(id) = existing {
+            return one(db, &id)?.ok_or_else(|| format!("no task {}", id));
+        }
+    }
+    let state = known_state(state)?;
+    let id = identifier();
+    let arguments = if arguments_json.trim().is_empty() { "{}" } else { arguments_json };
+    let parent = parent_id.trim();
+    exec(
+        db,
+        "INSERT INTO task (id, parent_id, created_at, updated_at, state, tool_name, arguments_json, idempotency_key, \
+         attempts, max_attempts, timeout_seconds) VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9);",
+        rusqlite::params![
+            id,
+            if parent.is_empty() { None } else { Some(parent) },
+            now,
+            state,
+            tool,
+            arguments,
+            if key.is_empty() { None } else { Some(key) },
+            max_attempts.max(1),
+            timeout_seconds.max(1)
+        ],
+        "written",
+    )?;
+    one(db, &id)?.ok_or_else(|| format!("no task {}", id))
+}
+
+/// Takes the lease on a task, or says it was already taken. A lease that has expired, or one this owner already holds,
+/// can be taken again: the point of a lease is to stop a second runner, not to lock out the first one after a restart.
+pub fn lease(db: &Db, id: &str, owner: &str, seconds: i64, now: &str) -> Result<bool, String> {
+    let expires = crate::time::parse_iso8601(now)
+        .map(|at| crate::chat::iso8601_utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs((at + seconds.max(1)) as u64)))
+        .unwrap_or_else(|| now.to_string());
+    let written = exec(
+        db,
+        "UPDATE task SET lease_owner = ?1, lease_expires_at = ?2, updated_at = ?3 \
+         WHERE id = ?4 AND (lease_owner IS NULL OR lease_expires_at < ?3 OR lease_owner = ?1);",
+        rusqlite::params![owner, expires, now, id],
+        "leased",
+    )?;
+    Ok(written > 0)
+}
+
+pub fn transition(db: &Db, id: &str, state: &str, error: Option<&str>, now: &str) -> Result<(), String> {
+    let state = known_state(state)?;
+    let started = if state == "Running" { Some(now) } else { None };
+    let finished = if matches!(state.as_str(), "Completed" | "Failed" | "Canceled") { Some(now) } else { None };
+    exec(
+        db,
+        "UPDATE task SET state = ?1, updated_at = ?2, error = COALESCE(?3, error), \
+         started_at = COALESCE(started_at, ?4), finished_at = COALESCE(?5, finished_at) WHERE id = ?6;",
+        rusqlite::params![state, now, error, started, finished, id],
+        "moved",
+    )?;
+    Ok(())
+}
+
+pub fn attempts(db: &Db, id: &str, now: &str) -> Result<(), String> {
+    exec(db, "UPDATE task SET attempts = attempts + 1, updated_at = ?1 WHERE id = ?2;", rusqlite::params![now, id], "counted")?;
+    Ok(())
+}
+
+pub fn checkpoint(db: &Db, id: &str, checkpoint: &str, now: &str) -> Result<(), String> {
+    exec(
+        db,
+        "UPDATE task SET checkpoint_json = ?1, updated_at = ?2 WHERE id = ?3;",
+        rusqlite::params![checkpoint, now, id],
+        "checkpointed",
+    )?;
+    Ok(())
+}
+
+pub fn complete(db: &Db, id: &str, result: &str, now: &str) -> Result<(), String> {
+    exec(
+        db,
+        "UPDATE task SET state = 'Completed', result_json = ?1, updated_at = ?2, finished_at = ?2, \
+         lease_owner = NULL, lease_expires_at = NULL WHERE id = ?3;",
+        rusqlite::params![result, now, id],
+        "completed",
+    )?;
+    Ok(())
+}
+
+pub fn fail(db: &Db, id: &str, error: &str, state: &str, now: &str) -> Result<(), String> {
+    let state = known_state(state)?;
+    exec(
+        db,
+        "UPDATE task SET state = ?1, error = ?2, updated_at = ?3, finished_at = ?3, \
+         lease_owner = NULL, lease_expires_at = NULL WHERE id = ?4;",
+        rusqlite::params![state, error, now, id],
+        "failed",
+    )?;
+    Ok(())
+}
+
+pub fn add_step(db: &Db, task_id: &str, seq: i64, name: &str, state: &str, output: Option<&str>, error: Option<&str>, now: &str) -> Result<(), String> {
+    let finished = if matches!(state, "completed" | "failed") { Some(now) } else { None };
+    exec(
+        db,
+        "INSERT INTO task_step (task_id, seq, name, state, started_at, finished_at, output_json, error) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);",
+        rusqlite::params![task_id, seq, name, state, now, finished, output, error],
+        "stepped",
+    )?;
+    Ok(())
+}
+
+/// Tasks left behind by a process that stopped: a running one may or may not have taken effect, and one that never
+/// started can be run again. The host reconciles at startup, and this is the same reconciliation, written once.
+pub fn recover(db: &Db, assume_single_runner: bool, now: &str) -> Result<Vec<Detail>, String> {
+    let orphans: Vec<(String, String)> = {
+        let connection = db.open(false)?;
+        let sql = if assume_single_runner {
+            "SELECT id, state FROM task WHERE state IN ('Running','Pending');"
+        } else {
+            "SELECT id, state FROM task WHERE state IN ('Running','Pending') AND (lease_expires_at IS NULL OR lease_expires_at < ?1);"
+        };
+        let mut statement = connection
+            .prepare(sql)
+            .map_err(|error| format!("the tasks could not be read: {}", error))?;
+        let mapper = |row: &rusqlite::Row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
+        let rows = if assume_single_runner {
+            statement.query_map([], mapper).map_err(|error| format!("the tasks could not be read: {}", error))?
+        } else {
+            statement.query_map([now], mapper).map_err(|error| format!("the tasks could not be read: {}", error))?
+        };
+        rows.filter_map(|row| row.ok()).collect()
+    };
+
+    let mut recovered = Vec::new();
+    for (id, state) in orphans {
+        let (target, reason) = if state == "Running" {
+            ("Unknown", "the host stopped while this task was running; the operation may or may not have taken effect")
+        } else {
+            ("RecoveryRequired", "the host stopped before this task started; it can be run again")
+        };
+        exec(
+            db,
+            "UPDATE task SET state = ?1, updated_at = ?2, lease_owner = NULL, lease_expires_at = NULL, \
+             error = COALESCE(error, ?3) WHERE id = ?4;",
+            rusqlite::params![target, now, reason, id],
+            "recovered",
+        )?;
+        if let Some(detail) = one(db, &id)? {
+            recovered.push(detail);
+        }
+    }
+    Ok(recovered)
+}
+
+/// One write, named by its action, from the host's door.
+///
+/// The action is a word rather than a guess: `create`, `lease`, `transition`, `attempts`, `checkpoint`, `complete`,
+/// `fail`, `step`, `recover`, `cancel`, `resolve`. An action this store does not know is refused, so a typo cannot
+/// become a write that quietly did nothing.
+pub fn write(db: &Db, action: &str, body: &str, now: &str) -> Result<String, String> {
+    // Every field below is read from the key rather than from the first mention of the name: an action called
+    // "checkpoint" beside a field called "checkpoint" is exactly the collision that made this reader hand back the task
+    // id as a checkpoint. Values can spell a field's name; keys cannot.
+    match action.trim() {
+        "create" => {
+            let detail = create(
+                db,
+                &json::key_field(body, "tool").unwrap_or_default(),
+                &json::key_field(body, "arguments_json").unwrap_or_default(),
+                &json::key_field(body, "idempotency_key").unwrap_or_default(),
+                json::number_field(body, "timeout_seconds").unwrap_or(60) as i64,
+                &json::key_field(body, "parent_id").unwrap_or_default(),
+                json::number_field(body, "max_attempts").unwrap_or(3) as i64,
+                &json::key_field(body, "state").unwrap_or_else(|| "Pending".to_string()),
+                now,
+            )?;
+            Ok(detail.summary())
+        }
+        "lease" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            let leased = lease(
+                db,
+                &id,
+                &json::key_field(body, "owner").unwrap_or_default(),
+                json::number_field(body, "seconds").unwrap_or(60) as i64,
+                now,
+            )?;
+            Ok(format!("{{\"leased\":{},\"task_id\":{}}}", leased, json::quote(&id)))
+        }
+        "transition" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            let error = json::key_field(body, "error");
+            transition(db, &id, &json::key_field(body, "state").unwrap_or_default(), error.as_deref(), now)?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&id)))
+        }
+        "attempts" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            attempts(db, &id, now)?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&id)))
+        }
+        "checkpoint" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            checkpoint(db, &id, &json::key_field(body, "checkpoint").unwrap_or_default(), now)?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&id)))
+        }
+        "complete" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            complete(db, &id, &json::key_field(body, "result").unwrap_or_default(), now)?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&id)))
+        }
+        "fail" => {
+            let id = json::key_field(body, "id").unwrap_or_default();
+            fail(
+                db,
+                &id,
+                &json::key_field(body, "error").unwrap_or_default(),
+                &json::key_field(body, "state").unwrap_or_else(|| "Failed".to_string()),
+                now,
+            )?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&id)))
+        }
+        "step" => {
+            let task_id = json::key_field(body, "task_id").unwrap_or_default();
+            let output = json::key_field(body, "output");
+            let error = json::key_field(body, "error");
+            add_step(
+                db,
+                &task_id,
+                json::number_field(body, "seq").unwrap_or(0) as i64,
+                &json::key_field(body, "name").unwrap_or_default(),
+                &json::key_field(body, "state").unwrap_or_default(),
+                output.as_deref(),
+                error.as_deref(),
+                now,
+            )?;
+            Ok(format!("{{\"task_id\":{}}}", json::quote(&task_id)))
+        }
+        "recover" => {
+            let single = json::bool_field(body, "assume_single_runner").unwrap_or(true);
+            let recovered = recover(db, single, now)?;
+            let items: Vec<String> = recovered.iter().map(|task| task.summary()).collect();
+            Ok(format!("{{\"recovered\":{},\"tasks\":[{}]}}", items.len(), items.join(",")))
+        }
+        "cancel" => Ok(strip_envelope(&tool_cancel(db, &json::key_field(body, "id").unwrap_or_default(), now))),
+        "resolve" => {
+            let note = json::key_field(body, "note");
+            Ok(strip_envelope(&tool_resolve(
+                db,
+                &json::key_field(body, "id").unwrap_or_default(),
+                &json::key_field(body, "decision").unwrap_or_default(),
+                note.as_deref(),
+                now,
+            )))
+        }
+        other => Err(format!("{} is not a task write this store knows", other)),
+    }
+}
+
+/// The tool answers carry the `{"ok":…,"data":…}` envelope because that is what a tool answers with. A write route hands
+/// back the data alone, so the door's caller reads one envelope rather than two.
+fn strip_envelope(answer: &str) -> String {
+    match answer.find("\"data\":") {
+        Some(at) => {
+            let rest = &answer[at + 7..];
+            rest.strip_suffix('}').unwrap_or(rest).to_string()
+        }
+        None => answer.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,6 +867,132 @@ mod tests {
                 );
             }
         }
+    }
+
+    const T0: &str = "2026-12-31T01:00:00+00:00";
+
+    #[test]
+    fn a_task_is_written_before_it_runs_and_a_repeat_key_finds_the_original() {
+        let db = a_database("write-create");
+        let task = create(&db, "shell.run", "{\"command\":\"dir\"}", "", 60, "", 3, "Pending", T0).expect("a task");
+        assert!(task.id.starts_with("task-") && task.id.len() == 21, "{}", task.id);
+        assert_eq!(task.state, "Pending");
+        assert_eq!(task.tool, "shell.run");
+        assert_eq!(task.created_at, T0);
+
+        let first = create(&db, "shell.run", "{}", "the-key", 60, "", 3, "Pending", T0).expect("a task");
+        let again = create(&db, "shell.run", "{}", "the-key", 60, "", 3, "Pending", T0).expect("the same task");
+        assert_eq!(first.id, again.id, "a repeat with the same key is the same task, not a second one");
+        assert_eq!(list(&db, 10).unwrap().len(), 2, "the repeat wrote nothing");
+    }
+
+    #[test]
+    fn a_task_needs_a_tool_and_a_state_this_store_knows() {
+        let db = a_database("write-refusals");
+        assert!(create(&db, "  ", "{}", "", 60, "", 3, "Pending", T0).is_err());
+        assert!(create(&db, "shell.run", "{}", "", 60, "", 3, "Finished", T0).is_err());
+        assert!(list(&db, 10).unwrap().is_empty(), "a refused task wrote nothing");
+    }
+
+    #[test]
+    fn a_lease_stops_a_second_runner_and_lets_the_same_one_back_in() {
+        let db = a_database("write-lease");
+        let task = create(&db, "shell.run", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+        assert!(lease(&db, &task.id, "runner-a", 60, T0).unwrap(), "the first runner takes it");
+        assert!(!lease(&db, &task.id, "runner-b", 60, T0).unwrap(), "a second runner does not");
+        assert!(lease(&db, &task.id, "runner-a", 60, T0).unwrap(), "the same runner can renew");
+        // An expired lease can be taken by anyone: a lease exists to stop two runners, not to lock out the next process.
+        let later = "2026-12-31T05:00:00+00:00";
+        assert!(lease(&db, &task.id, "runner-b", 60, later).unwrap());
+    }
+
+    #[test]
+    fn the_transitions_write_the_times_the_host_reads() {
+        let db = a_database("write-transitions");
+        let task = create(&db, "shell.run", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+        lease(&db, &task.id, "runner-a", 60, T0).unwrap();
+        attempts(&db, &task.id, T0).unwrap();
+        transition(&db, &task.id, "running", None, T0).unwrap();
+        let running = one(&db, &task.id).unwrap().unwrap();
+        assert_eq!(running.state, "Running", "a lowercase state is the same state");
+        assert_eq!(running.attempts, 1);
+
+        checkpoint(&db, &task.id, "{\"phase\":\"started\"}", T0).unwrap();
+        complete(&db, &task.id, "{\"ok\":true}", T0).unwrap();
+        let done = one(&db, &task.id).unwrap().unwrap();
+        assert_eq!(done.state, "Completed");
+        assert_eq!(done.finished_at.as_deref(), Some(T0));
+        assert_eq!(done.checkpoint.as_deref(), Some("{\"phase\":\"started\"}"));
+
+        let other = create(&db, "shell.run", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+        fail(&db, &other.id, "the client hung up", "Unknown", T0).unwrap();
+        let unknown = one(&db, &other.id).unwrap().unwrap();
+        assert_eq!(unknown.state, "Unknown");
+        assert_eq!(unknown.error.as_deref(), Some("the client hung up"));
+    }
+
+    #[test]
+    fn a_step_row_carries_its_finish_time_only_when_it_has_one() {
+        let db = a_database("write-step");
+        let task = create(&db, "tasks.batch", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+        add_step(&db, &task.id, 1, "the first call", "completed", Some("{\"ok\":true}"), None, T0).unwrap();
+        add_step(&db, &task.id, 2, "the second call", "running", None, None, T0).unwrap();
+        let steps = steps(&db, &task.id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].1, "the first call");
+        let connection = db.open(false).unwrap();
+        let finished: Option<String> = connection
+            .query_row("SELECT finished_at FROM task_step WHERE task_id = ?1 AND seq = 1;", [&task.id], |row| row.get(0))
+            .unwrap();
+        assert_eq!(finished.as_deref(), Some(T0));
+        let open: Option<String> = connection
+            .query_row("SELECT finished_at FROM task_step WHERE task_id = ?1 AND seq = 2;", [&task.id], |row| row.get(0))
+            .unwrap();
+        assert!(open.is_none(), "a step that is still running has no finish time");
+    }
+
+    #[test]
+    fn a_recover_moves_a_running_task_to_unknown_and_an_unstarted_one_to_recovery_required() {
+        let db = a_database("write-recover");
+        let running = create(&db, "shell.run", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+        transition(&db, &running.id, "Running", None, T0).unwrap();
+        let pending = create(&db, "shell.run", "{}", "", 60, "", 3, "Pending", T0).expect("a task");
+
+        let recovered = recover(&db, true, "2026-12-31T06:00:00+00:00").unwrap();
+        assert_eq!(recovered.len(), 2, "both were left behind");
+        assert_eq!(one(&db, &running.id).unwrap().unwrap().state, "Unknown");
+        assert_eq!(one(&db, &pending.id).unwrap().unwrap().state, "RecoveryRequired");
+        assert!(one(&db, &running.id).unwrap().unwrap().error.unwrap().contains("may or may not have taken effect"));
+    }
+
+    #[test]
+    fn the_write_route_names_its_actions_and_refuses_one_it_does_not_know() {
+        let db = a_database("write-route");
+        let created = write(&db, "create", "{\"tool\":\"shell.run\",\"arguments_json\":\"{}\"}", T0).expect("a write");
+        let id = created.split("\"task_id\":\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        assert!(created.contains("\"state\":\"Pending\""), "{}", created);
+
+        assert!(write(&db, "transition", &format!("{{\"id\":\"{}\",\"state\":\"Running\"}}", id), T0).is_ok());
+        assert_eq!(one(&db, &id).unwrap().unwrap().state, "Running");
+        assert!(write(&db, "complete", &format!("{{\"id\":\"{}\",\"result\":\"{{\\\"ok\\\":true}}\"}}", id), T0).is_ok());
+        assert_eq!(one(&db, &id).unwrap().unwrap().state, "Completed");
+
+        // The action's name is also a field's name, which is the collision that made this reader hand back the task id.
+        assert!(write(&db, "checkpoint", &format!("{{\"id\":\"{}\",\"checkpoint\":\"{{\\\"phase\\\":\\\"started\\\"}}\"}}", id), T0).is_ok());
+        let checkpointed = one(&db, &id).unwrap().unwrap().checkpoint;
+        assert_eq!(checkpointed.as_deref(), Some("{\"phase\":\"started\"}"), "the checkpoint is the checkpoint, not the id");
+
+        let refused = write(&db, "delete-everything", "{}", T0).err().expect("a refusal");
+        assert!(refused.contains("not a task write"), "{}", refused);
+    }
+
+    #[test]
+    fn the_write_route_hands_back_the_data_and_not_a_second_envelope() {
+        let db = a_database("write-envelope");
+        a_row(&db, "task-a", "Running", T0);
+        let canceled = write(&db, "cancel", "{\"id\":\"task-a\"}", T0).expect("a write");
+        assert!(canceled.starts_with("{\"task_id\":\"task-a\""), "{}", canceled);
+        assert!(!canceled.contains("\"ok\":true"), "one envelope, not two: {}", canceled);
     }
 
     #[test]

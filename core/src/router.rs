@@ -58,6 +58,7 @@ pub const ROUTES: &[Route] = &[
     Route { method: "POST", pattern: "/m/note", name: "mobile.note" },
     // And the agent's own side of it: marking a note read, on the host's door because it is not a phone request.
     Route { method: "POST", pattern: "/core/notes/read", name: "core.notes.read" },
+    Route { method: "POST", pattern: "/core/tasks/write", name: "core.tasks.write" },
     // Sealing the phone's page for one phone: the host renders it, the core encrypts it to the key the phone registered.
     Route { method: "POST", pattern: "/core/mobile/seal", name: "core.mobile.seal" },
     // The phone's instruction, written by the core because the queue has one writer. The host keeps the session, the

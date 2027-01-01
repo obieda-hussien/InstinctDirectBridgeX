@@ -658,6 +658,18 @@ fn handle<S: Read + Write>(
                 None => reply(&mut stream, 400, "{\"error\":\"that key is not a point on P-256\"}"),
             }
         }
+        // The task store's write side. One route, because the runner's transitions are one story: a row is written before
+        // the work, leased, moved, checkpointed and finished. The action names which step, and an action this store does
+        // not know is refused rather than silently doing nothing.
+        Some("core.tasks.write") => {
+            let action = json::field(&body, "action").unwrap_or_default();
+            let db = Db::at(data_dir.join("bridge.db"));
+            let now = chat::iso8601_utc(std::time::SystemTime::now());
+            match tasks::write(&db, &action, &body, &now) {
+                Ok(data) => reply(&mut stream, 200, &format!("{{\"ok\":true,\"data\":{}}}", data)),
+                Err(refusal) => reply(&mut stream, 400, &format!("{{\"ok\":false,\"error\":{}}}", json::quote(&refusal))),
+            }
+        }
         Some("core.notes.read") => {
             let id = json::field(&body, "id").unwrap_or_default();
             let read = bridge_core::notes::mark_read(data_dir, &id, bridge_core::time::now());
