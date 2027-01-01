@@ -29,6 +29,16 @@ pub fn quote(value: &str) -> String {
 /// `field` finds the first place the quoted name appears, and that can be a *value*: a request whose action is
 /// "checkpoint" beside a field called "checkpoint" made the reader hand back the next key's value instead. A caller that
 /// cannot be sure its values never spell a field's name reads it with this.
+/// The value of a top-level string field, or None. Small and forgiving: this reads the fields this core asks for and
+/// nothing else.
+///
+/// A name that appears as a value before it appears as a key is read from the key. That is the whole point of this
+/// being the read every caller gets: a tool's content can spell any field's name, and a body whose content says "path"
+/// must not decide which file is written.
+pub fn field(body: &str, name: &str) -> Option<String> {
+    key_field(body, name).or_else(|| anywhere(body, name))
+}
+
 pub fn key_field(body: &str, name: &str) -> Option<String> {
     let key = format!("\"{}\"", name);
     let mut from = 0usize;
@@ -38,7 +48,7 @@ pub fn key_field(body: &str, name: &str) -> Option<String> {
         if rest.starts_with(':') {
             let tail = rest[1..].trim_start();
             if tail.starts_with('"') {
-                return field(&body[after - key.len()..], name);
+                return anywhere(&body[after - key.len()..], name);
             }
         }
         from = after;
@@ -46,9 +56,10 @@ pub fn key_field(body: &str, name: &str) -> Option<String> {
     None
 }
 
-/// The value of a top-level string field, or None. Small and forgiving: this reads the fields this core asks for and
-/// nothing else.
-pub fn field<'a>(body: &'a str, name: &str) -> Option<String> {
+/// The first place the quoted name appears, whether it is a key or a value. The old read, kept as the fallback for a
+/// body where the name really is only a value - which is a body this core does not send, but is not this reader's to
+/// rule out.
+fn anywhere(body: &str, name: &str) -> Option<String> {
     let key = format!("\"{}\"", name);
     let at = body.find(&key)? + key.len();
     let rest = &body[at..];
@@ -186,7 +197,13 @@ mod key_tests {
         // The bug this exists for: an action called "checkpoint" beside a field called "checkpoint". `field` found the
         // action's value first and handed back the next key's value - the task id - as the checkpoint.
         let body = r#"{"action":"checkpoint","id":"task-abc","checkpoint":"{\"phase\":\"started\"}"}"#;
-        assert_eq!(super::field(body, "checkpoint").as_deref(), Some("task-abc"), "the old read, for the record");
+        assert_eq!(super::anywhere(body, "checkpoint").as_deref(), Some("task-abc"), "the old read, for the record");
+        assert_eq!(super::field(body, "checkpoint").as_deref(), Some("{\"phase\":\"started\"}"), "and the read every caller gets");
+
+        // A tool's own content must not be able to decide which field is read: a write whose content mentions a path is
+        // still a write to the path it named.
+        let write = r#"{"path":"notes.txt","content":"{"path":"/etc/passwd"}"}"#;
+        assert_eq!(super::field(write, "path").as_deref(), Some("notes.txt"));
         assert_eq!(super::key_field(body, "checkpoint").as_deref(), Some("{\"phase\":\"started\"}"));
         assert_eq!(super::key_field(body, "id").as_deref(), Some("task-abc"));
         assert_eq!(super::key_field(body, "action").as_deref(), Some("checkpoint"));
