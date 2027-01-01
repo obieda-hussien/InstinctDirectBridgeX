@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Instinct Bridge - browser control",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets the Instinct bridge read and drive a tab, on request and under its own confirmation gate.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvWta1/iHAW41VQFez04ra3Z5Gem8DBcCl1VWKi6wDS7h2RdFBvyx63eK4r9IcjVsvHUBlM+iPcMTl4xPX0V2B8/MITj9c59qYe0yYuvhKeM3TV/S8uA37fdjWz089qiHv989D7BJKOswVvC2ZE+POKc/hmsAGgkdJzo/Qfnz/KGvSbacjzvknhUx/cuHqYtrx9eKQMqBUPyNfvXNIacU28HKmtWvJwlLkvrSqJfjSOb9CeqbDtI7pnj9jq2UTYtv0SBt14xAUIzLCp2RCXQwr1pi5IoQ4m/Gf9mtCg0+QtTIQCp7uHHw7rSZ3mG99qz+7wZEEDtXaKgs4LieqC18lQIDAQAB",
   "minimum_chrome_version": "116",
@@ -14,8 +14,7 @@
     "alarms"
   ],
   "host_permissions": [
-    "http://*/*",
-    "https://*/*"
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js",

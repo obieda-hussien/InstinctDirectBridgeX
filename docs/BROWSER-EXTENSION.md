@@ -84,8 +84,23 @@ stays on the page can still buy something, and a guess about which clicks are ha
 page's terms rather than the owner's.
 
 Refused outright, now and later: reading cookies, `chrome.history`, `chrome.bookmarks`, passwords, and anything
-in `chrome://`. The extension asks for `tabs`, `scripting`, `downloads` and host permissions for `http`/`https`
-only - no `cookies`, no `history`, no `management`.
+in `chrome://`. The extension asks for `tabs`, `scripting`, `downloads`, `nativeMessaging`, `storage` and `alarms`
+- no `cookies`, no `history`, no `management`.
+
+### Why the host permission is `<all_urls>`
+
+A picture of a tab needs `chrome.tabs.captureVisibleTab`, and Chrome refuses that call to an extension holding
+anything less than `<all_urls>` or `activeTab` - measured, not assumed: with `http://*/*` and `https://*/*` the
+call comes back "Either the '<all_urls>' or 'activeTab' permission is required", and the same call with
+`<all_urls>` returns the image. `activeTab` is granted by a click on the extension's own toolbar button, so it
+cannot cover a capture the agent asks for, and the alternative - `chrome.debugger`, which photographs any tab
+without a host permission - can also read every cookie in the profile. That is a power this product does not
+want, so the wider host permission is the smaller of the two.
+
+What it actually reaches: `file://` only if the owner separately turns on "Allow access to file URLs", which is
+off by default for an extension loaded this way; and every non-http(s) URL is refused at the bridge's own tool
+layer before a browser is asked anything, so a `chrome://` page cannot be opened or read through these tools
+whatever the manifest allows.
 
 ## The security model
 
