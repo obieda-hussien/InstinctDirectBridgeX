@@ -34,22 +34,25 @@ export component CardFace inherits Rectangle {
 /// than being cut, because in a log the clipped part is usually the reason.
 component LogRow inherits Rectangle {
     in property <Card> card;
-    height: 112px;
+    // Snug to what a two-line row actually measures - padding, label, value and a two-line note - and nothing more.
+    // The row stays a fixed height because the scroll range is arithmetic over rows and stride, and an exact range
+    // is worth more than rows that fit their own text exactly.
+    height: 94px;
     background: #111C2E;
     border-width: 1px;
     border-color: #1E3050;
     border-radius: 8px;
 
     VerticalLayout {
-        padding: 14px;
-        spacing: 6px;
+        padding: 12px;
+        spacing: 5px;
         Text { text: card.label; color: #7E93B0; font-size: 9px; font-weight: 700; letter-spacing: 0.7px; }
         Text { text: card.value; color: #E7EEF9; font-size: 15px; font-weight: 700; overflow: elide; }
         Text {
             text: card.detail;
             color: #8FA3BF;
             font-size: 11px;
-            height: 32px;
+            height: 30px;
             wrap: word-wrap;
             overflow: elide;
         }

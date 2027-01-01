@@ -232,8 +232,8 @@ fn split_columns(shell: &Shell, cards: &[Card], wide: bool) {
     shell.set_grid(!wide);
     if wide {
         shell.set_wide_cards(slint::ModelRc::new(slint::VecModel::from(cards.to_vec())));
-        shell.set_row_stride(122);
-        // A full-width row is 112px plus the 10px gap.
+        shell.set_row_stride(104);
+        // A full-width row is 94px plus the 10px gap.
         shell.set_rows(cards.len() as i32);
         return;
     }
