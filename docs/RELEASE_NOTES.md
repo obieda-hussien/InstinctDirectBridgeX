@@ -1,3 +1,27 @@
+# Release notes - v1.21.13
+
+Published 2027-01-01 as tag `v1.21.13`, cut from `main`. Supersedes v1.21.12, which stays published as it was.
+
+## What this one is for
+
+Phase 2 of the port has a window, and the runner proves it with a picture.
+
+- **`ui/` is the dashboard as a Rust program.** A crate `bridge-ui`, drawn with Slint: the window at the dashboard's own
+  size, the header with the product name and the bridge pill, the eight-tab strip, a RUNNING NOW section and the footer.
+  It asks the bridge over the same loopback admin API the WPF window asks, with the same token, so the port has no private
+  road into the product.
+- **What it says when the bridge is not there is the part that matters.** The pill reads BRIDGE NOT ANSWERING and the card
+  carries the reason, instead of an empty window that looks broken.
+- **The evidence is a frame, not a claim.** A new windows-e2e step builds the window, runs it against a live bridge on the
+  runner, and photographs it through the bridge's own `desktop.screenshot_window` tool. A frame under six thousand bytes
+  counts as blank and fails the step, because a window that never rendered screenshots "successfully" too.
+
+Nothing in the solution references `ui/`, nothing in the installer ships it, and the WPF dashboard is untouched: this is a
+second thing that runs, not a replacement. The tabs move one at a time, and the WPF one stays until they have all moved.
+
+## Measured
+
+- Host: 780 tests green.
 # Release notes - v1.21.12
 
 Published 2027-01-01 as tag `v1.21.12`, cut from `main`. Supersedes v1.21.11, which stays published as it was.

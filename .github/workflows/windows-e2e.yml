@@ -195,6 +195,48 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dash | Out-Null
           python tests/dashboard_coldstart.py "src/Bridge.Dashboard/bin/Release/net10.0-windows/InstinctBridgeXDashboard.exe" "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.dll" $dash
           if ($LASTEXITCODE -ne 0) { throw "the dashboard did not recover when the host started after it (exit $LASTEXITCODE)" }
+      - name: the phase-2 window against a live bridge, as a picture
+        shell: pwsh
+        run: |
+          # Phase 2 is a second window, not a replacement: it asks the same admin API the WPF dashboard asks, over
+          # loopback, with the same token. This builds it, runs it against a live bridge, and photographs it with the
+          # bridge's own desktop tool - so the evidence is a frame rather than "it compiles".
+          cargo build --release --manifest-path ui/Cargo.toml --locked
+          if ($LASTEXITCODE -ne 0) { throw "the phase-2 window did not build ($LASTEXITCODE)" }
+          $bin = (Resolve-Path "ui/target/release/bridge-ui.exe").Path
+          $data = Join-Path $env:RUNNER_TEMP "ui-data"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $env:BRIDGE_DataDirectory = $data
+          $env:BRIDGE_Server__Port = "8801"
+          $env:BRIDGE_Server__RequireHttps = "false"
+          $env:BRIDGE_Server__EnableDashboardApi = "true"
+          $env:BRIDGE_Mobile__Enabled = "false"
+          $out = Join-Path $env:RUNNER_TEMP "ui-bridge.out"
+          $err = Join-Path $env:RUNNER_TEMP "ui-bridge.err"
+          $hostProcess = Start-Process -FilePath "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe" -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $ui = $null
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try { if ((Invoke-RestMethod -Uri "http://127.0.0.1:8801/health" -TimeoutSec 2).status -eq "ok") { $ready = $true; break } } catch { }
+            }
+            if (-not $ready) {
+              Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
+              throw "the bridge never answered /health on 8801"
+            }
+            # The token goes in the environment, not in the command line: a command line is readable by every
+            # process on the machine, and this one is a secret.
+            $env:BRIDGE_ADMIN_TOKEN = & "src/Bridge.Server/bin/Release/net10.0-windows/InstinctBridgeX.exe" "--print-admin-token" "--data=$data"
+            $ui = Start-Process -FilePath $bin -ArgumentList "--url=http://127.0.0.1:8801" -PassThru
+            Start-Sleep -Seconds 6
+            python tests/ui_shot.py "http://127.0.0.1:8801" (Join-Path $env:RUNNER_TEMP "ui")
+            if ($LASTEXITCODE -ne 0) { throw "the phase-2 window did not photograph cleanly ($LASTEXITCODE)" }
+          } finally {
+            if ($ui -ne $null -and -not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue }
+            if (-not $hostProcess.HasExited) { Stop-Process -Id $hostProcess.Id -Force -ErrorAction SilentlyContinue }
+            Get-Content $out, $err -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -202,6 +244,7 @@ jobs:
           path: |
             ${{ runner.temp }}/dashboard
             ${{ runner.temp }}/coldstart
+            ${{ runner.temp }}/ui
           if-no-files-found: warn
 
   installer:
