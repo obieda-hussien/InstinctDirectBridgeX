@@ -266,6 +266,12 @@ public sealed class TaskStore
         var task = Get(id);
         if (task is null) return null;
 
+        if (_writes is { UsesCore: true })
+        {
+            _writes.Resolve(id, decision, note);
+            return Get(id);
+        }
+
         switch ((decision ?? "").ToLowerInvariant())
         {
             case "completed":

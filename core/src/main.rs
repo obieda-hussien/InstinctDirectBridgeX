@@ -1053,6 +1053,7 @@ fn run(
         // and the tools are there - but a task's state is this store's to say.
         name if name.starts_with("tasks.") => {
             let db = Db::at(chat.data_directory().join("bridge.db"));
+            let now = chat::iso8601_utc(std::time::SystemTime::now());
             match name {
                 "tasks.list" => {
                     let limit = json::number_field(body, "limit").map(|value| value as i64).unwrap_or(50);
@@ -1061,11 +1062,24 @@ fn run(
                 }
                 "tasks.status" => tasks::tool_status(&db, &json::field(body, "task_id").unwrap_or_default()),
                 "tasks.result" => tasks::tool_result(&db, &json::field(body, "task_id").unwrap_or_default()),
-                // The write tools are the host's until the runner's own writes move. A table with two writers loses one
-                // of them, and this port exists to remove that, not to add a second one beside the runner.
+                // The two writes an owner makes from outside the runner. They are the store's now, because the runner's
+                // own writes moved: the core is the only writer of this table, so a cancel here and a transition there
+                // cannot disagree about who won.
+                "tasks.cancel" => tasks::tool_cancel(&db, &json::key_field(body, "task_id").unwrap_or_default(), &now),
+                "tasks.resolve" => {
+                    let note = json::key_field(body, "note");
+                    tasks::tool_resolve(
+                        &db,
+                        &json::key_field(body, "task_id").unwrap_or_default(),
+                        &json::key_field(body, "decision").unwrap_or_default(),
+                        note.as_deref(),
+                        &now,
+                    )
+                }
+                // The tools that run work stay in the host: a task is a tool call, and the tools are there.
                 _ => format!(
                     "{{\"ok\":false,\"error\":{}}}",
-                    json::quote(&format!("{} is the host's until the task runner's writes move: this core reads the task store", name))
+                    json::quote(&format!("{} runs work, and the work is in the host: this core keeps the task store", name))
                 ),
             }
         }

@@ -854,6 +854,65 @@
         "error"
       ],
       "ported": true
+    },
+    {
+      "name": "tasks.cancel",
+      "summary": "Cancels a task that has not finished, and drops its lease so nothing can pick it up. A task already finished is left exactly as it was.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "task_id"
+        ]
+      },
+      "returns": [
+        "task_id",
+        "state",
+        "changed"
+      ],
+      "ported": true
+    },
+    {
+      "name": "tasks.resolve",
+      "summary": "Resolves a task whose outcome was uncertain: mark it completed, mark it failed, or explicitly allow a retry. This is the only way an Unknown task can run again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "task_id",
+          "decision"
+        ]
+      },
+      "returns": [
+        "task_id",
+        "parent_id",
+        "tool",
+        "state",
+        "attempts",
+        "max_attempts",
+        "created_at",
+        "updated_at",
+        "finished_at",
+        "checkpoint",
+        "error"
+      ],
+      "ported": true
     }
   ]
 }

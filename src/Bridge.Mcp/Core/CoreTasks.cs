@@ -106,6 +106,9 @@ public sealed class CoreTasks : ITaskWrites
             ["output"] = outputJson ?? "", ["error"] = error ?? "",
         });
 
+    public void Resolve(string id, string decision, string? note)
+        => Write("resolve", new JsonObject { ["id"] = id, ["decision"] = decision, ["note"] = note ?? "" });
+
     public IReadOnlyList<string> RecoverOrphans(bool assumeSingleRunner)
     {
         var data = Write("recover", new JsonObject

@@ -851,10 +851,14 @@ mod tests {
         // tool an agent has to learn twice, so each answer is checked against the file rather than against memory.
         let db = a_database("tool-keys");
         a_row(&db, "task-a", "Completed", "2026-12-31T01:00:00+00:00");
+        a_row(&db, "task-b", "Pending", "2026-12-31T02:00:00+00:00");
+        a_row(&db, "task-c", "Unknown", "2026-12-31T03:00:00+00:00");
         for (name, answer) in [
             ("tasks.list", tool_list(&db, 10, None)),
             ("tasks.status", tool_status(&db, "task-a")),
             ("tasks.result", tool_result(&db, "task-a")),
+            ("tasks.cancel", tool_cancel(&db, "task-b", "2026-12-31T04:00:00+00:00")),
+            ("tasks.resolve", tool_resolve(&db, "task-c", "failed", None, "2026-12-31T04:00:00+00:00")),
         ] {
             let tool = crate::registry::Tool::find(name).expect("the registry names it");
             for key in &tool.returns {

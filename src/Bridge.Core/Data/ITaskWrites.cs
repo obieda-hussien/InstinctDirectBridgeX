@@ -42,6 +42,12 @@ public interface ITaskWrites
 
     void AddStep(string taskId, int sequence, string name, string state, string? outputJson, string? error);
 
+    /// <summary>
+    /// Resolves a task whose outcome was uncertain. It is one write rather than a caller picking between complete, fail
+    /// and a raw retry: the retry resets the row, and a caller that reached the table itself would be the second writer.
+    /// </summary>
+    void Resolve(string id, string decision, string? note);
+
     /// <summary>Reconciles what a stopped process left behind, and answers with the ids it moved.</summary>
     IReadOnlyList<string> RecoverOrphans(bool assumeSingleRunner);
 }
