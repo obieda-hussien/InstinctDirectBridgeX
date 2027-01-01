@@ -188,34 +188,50 @@ def find_window(token, attempts=40):
 BLANK_BELOW_BYTES = 6000
 
 
-def capture(token, handle, name, report, extra=None, must_differ_from=None):
+def capture(token, handle, name, report, extra=None, must_differ_from=None, attempts=1, pause=0.6):
+    """One frame of the window, and - when a state was expected to change - enough patience to see it change.
+
+    A dashboard that has not repainted yet is a dashboard whose frame still matches the previous state. Reading once
+    measures the runner, not the product: on 1ee0f0d the confirmation row was already in the automation tree and the
+    frame was still the empty one, which failed a probe whose product was working. So the capture retries until the
+    frame differs, and only the last attempt is recorded: a retry that succeeded is not a failure to report.
+    """
     arguments = {"include_base64": False}
     if handle is not None:
         arguments = {"handle": handle, "include_base64": False}
         tool = "desktop.screenshot_window"
     else:
         tool = "desktop.screenshot"
-    ok, data = call(token, tool, arguments)
-    entry = {"ok": ok, "tool": tool}
-    if ok:
-        entry.update((data.get("data") or {}))
-        source = entry.get("path")
-        if source and os.path.exists(source):
-            target = os.path.join(OUT, name + ".png")
-            with open(source, "rb") as reader, open(target, "wb") as writer:
-                writer.write(reader.read())
-            entry["copied_to"] = target
-        size = int(entry.get("byteSize") or 0)
-        if size < BLANK_BELOW_BYTES:
-            ok = False
-            entry["blank"] = True
-            entry["reason"] = "blank frame: %d bytes" % size
-        elif must_differ_from is not None and entry.get("sha256") == must_differ_from:
-            ok = False
-            entry["reason"] = "identical to the previous state's frame"
-    else:
-        entry["error"] = data
-    entry["ok"] = ok
+    # Every capture that expects a change gets a few looks by default: a frame that has not repainted yet is the
+    # runner being early, not the product being wrong.
+    if must_differ_from is not None and attempts == 1:
+        attempts = 6
+    entry = {"ok": False, "tool": tool}
+    for attempt in range(max(1, attempts)):
+        ok, data = call(token, tool, arguments)
+        entry = {"ok": ok, "tool": tool}
+        if ok:
+            entry.update((data.get("data") or {}))
+            source = entry.get("path")
+            if source and os.path.exists(source):
+                target = os.path.join(OUT, name + ".png")
+                with open(source, "rb") as reader, open(target, "wb") as writer:
+                    writer.write(reader.read())
+                entry["copied_to"] = target
+            size = int(entry.get("byteSize") or 0)
+            if size < BLANK_BELOW_BYTES:
+                ok = False
+                entry["blank"] = True
+                entry["reason"] = "blank frame: %d bytes" % size
+            elif must_differ_from is not None and entry.get("sha256") == must_differ_from:
+                ok = False
+                entry["reason"] = "identical to the previous state's frame"
+        else:
+            entry["error"] = data
+        entry["ok"] = ok
+        if ok or attempt + 1 >= max(1, attempts):
+            break
+        time.sleep(pause)
     if extra:
         entry.update(extra)
     report.append(entry)
@@ -533,7 +549,7 @@ def main():
             time.sleep(0.7)
         time.sleep(1.5)
         waiting_frame = capture(token, handle, "confirmation-01-waiting", report,
-                                must_differ_from=empty_frame.get("sha256"))
+                                must_differ_from=empty_frame.get("sha256"), attempts=10, pause=0.7)
         in_tree = find_named("confirmation-probe.txt")
         confirmation["row_seen"] = bool(in_tree and waiting_frame.get("ok"))
         print(("PASS " if confirmation["row_seen"] else "FAIL ")

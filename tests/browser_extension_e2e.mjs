@@ -46,6 +46,7 @@ const page = `<!doctype html><html><head><title>Bridge e2e page</title></head><b
 <button id="off" disabled>Disabled</button>
 <input id="field" />
 <div id="echo"></div>
+<iframe id="inner" srcdoc="<p id='inside'>INSIDE-THE-FRAME</p><button id='frame-button'>Frame button</button>"></iframe>
 </main>
 <footer id="chrome-footer">FOOTER-JUNK should never be in the readable text either</footer>
 <script>document.getElementById('field').addEventListener('input', (e) => {
@@ -290,6 +291,32 @@ try {
   const disabled = await callWithApproval('browser.click', { selector: '#off', tabId });
   check('a click on a disabled element is refused with a reason',
     disabled.parsed?.ok === false && JSON.stringify(disabled.body).includes('disabled'), JSON.stringify(disabled.body).slice(0, 300));
+
+  // A page whose content is in an iframe reads as a shell until the frame is named: list them, then read inside.
+  const frames = await callTool('browser.frames', { tabId });
+  const frameRows = frames.parsed?.data?.frames ?? [];
+  check('browser.frames lists the top document and the iframe', frameRows.length >= 2,
+    JSON.stringify(frames.body).slice(0, 300));
+  const inner = frameRows.find((row) => !row.top && row.url.includes('about:srcdoc'));
+  check('the iframe has an id the other tools can take', !!inner && typeof inner.frameId === 'number',
+    JSON.stringify(frameRows).slice(0, 300));
+
+  if (inner) {
+    const insideRead = await callTool('browser.read', { tabId, frame: inner.frameId });
+    check('browser.read reads inside the frame', (insideRead.parsed?.data?.text ?? '').includes('INSIDE-THE-FRAME'),
+      JSON.stringify(insideRead.body).slice(0, 300));
+
+    const insideText = await callTool('browser.text', { tabId, frame: inner.frameId });
+    check('browser.text reads inside the frame', (insideText.parsed?.data?.text ?? '').includes('INSIDE-THE-FRAME'),
+      JSON.stringify(insideText.body).slice(0, 300));
+
+    const topRead = await callTool('browser.read', { tabId });
+    check('the top document still reads without the frame', !(topRead.parsed?.data?.text ?? '').includes('INSIDE-THE-FRAME'),
+      (topRead.parsed?.data?.text ?? '').slice(0, 200));
+
+    const frameClick = await callWithApproval('browser.click', { selector: '#frame-button', tabId, frame: inner.frameId });
+    check('a click lands inside the frame', frameClick.parsed?.ok === true, JSON.stringify(frameClick.body).slice(0, 300));
+  }
 
   const audit = await admin('/log?limit=200');
   const rows = JSON.stringify(audit.body ?? {});

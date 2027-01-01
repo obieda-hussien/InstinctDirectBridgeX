@@ -275,10 +275,36 @@ const actions = {
     return { tabId: done.id, url: done.url, title: done.title, status: done.status };
   },
 
-  async read({ tabId }) {
+  /**
+   * Every frame in the tab, with the id the other actions take.
+   *
+   * A page that keeps its content in an iframe - a checkout, a docs site, an embedded form - reads as an empty
+   * document to anything that only looks at the top frame. Chrome gives each frame an id, and `allFrames` is how a
+   * content script learns them: each frame runs the same probe and reports where it is.
+   */
+  async frames({ tabId }) {
     const id = tabId || (await activeTabId());
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: readPage });
-    return Object.assign({ tabId: id }, result.result);
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: id, allFrames: true },
+      func: () => ({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').length })
+    });
+    return {
+      tabId: id,
+      frames: results.map((entry) => ({
+        frameId: entry.frameId,
+        url: (entry.result && entry.result.url) || '',
+        title: (entry.result && entry.result.title) || '',
+        textLength: (entry.result && entry.result.text) || 0,
+        top: entry.frameId === 0
+      }))
+    };
+  },
+
+  async read({ tabId, frame }) {
+    const id = tabId || (await activeTabId());
+    const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
+    const [result] = await chrome.scripting.executeScript({ target, func: readPage });
+    return Object.assign({ tabId: id, frameId: result.frameId }, result.result);
   },
 
   /**
@@ -288,11 +314,12 @@ const actions = {
    * opens a menu somewhere else can leave this page unchanged - two very different facts that both used to read as
    * `clicked: true`. So the page is fingerprinted before and after, and the answer says which it was.
    */
-  async click({ tabId, selector }) {
+  async click({ tabId, selector, frame }) {
     const id = tabId || (await activeTabId());
-    const [before] = await chrome.scripting.executeScript({ target: { tabId: id }, func: signature });
+    const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
+    const [before] = await chrome.scripting.executeScript({ target, func: signature });
     const [result] = await chrome.scripting.executeScript({
-      target: { tabId: id },
+      target,
       func: (chosen) => {
         const element = document.querySelector(chosen);
         if (!element) return { clicked: false, reason: 'nothing on the page matches that selector' };
@@ -311,7 +338,7 @@ const actions = {
     if (!result.result || !result.result.clicked) return result.result;
     // Long enough for a click handler to run and a navigation to start, short enough not to stall the queue.
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const [after] = await chrome.scripting.executeScript({ target: { tabId: id }, func: signature });
+    const [after] = await chrome.scripting.executeScript({ target, func: signature });
     const was = before.result || {};
     const now = after.result || {};
     const changed = was.url !== now.url || was.title !== now.title || was.nodes !== now.nodes || was.text !== now.text;
@@ -331,14 +358,15 @@ const actions = {
    * page that was about to be there. This looks every 250ms until the deadline and answers with what it saw and how
    * long it took - and when the deadline passes it says so, rather than reporting a page it never saw.
    */
-  async wait({ tabId, selector, timeoutMs, visible }) {
+  async wait({ tabId, selector, timeoutMs, visible, frame }) {
     const id = tabId || (await activeTabId());
+    const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const deadline = Date.now() + Math.min(Math.max(typeof timeoutMs === 'number' ? timeoutMs : 10000, 100), 60000);
     const wanted = visible !== false;
     const started = Date.now();
     let last = null;
     while (Date.now() < deadline) {
-      const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: probe, args: [selector, wanted] });
+      const [result] = await chrome.scripting.executeScript({ target, func: probe, args: [selector, wanted] });
       last = result.result || null;
       if (last && last.found) return Object.assign({}, last, { waitedMs: Date.now() - started });
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -352,16 +380,18 @@ const actions = {
   },
 
   /** The page's readable text, without the furniture. */
-  async text({ tabId, selector }) {
+  async text({ tabId, selector, frame }) {
     const id = tabId || (await activeTabId());
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: id }, func: readableText, args: [selector || null] });
-    return Object.assign({ tabId: id }, result.result);
+    const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
+    const [result] = await chrome.scripting.executeScript({ target, func: readableText, args: [selector || null] });
+    return Object.assign({ tabId: id, frameId: result.frameId }, result.result);
   },
 
-  async type({ tabId, selector, text, submit }) {
+  async type({ tabId, selector, text, submit, frame }) {
     const id = tabId || (await activeTabId());
+    const target = typeof frame === 'number' ? { tabId: id, frameIds: [frame] } : { tabId: id };
     const [result] = await chrome.scripting.executeScript({
-      target: { tabId: id },
+      target,
       func: (chosen, value, pressEnter) => {
         const field = document.querySelector(chosen);
         if (!field) return { typed: false, reason: 'nothing on the page matches that selector' };

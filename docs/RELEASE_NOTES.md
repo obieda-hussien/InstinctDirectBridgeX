@@ -1,3 +1,30 @@
+# Release notes - v1.21.14
+
+Published 2027-01-01 as tag `v1.21.14`, cut from `main`. Supersedes v1.21.13, which stays published as it was. (1.21.13
+was cut and built and never published: its windows run failed on a probe that photographed the dashboard before it had
+repainted, not on the product. That probe is fixed here, and the checksums line it left behind stays as it is.)
+
+## What this one is for
+
+The extension can see inside frames, and the probe that photographs the dashboard waits for the picture.
+
+- **`browser.frames`.** Lists every frame in a tab with the id the other tools take, its url, its title and how much text
+  it holds, and says which one is the top document. A checkout, a docs site or an embedded form keeps its content in an
+  iframe, and until now all of it read as an empty page. Read-only.
+- **Every browser action can be aimed inside one.** `browser.read`, `browser.text`, `browser.click`, `browser.type` and
+  `browser.wait` take an optional frame id, and the answer says which frame it came from. Without one they behave exactly
+  as before, on the top document.
+- **The dashboard probe waits for the change it is looking for.** It photographed the confirmation card once and failed
+  when the frame was still the previous one - with the row already in the automation tree, which is the product working
+  and the probe reading too early. A capture that expects a change now looks again, up to six times, and only the last
+  look is recorded: a retry that succeeded is not a failure to report.
+- **Phase 2 has a window, and the runner photographs it.** The `ui/` crate is built in the windows job against a live
+  bridge and captured through the bridge's own `desktop.screenshot_window`, with a blank frame under six thousand bytes
+  counted as a failure. (It did not get to run on 1.21.13; this release is where it does.)
+
+## Measured
+
+- Host: 781 tests green.
 # Release notes - v1.21.13
 
 Published 2027-01-01 as tag `v1.21.13`, cut from `main`. Supersedes v1.21.12, which stays published as it was.

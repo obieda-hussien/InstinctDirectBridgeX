@@ -219,6 +219,41 @@ public class BrowserToolsTests : IDisposable
         Assert.Contains("waited 5000ms", refused);
     }
 
+    /// A page whose content lives in an iframe is a page that reads as empty until you look inside it. The frame id
+    /// travels on every action that can be given one, so "which document" is never guessed.
+    [Fact]
+    public async Task Frames_are_listed_and_every_action_can_be_sent_into_one()
+    {
+        var channel = new FakeChannel
+        {
+            Reply = BrowserReply.Ok(new { tabId = 7, frames = new[] { new { frameId = 0, url = "https://example.com/", title = "Example", textLength = 12, top = true } } })
+        };
+        var listed = await Tools(channel).Frames();
+        Assert.Contains("\"frameId\":0", listed);
+        Assert.Equal("frames", channel.Sent.Single().Action);
+        Assert.False(ToolCatalog.Find("browser.frames")!.Mutating);
+
+        var framed = new FakeChannel { Reply = BrowserReply.Ok(new { clicked = true, changed = true, tag = "button" }) };
+        await Tools(framed).Click("#pay", tabId: 7, frame: 3);
+        Assert.Equal(3, framed.Sent.Single().Arguments!.Value.GetProperty("frame").GetInt32());
+
+        var read = new FakeChannel { Reply = BrowserReply.Ok(new { text = "inside the frame", title = "f", url = "u" }) };
+        await Tools(read).Read(tabId: 7, frame: 2);
+        Assert.Equal(2, read.Sent.Single().Arguments!.Value.GetProperty("frame").GetInt32());
+
+        var typed = new FakeChannel { Reply = BrowserReply.Ok(new { typed = true, tag = "input" }) };
+        await Tools(typed).Type("#card", "4111", tabId: 7, frame: 4);
+        Assert.Equal(4, typed.Sent.Single().Arguments!.Value.GetProperty("frame").GetInt32());
+
+        var waited = new FakeChannel { Reply = BrowserReply.Ok(new { found = true, waitedMs = 10 }) };
+        await Tools(waited).Wait("#done", 1000, true, 7, 5);
+        Assert.Equal(5, waited.Sent.Single().Arguments!.Value.GetProperty("frame").GetInt32());
+
+        var text = new FakeChannel { Reply = BrowserReply.Ok(new { text = "frame words", source = "body" }) };
+        await Tools(text).Text(null, 7, 6);
+        Assert.Equal(6, text.Sent.Single().Arguments!.Value.GetProperty("frame").GetInt32());
+    }
+
     /// The readable text is the page's words without its furniture, and a selector that matched nothing says so rather
     /// than answering an empty string - which would read as a page with no text on it.
     [Fact]
