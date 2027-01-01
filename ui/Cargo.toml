@@ -1,0 +1,15 @@
+[package]
+name = "bridge-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Phase 2 of the port: the dashboard as a Rust program, drawn with Slint."
+
+[[bin]]
+name = "bridge-ui"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software"] }
+
+[build-dependencies]
+slint-build = "1.19"
