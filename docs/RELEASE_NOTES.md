@@ -1,27 +1,27 @@
-# Release notes - v1.21.24
+# Release notes - v1.21.25
 
-Published 2027-01-01 as tag `v1.21.24`, cut from `main`. Supersedes v1.21.23, which stays published as it was.
+Published 2027-01-01 as tag `v1.21.25`, cut from `main`. Supersedes v1.21.24, which stays published as it was.
 
 ## What this one is for
 
-The owner said a window showing an hour-old number is worse than one that admits it is stale, so the window reads
-again on its own and says when it last did.
+The Execution Log tab was the thinnest of the eight: a count and the newest line. It is now the one tab a person reads
+rather than scans, and the window has a refresh control for the moment after something changes.
 
-- **The window refreshes itself.** Every fifteen seconds it reads the bridge again and redraws the tab in front, so a
-  task that starts, a connection that drops, or a tool that appears shows up without anyone pressing anything.
-- **The read happens off the UI thread.** A slow or hanging route makes the numbers late, never the window frozen.
-  Only one read is ever out; a tick that arrives while one is still running is dropped rather than queued behind it.
-- **The footer says when the numbers were read.** `read at 13:59:38 UTC`, next to the existing line, so an old number
-  cannot be mistaken for a current one.
-- **A failed read keeps the last good numbers.** When the bridge cannot be reached the pill turns to `BRIDGE NOT
-  ANSWERING` and the footer names both times: `the bridge could not be reached at 13:59:53 UTC - these are the numbers
-  from 13:59:41 UTC`. The cards are not wiped to show the failure: the old numbers are still the best answer, and the
-  line says how old they are.
-- **The interval is a flag**, `--refresh=SECONDS`, default 15.
+- **The log is the rows, not a count.** Every row the bridge returns is a card: the time and the actor in small type,
+  the tool that ran as the value, and the decision plus its detail underneath. Refusals read as refusals, in the
+  bridge's own words, including the ones the confirmation gate stopped before anything reached the machine.
+- **The list says what it is showing.** The first card names the count and which case this is. Asking for fifty and
+  getting fifty says `the newest 50 rows; the journal may hold older ones`; getting fewer says `all 6 rows the journal
+  holds`. The endpoint reports no total, so this states which case it is rather than inventing a number.
+- **The list scrolls**, on the same scroll region the Permissions tab proved, and it stops at the last row rather than
+  past it.
+- **A refresh control in the header.** A person who has just changed something should not have to wait out the
+  fifteen-second timer. The press goes through the same read path as the timer, the footer says `reading the bridge...`
+  at once so the press is answered even when the bridge is slow, and only one read is ever out.
 
 ## Measured
 
-- Against a bridge that counts its reads and moves its running-task count: eight reads served in sixteen seconds at
-  `--refresh=5`, and the TASKS card moved from `1 running` to `7 running` on screen with no click.
-- With that bridge stopped while the window was open: the pill reads `BRIDGE NOT ANSWERING`, every card still shows
-  the values from the last read, and the footer names both times.
+- Fifty rows against a bridge that returns them: the top of the list, and the end of it with the oldest row visible.
+  Six rows in the same tab: the first card reads `all 6 rows the journal holds`.
+- The refresh control, with the timer pushed out to ten minutes so any read after the first is the press: one press,
+  one read taken by the bridge. A picture alone could not prove that, so the count is what the claim rests on.

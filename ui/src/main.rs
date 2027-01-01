@@ -414,21 +414,48 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
         Err(refusal) => vec![Card { label: "TASKS".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
 
-    // Execution log: what the bridge did, newest first, and the newest row in words.
+    // Execution log: the rows the bridge keeps, newest first, as a list a person can read down rather than a count.
+    // The endpoint returns a plain array of the newest `limit` rows and no total, so the first card says which of the
+    // two things this is: everything the journal holds, or the newest fifty of something longer.
     per_tab.push(("EXECUTION LOG".to_string(), match admin_get(&url, "/admin/log?limit=50", &token) {
         Ok(body) => {
             let rows = objects(&body);
-            let newest = rows.first().map(|row| {
-                format!("newest: {} {} {}",
-                    field(row, "actor").unwrap_or_else(|| "?".into()),
-                    field(row, "action").unwrap_or_else(|| "?".into()),
-                    field(row, "decision").unwrap_or_else(|| "".into())).trim_end().to_string()
-            }).unwrap_or_else(|| "the journal is empty".to_string());
-            vec![Card {
-                label: "EXECUTION LOG".into(),
-                value: format!("{} in the last 50", rows.len()).into(),
-                detail: newest.into(),
-            }]
+            let mut cards: Vec<Card> = Vec::new();
+            let showing = if rows.is_empty() {
+                "the journal is empty: the bridge has not recorded anything yet".to_string()
+            } else if rows.len() >= 50 {
+                format!("the newest {} rows; the journal may hold older ones", rows.len())
+            } else {
+                format!("all {} rows the journal holds", rows.len())
+            };
+            cards.push(Card {
+                label: "WHAT THIS LIST IS".into(),
+                value: format!("{} rows", rows.len()).into(),
+                detail: showing.into(),
+            });
+            for row in &rows {
+                // The time as the bridge wrote it, without the date: a journal read down a screen is read by time,
+                // and the date is the same for every row in almost every case.
+                let at = field(row, "ts")
+                    .map(|ts| ts.get(11..19).unwrap_or(ts.as_str()).to_string())
+                    .unwrap_or_else(|| "--:--:--".into());
+                let actor = field(row, "actor").unwrap_or_else(|| "?".into());
+                let action = field(row, "action").unwrap_or_else(|| "?".into());
+                let tool = field(row, "toolName").filter(|name| !name.is_empty()).unwrap_or_else(|| action.clone());
+                let mut note = field(row, "decision").unwrap_or_default();
+                let detail = field(row, "detail").unwrap_or_default();
+                if !detail.is_empty() {
+                    if !note.is_empty() { note.push_str(" - "); }
+                    note.push_str(&detail);
+                }
+                let note: String = note.chars().take(120).collect();
+                cards.push(Card {
+                    label: format!("{}  {}", at, actor).into(),
+                    value: tool.into(),
+                    detail: note.into(),
+                });
+            }
+            cards
         }
         Err(refusal) => vec![Card { label: "EXECUTION LOG".into(), value: "not reported".into(), detail: refusal.into() }],
     }));
@@ -505,6 +532,79 @@ fn snapshot(url: &str, token: &str) -> (Vec<(String, Vec<Card>)>, bool, String) 
     (per_tab, online, endpoint_line)
 }
 
+/// One read of the bridge, on a thread of its own, applied to the window when it comes back. The timer and the
+/// refresh control both come through here, so pressing refresh does exactly what the timer would have done. One read
+/// at a time: a request that arrives while one is still out is dropped rather than queued behind a slow route.
+fn start_read(
+    weak: slint::Weak<Shell>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>)>>>,
+    front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    good: std::sync::Arc<std::sync::Mutex<String>>,
+    read_url: String,
+    read_token: String,
+) {
+    if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let (fresh, online, endpoint) = snapshot(&read_url, &read_token);
+        let stamp = clock();
+        let index = front.load(std::sync::atomic::Ordering::SeqCst);
+        let _ = slint::invoke_from_event_loop(move || {
+            busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            let Some(shell) = weak.upgrade() else { return };
+            // A failed read keeps the cards the window already has. Swapping in the failure would throw away the
+            // last good numbers to say it could not get new ones, which is the wrong trade: the old numbers are
+            // still the best answer, and the line at the bottom says how old they are.
+            if online {
+                if let Ok(mut kept) = good.lock() {
+                    *kept = stamp.clone();
+                }
+                if let Ok(mut tabs) = shared.lock() {
+                    *tabs = fresh;
+                    if let Some((section, cards)) = tabs.get(index) {
+                        shell.set_section(section.clone().into());
+                        split_columns(&shell, cards);
+                    }
+                }
+                shell.set_endpoint(endpoint.into());
+            }
+            shell.set_pill(if online { "BRIDGE ONLINE".into() } else { "BRIDGE NOT ANSWERING".into() });
+            shell.set_read_at(if online {
+                format!("read at {}", stamp)
+            } else {
+                let since = good.lock().map(|kept| kept.clone()).unwrap_or_else(|_| "an earlier read".into());
+                format!("the bridge could not be reached at {} - these are the numbers from {}", stamp, since)
+            }.into());
+        });
+    });
+}
+
+/// The same read, as a callback that can be handed to a control. Each call clones the shared handles, so the timer
+/// and the refresh control are two independent callbacks over one read path.
+fn reader(
+    weak: slint::Weak<Shell>,
+    shared: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<Card>)>>>,
+    front: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    good: std::sync::Arc<std::sync::Mutex<String>>,
+    read_url: String,
+    read_token: String,
+) -> impl Fn() {
+    move || {
+        start_read(
+            weak.clone(),
+            std::sync::Arc::clone(&shared),
+            std::sync::Arc::clone(&front),
+            std::sync::Arc::clone(&busy),
+            std::sync::Arc::clone(&good),
+            read_url.clone(),
+            read_token.clone(),
+        )
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let mut url = "http://127.0.0.1:8787".to_string();
     let mut token = std::env::var("BRIDGE_ADMIN_TOKEN").unwrap_or_default();
@@ -579,56 +679,34 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // The refresh. It reads on a thread of its own and hands the result back to the UI thread, so a route that takes
     // ten seconds makes the numbers late, never the window frozen.
-    let weak = shell.as_weak();
-    let shared = std::sync::Arc::clone(&tabs);
-    let front = std::sync::Arc::clone(&current);
-    let busy = std::sync::Arc::clone(&reading);
-    let good = std::sync::Arc::clone(&last_good);
-    let read_url = url.clone();
-    let read_token = token.clone();
-    shell.on_tick(move || {
-        if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return;
+    let tick = reader(
+        shell.as_weak(),
+        std::sync::Arc::clone(&tabs),
+        std::sync::Arc::clone(&current),
+        std::sync::Arc::clone(&reading),
+        std::sync::Arc::clone(&last_good),
+        url.clone(),
+        token.clone(),
+    );
+    let refresh = reader(
+        shell.as_weak(),
+        std::sync::Arc::clone(&tabs),
+        std::sync::Arc::clone(&current),
+        std::sync::Arc::clone(&reading),
+        std::sync::Arc::clone(&last_good),
+        url.clone(),
+        token.clone(),
+    );
+    shell.on_tick(tick);
+
+    // The refresh control: a person who has just changed something should not have to wait out the timer. The footer
+    // says a read is going out, so the press is answered at once even when the bridge is slow to answer.
+    let label = shell.as_weak();
+    shell.on_refresh_now(move || {
+        if let Some(shell) = label.upgrade() {
+            shell.set_read_at("reading the bridge...".into());
         }
-        let weak = weak.clone();
-        let shared = std::sync::Arc::clone(&shared);
-        let front = std::sync::Arc::clone(&front);
-        let busy = std::sync::Arc::clone(&busy);
-        let good = std::sync::Arc::clone(&good);
-        let read_url = read_url.clone();
-        let read_token = read_token.clone();
-        std::thread::spawn(move || {
-            let (fresh, online, endpoint) = snapshot(&read_url, &read_token);
-            let stamp = clock();
-            let index = front.load(std::sync::atomic::Ordering::SeqCst);
-            let _ = slint::invoke_from_event_loop(move || {
-                busy.store(false, std::sync::atomic::Ordering::SeqCst);
-                let Some(shell) = weak.upgrade() else { return };
-                // A failed read keeps the cards the window already has. Swapping in the failure would throw away the
-                // last good numbers to say it could not get new ones, which is the wrong trade: the old numbers are
-                // still the best answer, and the line at the bottom says how old they are.
-                if online {
-                    if let Ok(mut kept) = good.lock() {
-                        *kept = stamp.clone();
-                    }
-                    if let Ok(mut tabs) = shared.lock() {
-                        *tabs = fresh;
-                        if let Some((section, cards)) = tabs.get(index) {
-                            shell.set_section(section.clone().into());
-                            split_columns(&shell, cards);
-                        }
-                    }
-                    shell.set_endpoint(endpoint.into());
-                }
-                shell.set_pill(if online { "BRIDGE ONLINE".into() } else { "BRIDGE NOT ANSWERING".into() });
-                shell.set_read_at(if online {
-                    format!("read at {}", stamp)
-                } else {
-                    let since = good.lock().map(|kept| kept.clone()).unwrap_or_else(|_| "an earlier read".into());
-                    format!("the bridge could not be reached at {} - these are the numbers from {}", stamp, since)
-                }.into());
-            });
-        });
+        refresh();
     });
     shell.run()
 }

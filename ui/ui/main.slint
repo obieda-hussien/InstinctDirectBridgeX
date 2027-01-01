@@ -58,6 +58,9 @@ export component Shell inherits Window {
     in property <duration> refresh-every: 15s;
     callback pick(int);
     callback tick();
+    // The refresh control in the header. A person who has just changed something should not have to wait out the
+    // timer, and a control that only looks like one is worse than no control.
+    callback refresh-now();
 
     width: 986px;
     height: 701px;
@@ -116,6 +119,28 @@ export component Shell inherits Window {
                     color: #8FA3BF;
                     font-size: 11px;
                     vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                Rectangle {
+                    height: 22px;
+                    width: refresh-text.width + 22px;
+                    border-radius: 11px;
+                    border-width: 1px;
+                    border-color: #2B4A78;
+                    background: transparent;
+
+                    refresh-text := Text {
+                        text: "REFRESH";
+                        color: #A9C4E8;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea { clicked => { root.refresh-now(); } }
                 }
             }
         }
