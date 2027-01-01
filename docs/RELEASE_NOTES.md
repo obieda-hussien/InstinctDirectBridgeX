@@ -1,3 +1,35 @@
+# Release notes - v1.21.6
+
+Published 2027-01-01 as tag `v1.21.6`, cut from `main`. Supersedes v1.21.5, which stays published as it was.
+
+## What this one is for
+
+A tool argument can no longer be decided by the tool's own content, the core can read the task store, and a
+delegation that cannot read the core's answer says so instead of answering from the host's copy.
+
+- **Every argument is read from the key, not from the first place the name appears.** The core's JSON reader looked for
+  the first occurrence of a quoted name anywhere in the body, and a value can spell a field's name. A call whose content
+  mentioned `path` could decide which path a tool used: the core would resolve, check and write the path named inside the
+  content instead of the one the caller sent, and the confirmation the owner sees would name the same wrong file,
+  because both reads agreed with each other. It was bounded - the pre-flight still refused anything outside the folder
+  the core owns - but a write landing on a file the agent never named is the quiet kind of wrong this product cannot
+  ship. `field` now reads from the key first and falls back to the old search only when the name never appears as a key,
+  so every existing caller keeps working and none can be steered by its own content.
+- **The door fails loudly.** When a tool asks the core and the answer cannot be read, the host used to treat that as
+  "there is no core" and answer from its own copy - which is how a phone's instruction was once consumed by the core
+  while the agent was told nothing was waiting. A configured core now means the core's answer or a sentence: an ok with
+  nothing in it, or no answer at all, is a failure the caller can see.
+- **The task store is readable from the core.** `tasks.list`, `tasks.status` and `tasks.result` read the host's own
+  table through the same settings and answer with the host's field names key for key. The registry is 37 tools.
+- **The task store's write side exists and nothing calls it yet.** One route, `/core/tasks/write`, naming its action:
+  create, lease, transition, attempts, checkpoint, complete, fail, step, recover, cancel, resolve. An action it does not
+  know is refused. The host's runner still writes, deliberately - a table with two writers loses one of them - and the
+  wiring is the next slice.
+
+202 core tests and 762 host tests pass. The reader's fix was proved against a running core: a write whose content said
+`{"path":"/tmp/pwned.txt"}` wrote `notes.txt` inside the core's own folder, with the content it was given, and nothing
+appeared at `/tmp/pwned.txt`.
+
 # Release notes - v1.21.5
 
 Published 2027-01-01 as tag `v1.21.5`, cut from `main`. Supersedes v1.21.4, which stays published as it was.
