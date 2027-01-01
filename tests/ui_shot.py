@@ -17,6 +17,7 @@ Exits 0 only when a frame was captured, it was not blank, and it showed the wind
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -65,11 +66,31 @@ def admin(path, body=None):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    code = admin("/pairing", {})
-    paired = post("/pair", {"code": code.get("code"), "client_name": "ui shot"})
-    token = paired.get("access_token")
-    if not check(bool(token), "a client token was minted for the capture", json.dumps(paired)[:200]):
-        return 1
+    # One token for every tab. The runner photographs eight tabs in a row, and minting a pairing code per capture
+    # tripped the bridge's own rate limit on the sixth (HTTP 429, run 53136244610) - the bridge was right to refuse,
+    # and the probe was wrong to ask eight times. The token is kept in the machine's temp folder, never in the
+    # artifact folder, because an artifact is downloaded by anyone who can read the run.
+    token = None
+    cache = os.path.join(tempfile.gettempdir(), "bridge-ui-shot-token")
+    if os.path.exists(cache):
+        try:
+            with open(cache, encoding="utf-8") as kept:
+                token = kept.read().strip() or None
+        except OSError:
+            token = None
+    if token:
+        print("using the token the first capture minted")
+    else:
+        code = admin("/pairing", {})
+        paired = post("/pair", {"code": code.get("code"), "client_name": "ui shot"})
+        token = paired.get("access_token")
+        if not check(bool(token), "a client token was minted for the capture", json.dumps(paired)[:200]):
+            return 1
+        try:
+            with open(cache, "w", encoding="utf-8") as kept:
+                kept.write(token)
+        except OSError:
+            pass
 
     def tool(name, arguments):
         answer = post("/tools/call", {"tool": name, "arguments": arguments}, {"authorization": "Bearer " + token})
@@ -86,8 +107,16 @@ def main():
             # The tool calls it processName; older builds of it called it process. Read both rather than failing on
             # the name of a field, which is what run 53123039814 did while the window was right there on screen.
             named = str(row.get("processName") or row.get("process") or "")
-            if PROCESS.lower() in named.lower():
-                window = row
+            title = str(row.get("title") or "")
+            if PROCESS.lower() not in named.lower():
+                continue
+            # The process owns two windows on a runner: its own, and the console host that holds its stdout. The
+            # console's title is the executable's path, and photographing it is photographing the wrong window -
+            # run 53136244610 did exactly that on its first capture. The product's window has the product's title.
+            if ".exe" in title.lower():
+                continue
+            window = row
+            if title.strip() == "Instinct Direct Bridge X":
                 break
         if window is not None:
             break
