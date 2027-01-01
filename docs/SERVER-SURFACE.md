@@ -153,7 +153,9 @@ host delegates to it rather than writing a second copy of the same store:
 
 Fourteen of the fifty-three touch the core, thirteen answered whole and one whose write moved while its read stays where
 it is composed - so thirty-nine remain untouched, and the order they move in is the order of the store behind them rather
-than the order they appear in the file. The switches moved first because each is one row with one writer, and because the
+than the order they appear in the file. That is where phase 1 stops: every route still listed above as the host's is the
+host's because its store has a second writer, or because it reads the tool catalog, and `docs/MIGRATION.md` names each one
+with the reason. The switches moved first because each is one row with one writer, and because the
 gates they turn off are the things that have to keep working while everything around them changes.
 
 The switch stays the owner's: both routes are on the admin door, which takes the dashboard's token, and a client token

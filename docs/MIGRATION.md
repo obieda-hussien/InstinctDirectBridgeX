@@ -121,6 +121,8 @@ than not answering: a wrong list reads as a complete one. The core answers none 
   not start, which is a catalog question.
 - `GET /elevation` - the read reports which tools the switch governs, which is the catalog. Its write is already the
   core's (`POST /elevation`).
+- `GET /groups`, `POST /groups/{name}` - the group list, the tools in each group, and the name a switch may name all come
+  from the catalog; the switch itself is a settings row, and the row is only half the route.
 
 **Group 2 - the state is the host's process or the operating system.** These move when the thing they read moves, and
 several are the last things in phase 3 on purpose.
@@ -144,9 +146,26 @@ and each moves as one commit with the host delegating and stopping its own write
 - Moved: `GET /chat` (the conversation, with unread read from the host's watermark), `GET /chat/file/{id}` (the bytes,
   from the row and the folder beside it), `POST /chat/read` (the watermark, written in the host's own timestamp format),
   `GET /confirmation-switch`, `POST /confirmation-switch`, `POST /elevation`.
-- Still to move: `POST /mobile/session/{id}/revoke`, `POST /mobile/token`, `POST /pairing`, `GET /grants`,
-  `POST /grants`, `POST /grants/{id}/revoke`, `GET /groups`, `POST /groups/{name}`, `POST /tunnel/auto-connect`,
-  `POST /tunnel/hostname`, `POST /tunnel/hostname/clear`.
+
+**Group 3, carried - each one has a second writer, and that is the whole reason.** A route moves when its store has one
+writer. These stores have two, because the host writes them somewhere else, and moving the route without moving that other
+write would be exactly the second writer this port exists to remove:
+
+- `GET /grants`, `POST /grants`, `POST /grants/{id}/revoke` - the gate spends a use of a live grant on every call it
+  allows (`GrantStore.TryUse` rewrites `grants.json` from the host's hot path). The file's writer is therefore the host's
+  dispatch, not a route, and it cannot move without putting an HTTP round trip in front of every gated call.
+- `POST /mobile/session/{id}/revoke`, `POST /mobile/token` - the host creates a session when a phone pairs and writes each
+  session's state key when it seals a page. The file has a writer outside these two routes, so revoking from the core
+  would be a second one. They move with the phone's pairing path, not before it.
+- `POST /pairing` - it mints the MCP client's pairing code; the host's OAuth endpoint clears that same code when it is
+  spent. Mint and redemption move together, which means they move with the OAuth door.
+- `POST /tunnel/hostname`, `POST /tunnel/hostname/clear`, `POST /tunnel/auto-connect` - they write the host's
+  `bridge.config.json` and then set the value on the host's running options object, which is what the tunnel supervisor
+  reads. A core writing the file would leave the running host holding the old value until the next restart: a switch that
+  silently does nothing. They need a reload path in the host first, and that is a change to how the host starts.
+
+So phase 1 closes with the admin door split where the one-writer rule allows it: the six group-3 routes that had no second
+writer, and these nine named here with the writer that has to move first.
 
 The OAuth door (the eight public routes in `src/Bridge.Mcp/Security/OAuthEndpoints.cs`) is not in this list: it is phase 1
 too, but it is the phone's door rather than the admin API, and its writes already go through the core's own OAuth routes.
