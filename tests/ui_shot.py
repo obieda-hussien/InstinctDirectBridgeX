@@ -80,7 +80,10 @@ def main():
     for _ in range(40):
         listed = tool("desktop.list_windows", {"visible_only": True, "title_filter": "Instinct"})
         for row in (listed.get("data") or {}).get("windows", []):
-            if PROCESS.lower() in str(row.get("process", "")).lower():
+            # The tool calls it processName; older builds of it called it process. Read both rather than failing on
+            # the name of a field, which is what run 53123039814 did while the window was right there on screen.
+            named = str(row.get("processName") or row.get("process") or "")
+            if PROCESS.lower() in named.lower():
                 window = row
                 break
         if window is not None:
