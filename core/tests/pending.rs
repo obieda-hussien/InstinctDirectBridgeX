@@ -7,7 +7,11 @@ fn a_call_that_has_to_wait_is_a_question_with_a_name() {
     let mut waiting = Waiting::new();
     let pending = waiting.ask("filesystem.write_text", "notes.txt", &Waiting::args_hash("{}"), "writes a file", 1000);
 
-    assert_eq!(pending.id, "ask-0001");
+    // A name that does not repeat after a restart: the counter starts again at one every time, and an id that names two
+    // different questions is an id whose answer can land on the wrong one.
+    assert!(pending.id.starts_with("ask-"), "{}", pending.id);
+    assert_eq!(pending.id.len(), 16, "ask- and six bytes of hex: {}", pending.id);
+    assert!(!pending.nonce.is_empty(), "a question a phone can answer carries the secret it signs");
     assert_eq!(pending.expires, 1000 + bridge_core::pending::LIFETIME_SECONDS);
     assert_eq!(waiting.list().len(), 1);
     assert_eq!(waiting.waiting(), 1);

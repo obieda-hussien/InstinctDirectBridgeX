@@ -773,10 +773,15 @@ public static class AdminEndpoints
         {
             // The card names the client, not its identifier: "a request is waiting" is not an answer to "who is asking".
             var oauth = app.Services.GetService(typeof(OAuthService)) as OAuthService;
+            // Both lists: what this host is holding, and what the core asked and wrote down. A question the owner cannot
+            // see is a write that waits for an answer he can never give.
+            var held = gate.Waiting();
+            var askedByTheCore = gate.FromStore();
+            var everything = held.Concat(askedByTheCore).OrderBy(p => p.CreatedAt).ToList();
             return Results.Json(new
             {
                 enabled = gate.IsEnabled(),
-                waiting = gate.Waiting().Select(p =>
+                waiting = everything.Select(p =>
                 {
                     var record = string.IsNullOrWhiteSpace(p.Client) ? null : oauth?.GetClient(p.Client);
                     return new
@@ -806,18 +811,41 @@ public static class AdminEndpoints
             return Results.Json(new { enabled = gate.IsEnabled(), previous });
         });
 
-        group.MapPost("/confirmations/{id}", (string id, ConfirmationGate gate, ConfirmationDecision request) =>
+        group.MapPost("/confirmations/{id}", async (string id, ConfirmationGate gate, ConfirmationDecision request) =>
         {
             var approve = request?.Decision is null || string.Equals(request.Decision, "approve", StringComparison.OrdinalIgnoreCase);
             var entry = approve ? gate.Approve(id) : gate.Decline(id);
-            if (entry is null)
-                return Results.Json(new { error = "no pending request with that id" }, statusCode: StatusCodes.Status404NotFound);
+            if (entry is not null)
+            {
+                audit.Record("dashboard", "confirmation", approve ? "granted" : "denied",
+                    toolName: entry.Tool, target: entry.Target,
+                    detail: "owner " + (approve ? "approved" : "declined") + " " + entry.Tool +
+                            (string.IsNullOrWhiteSpace(entry.Target) ? "" : " on " + entry.Target));
+                return Results.Json(new { id = entry.Id, state = entry.State });
+            }
 
-            audit.Record("dashboard", "confirmation", approve ? "granted" : "denied",
-                toolName: entry.Tool, target: entry.Target,
-                detail: "owner " + (approve ? "approved" : "declined") + " " + entry.Tool +
-                        (string.IsNullOrWhiteSpace(entry.Target) ? "" : " on " + entry.Target));
-            return Results.Json(new { id = entry.Id, state = entry.State });
+            // Not this process's to answer. If the core asked it, the answer goes to the core - and the row it wrote is
+            // what the card was drawn from, so the same words reach the same request.
+            var asked = gate.FromStore().FirstOrDefault(p => p.Id == id);
+            if (asked is not null && coreAdmin is { IsConfigured: true })
+            {
+                var answer = await coreAdmin.AnswerPendingAsync(id, approve);
+                if (!answer.Ok)
+                    return Results.Json(new { error = answer.Error ?? "the core did not take the answer" },
+                        statusCode: StatusCodes.Status502BadGateway);
+                audit.Record("dashboard", "confirmation", approve ? "granted" : "denied",
+                    toolName: asked.Tool, target: asked.Target,
+                    detail: "owner " + (approve ? "approved" : "declined") + " " + asked.Tool +
+                            (string.IsNullOrWhiteSpace(asked.Target) ? "" : " on " + asked.Target) +
+                            " (asked by the core)");
+                return Results.Json(new { id, state = approve ? "approved" : "denied" });
+            }
+            if (asked is not null)
+                return Results.Json(
+                    new { error = "that request was asked by the Rust core, which is not running: start the bridge again" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            return Results.Json(new { error = "no pending request with that id" }, statusCode: StatusCodes.Status404NotFound);
         });
 
         group.MapGet("/profile", () => Results.Json(new

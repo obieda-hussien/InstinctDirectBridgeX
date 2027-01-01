@@ -687,6 +687,14 @@ fn handle<S: Read + Write>(
                 Answer::Denied => "denied",
                 Answer::Unknown => "unknown",
             };
+            // The owner's screens read the row, so the answer is written there too. An id this core never asked about is
+            // left alone: another door's question is not this door's to settle.
+            if word != "unknown" {
+                let ledger = bridge_core::pending::Ledger::at(data_dir);
+                if let Err(refusal) = ledger.settled(&id, word) {
+                    eprintln!("bridge-core: {}", refusal);
+                }
+            }
             record(journal, &id, word);
             reply(&mut stream, 200, &format!("{{\"answer\":{}}}", json::quote(word)))
         }
@@ -884,7 +892,14 @@ fn dispatch(
                     reason: reason.clone(),
                     created: now,
                     expires: now + bridge_core::pending::LIFETIME_SECONDS,
+                    nonce: String::new(),
                 });
+            // The question is written where the owner's screens read it. A request asked through this core used to exist
+            // only in this process's memory, which meant a write could wait for an answer he could never give.
+            let ledger = bridge_core::pending::Ledger::at(&chat.data_directory());
+            if let Err(refusal) = ledger.asked(&pending) {
+                eprintln!("bridge-core: {}", refusal);
+            }
             record(journal, tool, "asked-the-owner");
             (
                 428,

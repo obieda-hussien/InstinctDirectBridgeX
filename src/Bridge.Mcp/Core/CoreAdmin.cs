@@ -74,6 +74,14 @@ public sealed class CoreAdmin
     public Task<CoreAnswer> StartAsync(CancellationToken cancellationToken = default)
         => SendAsync(HttpMethod.Post, "admin/tunnel/start", null, _commandTimeout, cancellationToken);
 
+    /// <summary>
+    /// The owner's answer to a question the core asked. The dashboard's card reads the same table the core writes, so a
+    /// request asked by a call through the core appears there - and its answer has to reach the process holding it.
+    /// </summary>
+    public Task<CoreAnswer> AnswerPendingAsync(string id, bool allow, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "core/pending/answer", new JsonObject { ["id"] = id, ["allow"] = allow },
+            _readTimeout, cancellationToken);
+
     /// <summary>Stop the tunnel, confirmed by the public address no longer answering.</summary>
     public Task<CoreAnswer> StopAsync(CancellationToken cancellationToken = default)
         => SendAsync(HttpMethod.Post, "admin/tunnel/stop", null, _commandTimeout, cancellationToken);

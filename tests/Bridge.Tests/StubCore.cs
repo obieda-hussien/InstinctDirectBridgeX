@@ -20,6 +20,9 @@ internal sealed class StubCore : IDisposable
     public string? Tool { get; private set; }
     public string? Body { get; private set; }
     public string? Token { get; private set; }
+
+    /// <summary>The path the core was asked for, so a test can say which door a call went through.</summary>
+    public string? Path { get; private set; }
     public int Calls { get; private set; }
     public string Answer { get; set; }
 
@@ -48,6 +51,7 @@ internal sealed class StubCore : IDisposable
                 Body = await reader.ReadToEndAsync();
                 Tool = JsonDocument.Parse(Body).RootElement.TryGetProperty("tool", out var tool) ? tool.GetString() : null;
                 Token = context.Request.Headers["X-Bridge-Core-Token"];
+                Path = context.Request.Url?.AbsolutePath.TrimStart('/');
                 Calls++;
                 var bytes = Encoding.UTF8.GetBytes(Answer);
                 context.Response.ContentType = "application/json";

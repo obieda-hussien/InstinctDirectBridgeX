@@ -511,6 +511,23 @@ public sealed class ConfirmationGate
         return rows;
     }
 
+    /// <summary>
+    /// Requests the table holds that this process is not holding.
+    ///
+    /// The core asks its own questions and writes them where the owner's screens read, and those rows are in the same
+    /// table. This is how the dashboard shows a question this host never asked - a write waiting for an answer the owner
+    /// could not otherwise see.
+    /// </summary>
+    public IReadOnlyList<Pending> FromStore(int limit = 20)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return Recent(limit)
+            .Where(p => string.Equals(p.State, "pending", StringComparison.Ordinal) && p.ExpiresAt > now)
+            .Where(p => !_pending.ContainsKey(p.Id))
+            .OrderBy(p => p.CreatedAt)
+            .ToList();
+    }
+
     public IReadOnlyList<Pending> Waiting()
     {
         Prune();
