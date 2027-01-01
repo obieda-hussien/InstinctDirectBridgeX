@@ -1,8 +1,9 @@
-# Release notes - v1.21.9
+# Release notes - v1.21.10
 
-Published 2027-01-01 as tag `v1.21.9`, cut from `main`. Supersedes v1.21.7, which stays published as it was. (1.21.8 was
-cut, built and not published: its windows end-to-end run failed on the intermittent below, so its work ships here with
-the fix.)
+Published 2027-01-01 as tag `v1.21.10`, cut from `main`. Supersedes v1.21.7, which stays published as it was. (1.21.8 and
+1.21.9 were cut and built and never published: their runs failed - on the seal intermittent and on two of the core's own
+tunnel tests sharing a file - so their work ships here with the fixes. Their lines in `docs/SHA256SUMS.txt` name builds
+that were never released; nothing was rewritten to hide them.)
 
 ## What this one is for
 
