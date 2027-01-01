@@ -53,6 +53,8 @@ pub const ROUTES: &[Route] = &[
     // the door asks for the dashboard's token, and a client token opens no admin route whatever its scope.
     Route { method: "GET", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch" },
     Route { method: "POST", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch.set" },
+    // The conversation the dashboard reads. Its writes have been the core's since the chat cutover; this is the read.
+    Route { method: "GET", pattern: "/admin/chat", name: "admin.chat" },
     // The administrator switch's write. Its read stays the host's for now: it composes the tool catalog and the journal's
     // last elevated call, and neither is in this core yet.
     Route { method: "POST", pattern: "/admin/elevation", name: "admin.elevation.set" },

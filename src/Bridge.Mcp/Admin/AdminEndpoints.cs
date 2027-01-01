@@ -141,8 +141,18 @@ public static class AdminEndpoints
 
         // The conversation. The dashboard writes into it and reads it; every door sees the same threads, because
         // the messages live here and not in a client.
-        group.MapGet("/chat", (string? thread, int? limit) =>
+        group.MapGet("/chat", async (string? thread, int? limit) =>
         {
+            // The core owns the messages, so it answers the read too when it came up with the host. A configured core that
+            // will not answer is a sentence the dashboard shows; the local read below is for a machine with no core, where
+            // the host is the only reader and writer there is.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var answer = await coreAdmin.ChatAsync(thread, limit);
+                if (!answer.Ok)
+                    return Results.Json(new { error = answer.Error ?? "the conversation could not be read" }, statusCode: 503);
+                return Results.Json(answer.Data);
+            }
             var messages = Bridge.Core.Data.ChatStore.Read(db, thread, limit ?? 50);
             var files = Bridge.Core.Data.ChatAttachments.ForThread(db,
                 string.IsNullOrWhiteSpace(thread) ? Bridge.Core.Data.ChatStore.DefaultThread : thread!.Trim().ToLowerInvariant());

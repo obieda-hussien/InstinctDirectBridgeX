@@ -347,6 +347,7 @@ fn handle<S: Read + Write>(
         Some(name) if name.starts_with("admin.") => {
             let context = admin::Context {
                 browser,
+                chat: &chat,
                 db: &db,
                 tunnel: supervisor,
                 data_dir,

@@ -100,6 +100,17 @@ public sealed class CoreAdmin
             new JsonObject { ["decision"] = enabled ? "on" : "off" }, _readTimeout, cancellationToken);
 
     /// <summary>
+    /// The conversation, read from the core because the core owns the messages. The dashboard's own shape comes back: the
+    /// thread, the threads with their unread counts, and the messages with their attachments.
+    /// </summary>
+    public Task<CoreAnswer> ChatAsync(string? thread, int? limit, CancellationToken cancellationToken = default)
+    {
+        var query = "admin/chat?limit=" + (limit ?? 50);
+        if (!string.IsNullOrWhiteSpace(thread)) query += "&thread=" + Uri.EscapeDataString(thread!.Trim());
+        return SendAsync(HttpMethod.Get, query, null, _readTimeout, cancellationToken);
+    }
+
+    /// <summary>
     /// The administrator switch's write. Its read is still the host's, because it composes the tool catalog and the last
     /// elevated call with the value; the value itself is the row this asks the core to write.
     /// </summary>

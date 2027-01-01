@@ -76,6 +76,7 @@ pub enum Answer {
 /// otherwise change every caller - and a route that is handed the whole machine tends to use all of it.
 pub struct Context<'a> {
     pub browser: &'a Browser,
+    pub chat: &'a crate::chat::Store,
     pub db: &'a Db,
     pub tunnel: Option<&'a Supervisor>,
     pub data_dir: &'a std::path::Path,
@@ -169,6 +170,12 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
                 Err(refusal) => Answer::Refused(refusal),
             })
         }
+        // The conversation. The core has owned the writes since the chat cutover, so the read is here too - same rows, same
+        // shape, and the unread count read from the host's own watermark key rather than kept in a second place.
+        "admin.chat" => Some(match chat_listing(context.chat, db, query) {
+            Ok(body) => Answer::Json(body),
+            Err(refusal) => Answer::Refused(refusal),
+        }),
         // The administrator switch. The dashboard's read stays in the host, because it composes the tool catalog and the
         // journal's last elevated call with the value - but the value itself is this row, and this core is now its writer.
         "admin.elevation.set" => {
@@ -181,6 +188,77 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
         }
         _ => None,
     }
+}
+
+/// The dashboard's read of the conversation, in the shape it already reads.
+///
+/// The three pieces come from three places that already exist: the messages and the threads from the core's own store, the
+/// attachments from the rows beside them, and the unread count from the host's watermark - one settings row per reader and
+/// thread, read here so the count cannot drift from the one the dashboard writes.
+fn chat_listing(chat: &crate::chat::Store, db: &Db, query: &str) -> Result<String, String> {
+    let asked = router::query_value(query, "thread").filter(|value| !value.trim().is_empty());
+    let limit = router::query_value(query, "limit").and_then(|value| value.parse::<i64>().ok()).unwrap_or(50);
+    let (room, messages) = chat.read(asked.as_deref(), limit)?;
+
+    let mut threads = Vec::new();
+    for row in chat.threads()? {
+        threads.push(format!(
+            "{{\"thread\":{},\"messages\":{},\"at\":{},\"unread\":{}}}",
+            json::quote(&row.thread),
+            row.count,
+            json::quote(&row.at),
+            unread_in(db, &row.thread)?
+        ));
+    }
+
+    let mut rendered = Vec::new();
+    for message in &messages {
+        let files: Vec<String> = chat
+            .attachments(&message.id)
+            .iter()
+            .map(|file| {
+                format!(
+                    "{{\"id\":{},\"name\":{},\"size\":{},\"mime\":{}}}",
+                    json::quote(&file.id),
+                    json::quote(&file.filename),
+                    file.byte_size,
+                    json::quote(&file.mime_type)
+                )
+            })
+            .collect();
+        rendered.push(format!(
+            "{{\"id\":{},\"author\":{},\"at\":{},\"text\":{},\"thread\":{},\"attachments\":[{}]}}",
+            json::quote(&message.id),
+            json::quote(&message.author),
+            json::quote(&message.at),
+            json::quote(&message.body),
+            json::quote(&message.thread),
+            files.join(",")
+        ));
+    }
+
+    Ok(format!(
+        "{{\"thread\":{},\"threads\":[{}],\"unread\":{},\"messages\":[{}]}}",
+        // The host answers with the thread as it was asked for, not as it is stored, and the dashboard compares the two.
+        json::quote(asked.as_deref().unwrap_or(&room)),
+        threads.join(","),
+        unread_in(db, &room)?,
+        rendered.join(",")
+    ))
+}
+
+/// What the owner has not read in one thread: the host's watermark, or everything when there is no watermark yet.
+fn unread_in(db: &Db, thread: &str) -> Result<i64, String> {
+    let key = format!("chat.read.owner.{}", thread);
+    let since = db.setting(&key)?.unwrap_or_default();
+    let connection = db.open(false)?;
+    connection
+        .query_row(
+            "SELECT count(*) FROM chat_message WHERE thread_id = ?1 AND author <> 'owner' AND created_at > ?2;",
+            rusqlite::params![thread, since],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|error| format!("the unread count could not be read: {}", error))
 }
 
 /// The settings the switches read. The host's keys, spelled the same, because the host still reads these rows on every
@@ -258,7 +336,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let _ = std::fs::create_dir_all(&folder);
         let leaked: &'static std::path::Path = Box::leak(folder.into_boxed_path());
-        Context { browser, db, tunnel, data_dir: leaked, port: 8787 }
+        // The conversation's store, on the same folder, so a route that reads it has something to read and a test that does
+        // not touch chat does not have to know it is there.
+        let chat: &'static crate::chat::Store = Box::leak(Box::new(crate::chat::Store::at(leaked.join("chat.db"))));
+        Context { browser, chat, db, tunnel, data_dir: leaked, port: 8787 }
     }
 
     /// The switch is the host's, and the host says so on the call. A core that read it out of the config file answered
@@ -501,10 +582,23 @@ mod tests {
     }
 
     #[test]
+    /// A route this core does not answer is not answered - and the ones that would answer with a shorter catalog than the
+    /// dashboard shows are named here, because a 404 is honest and a wrong list is not. These read the host's tool catalog:
+    /// the profile and the permissions the catalog is filtered by, the saved tasks it refuses, and the administrator read
+    /// that reports which tools the switch governs. Until the catalog moves, the core answers none of them.
     fn a_route_this_core_does_not_answer_is_not_answered() {
         let browser = Browser::new();
         let db = crate::db::Db::at(std::env::temp_dir().join("admin-none-test").join("bridge.db"));
-        assert!(call("admin.grants", &a_context("grants", &browser, &db, None), "").is_none());
+        let context = a_context("grants", &browser, &db, None);
+        for name in [
+            "admin.grants",
+            "admin.profile",
+            "admin.permissions",
+            "admin.saved_tasks",
+            "admin.elevation",
+        ] {
+            assert!(call(name, &context, "").is_none(), "{} was answered by a core without the catalog", name);
+        }
     }
 
     #[test]

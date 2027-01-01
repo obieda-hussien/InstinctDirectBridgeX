@@ -144,13 +144,14 @@ host delegates to it rather than writing a second copy of the same store:
 | GET | `/admin/tunnel` | the tunnel supervisor | the core |
 | POST | `/admin/tunnel/start` | the tunnel supervisor | the core |
 | POST | `/admin/tunnel/stop` | the tunnel supervisor | the core |
+| GET | `/admin/chat` | the conversation: messages, threads, unread from the host's watermark | the core |
 | GET | `/admin/confirmation-switch` | the `settings` row `confirmation.enabled` | the core |
 | POST | `/admin/confirmation-switch` | the same row | the core |
 | POST | `/admin/elevation` | the `settings` row `elevation.enabled` | the core (the write; its read composes the catalog and the journal and stays the host's) |
 
-Eleven of the fifty-three touch the core, ten answered whole and one whose write moved while its read stays where it is
-composed - so forty-two remain untouched, and the order they move in is the order of the store behind them rather than
-the order they appear in the file. The switches moved first because each is one row with one writer, and because the
+Twelve of the fifty-three touch the core, eleven answered whole and one whose write moved while its read stays where it
+is composed - so forty-one remain untouched, and the order they move in is the order of the store behind them rather
+than the order they appear in the file. The switches moved first because each is one row with one writer, and because the
 gates they turn off are the things that have to keep working while everything around them changes.
 
 The switch stays the owner's: both routes are on the admin door, which takes the dashboard's token, and a client token
