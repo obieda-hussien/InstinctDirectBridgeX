@@ -687,13 +687,31 @@ public static class AdminEndpoints
             });
         });
 
-        group.MapPost("/elevation", (ElevationGate gate, ElevationChange request) =>
+        group.MapPost("/elevation", async (ElevationGate gate, ElevationChange request) =>
         {
-            var previous = gate.Set(request?.Enabled ?? true);
+            var wanted = request?.Enabled ?? true;
+            bool previous;
+            bool enabled;
+            // The row is the core's to write when the core came up with the host, exactly as the confirmation switch is. A
+            // configured core that will not take the write is a sentence the dashboard shows rather than a quiet local
+            // write beside the core's own; with no core on the machine the host is the only writer there is.
+            if (coreAdmin is { IsConfigured: true })
+            {
+                var answer = await coreAdmin.SetElevationAsync(wanted);
+                if (!answer.Ok)
+                    return Results.Json(new { error = answer.Error ?? "the administrator switch could not be written" }, statusCode: 503);
+                enabled = answer.Data?["enabled"]?.GetValue<bool>() ?? wanted;
+                previous = answer.Data?["previous"]?.GetValue<bool>() ?? gate.IsEnabled();
+            }
+            else
+            {
+                previous = gate.Set(wanted);
+                enabled = gate.IsEnabled();
+            }
             audit.Record("dashboard", "elevation.setting", "changed",
-                detail: "elevated actions " + (request?.Enabled == true ? "enabled" : "disabled") +
+                detail: "elevated actions " + (enabled ? "enabled" : "disabled") +
                         " (was " + (previous ? "enabled" : "disabled") + ")");
-            return Results.Json(new { enabled = gate.IsEnabled(), previous });
+            return Results.Json(new { enabled, previous });
         });
 
         // The list the phone may start from. Written here, on the machine, and only here: a saved task is

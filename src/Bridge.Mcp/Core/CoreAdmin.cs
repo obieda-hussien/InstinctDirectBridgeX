@@ -100,6 +100,13 @@ public sealed class CoreAdmin
             new JsonObject { ["decision"] = enabled ? "on" : "off" }, _readTimeout, cancellationToken);
 
     /// <summary>
+    /// The administrator switch's write. Its read is still the host's, because it composes the tool catalog and the last
+    /// elevated call with the value; the value itself is the row this asks the core to write.
+    /// </summary>
+    public Task<CoreAnswer> SetElevationAsync(bool enabled, CancellationToken cancellationToken = default)
+        => SendAsync(HttpMethod.Post, "admin/elevation", new JsonObject { ["enabled"] = enabled }, _readTimeout, cancellationToken);
+
+    /// <summary>
     /// Tell the core the dashboard token it should accept, over the door that never rotates. Called when the ring rotates;
     /// a core that keeps the value it was born with would refuse every admin call five minutes later, which reads as a
     /// tunnel that cannot be read rather than a token that went stale.

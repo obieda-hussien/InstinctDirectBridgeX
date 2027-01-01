@@ -53,6 +53,9 @@ pub const ROUTES: &[Route] = &[
     // the door asks for the dashboard's token, and a client token opens no admin route whatever its scope.
     Route { method: "GET", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch" },
     Route { method: "POST", pattern: "/admin/confirmation-switch", name: "admin.confirmation_switch.set" },
+    // The administrator switch's write. Its read stays the host's for now: it composes the tool catalog and the journal's
+    // last elevated call, and neither is in this core yet.
+    Route { method: "POST", pattern: "/admin/elevation", name: "admin.elevation.set" },
     // The phone's own pages: the pairing page a phone opens before it has a session, and the files that make it an app
     // on a phone screen. The host's paths, so the link the dashboard hands over opens the same page it opened before.
     Route { method: "GET", pattern: "/m", name: "mobile.page" },

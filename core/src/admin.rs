@@ -155,7 +155,7 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
         // The confirmation switch: whether a write waits for the owner. It was the host's setting and is now the core's to
         // write, so the row has one writer and a restart of either process cannot leave two answers. It stays owner-only:
         // the route is on the admin door, which takes the dashboard's token, and no client token opens that door.
-        "admin.confirmation_switch" => Some(match confirmation_enabled(db) {
+        "admin.confirmation_switch" => Some(match setting_enabled(db, CONFIRMATION_KEY) {
             Ok(enabled) => Answer::Json(format!("{{\"enabled\":{}}}", enabled)),
             Err(refusal) => Answer::Refused(refusal),
         }),
@@ -164,7 +164,17 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
             // body the dashboard did not send cannot leave the gate in a state nobody asked for.
             let decision = json::field(body, "decision").unwrap_or_default();
             let wanted = !decision.eq_ignore_ascii_case("off");
-            Some(match set_confirmation(db, wanted) {
+            Some(match write_switch(db, CONFIRMATION_KEY, wanted) {
+                Ok(previous) => Answer::Json(format!("{{\"enabled\":{},\"previous\":{}}}", wanted, previous)),
+                Err(refusal) => Answer::Refused(refusal),
+            })
+        }
+        // The administrator switch. The dashboard's read stays in the host, because it composes the tool catalog and the
+        // journal's last elevated call with the value - but the value itself is this row, and this core is now its writer.
+        "admin.elevation.set" => {
+            // The host's reading of the dashboard's request: no field means on, which is the default the dashboard shows.
+            let wanted = json::bool_field(body, "enabled").unwrap_or(true);
+            Some(match write_switch(db, ELEVATION_KEY, wanted) {
                 Ok(previous) => Answer::Json(format!("{{\"enabled\":{},\"previous\":{}}}", wanted, previous)),
                 Err(refusal) => Answer::Refused(refusal),
             })
@@ -173,21 +183,22 @@ pub fn route(name: &str, context: &Context, query: &str, body: &str) -> Option<A
     }
 }
 
-/// The setting the gate reads. The host's key, spelled the same, because the host still reads this row on every call it
-/// gates and two spellings would be two settings.
+/// The settings the switches read. The host's keys, spelled the same, because the host still reads these rows on every
+/// call it gates and two spellings of one setting would be two settings.
 const CONFIRMATION_KEY: &str = "confirmation.enabled";
+const ELEVATION_KEY: &str = "elevation.enabled";
 
-/// A row that was never written means the gate is on: the host reads it that way, and a switch nobody has ever touched must
-/// not be the thing that turns the gate off.
-fn confirmation_enabled(db: &Db) -> Result<bool, String> {
-    let value = db.setting(CONFIRMATION_KEY)?;
+/// A row that was never written means the switch is on: the host reads it that way, and a switch nobody has ever touched
+/// must not be the thing that turns it off.
+fn setting_enabled(db: &Db, key: &str) -> Result<bool, String> {
+    let value = db.setting(key)?;
     Ok(!matches!(value.as_deref(), Some(text) if text.eq_ignore_ascii_case("false")))
 }
 
-/// Write the switch and answer with the value it replaced, which is what the journal row quotes.
-fn set_confirmation(db: &Db, wanted: bool) -> Result<bool, String> {
-    let previous = confirmation_enabled(db)?;
-    db.set_setting(CONFIRMATION_KEY, if wanted { "true" } else { "false" })?;
+/// Write a switch and answer with the value it replaced, which is what the journal row quotes.
+fn write_switch(db: &Db, key: &str, wanted: bool) -> Result<bool, String> {
+    let previous = setting_enabled(db, key)?;
+    db.set_setting(key, if wanted { "true" } else { "false" })?;
     Ok(previous)
 }
 
@@ -444,6 +455,32 @@ mod tests {
             Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":true"), "{}", body),
             _ => panic!("the switch could not be read back"),
         }
+    }
+
+    /// The administrator switch is the second row of the same shape, and it moves for the same reason: one writer, one row,
+    /// and the host reads what the core wrote on the next call it gates.
+    #[test]
+    fn the_administrator_switch_is_written_here_and_its_read_stays_the_hosts() {
+        let browser = Browser::new();
+        let db = a_database_with_settings("elevation-write");
+        let context = a_context("elevation-write", &browser, &db, None);
+
+        // No row yet, and no field in the body: the switch is on, which is the default the dashboard shows.
+        match route("admin.elevation.set", &context, "", "{}") {
+            Some(Answer::Json(body)) => {
+                assert!(body.contains("\"enabled\":true"), "{}", body);
+                assert!(body.contains("\"previous\":true"), "{}", body);
+            }
+            _ => panic!("the administrator switch was not written"),
+        }
+        match route("admin.elevation.set", &context, "", "{\"enabled\":false}") {
+            Some(Answer::Json(body)) => assert!(body.contains("\"enabled\":false"), "{}", body),
+            _ => panic!("the administrator switch was not written off"),
+        }
+        assert_eq!(db.setting(ELEVATION_KEY).expect("a row").as_deref(), Some("false"));
+        // Its read is not answered here: the host composes it with the catalog and the journal, and a core that answered
+        // half of it would be a second implementation of the same route.
+        assert!(call("admin.elevation", &context, "").is_none());
     }
 
     /// The door's rule, asserted where it can be broken: every admin route is owner-only, and the switch is one of them. A
