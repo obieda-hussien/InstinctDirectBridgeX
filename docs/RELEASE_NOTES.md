@@ -1,3 +1,27 @@
+# Release notes - v1.21.20
+
+Published 2027-01-01 as tag `v1.21.20`, cut from `main`. Supersedes v1.21.19, which stays published as it was.
+
+## What this one is for
+
+The window can read a list that sits under a named field, which is the shape two of the bridge's own answers have.
+
+- **Pairing & Access was wrong and is now right.** `/admin/clients` answers `{"clients": [...]}`, and the window only
+  read a top-level list, so it counted the enclosing object and said "1 paired" for any bridge at all - the right
+  number on the runner by accident, the wrong number for anyone with two clients. It reads the list under the field
+  now: two paired clients read as two, and the newest is named.
+- **Chat reads the conversation.** `/admin/chat` answers `{"threads": [...], "messages": [...], "unread": n}`, and the
+  tab now reads the messages list and the unread count: how many messages, how many unread, and the newest one with
+  its author and its first sixty characters. Before this it said it was not ported, on purpose: a count that would be
+  wrong is worse than a sentence.
+
+## Measured
+
+- Captured on a Linux box against a bridge answering both shapes: Pairing & Access reading `2 paired` with
+  `newest: phone`, and Chat reading `2 messages, 1 unread` with `newest from agent: the build is green and the
+  installer is up`.
+- The windows job's own eight captures are the evidence that counts, and every tab is in them.
+
 # Release notes - v1.21.19
 
 Published 2027-01-01 as tag `v1.21.19`, cut from `main`. Supersedes v1.21.18, which stays published as it was.

@@ -161,6 +161,53 @@ fn objects(body: &str) -> Vec<String> {
     rows
 }
 
+/// The list that sits under a named field, as text, or nothing when the answer has no such list.
+///
+/// `/admin/clients` answers `{"clients": [...]}` and `/admin/chat` answers `{"threads": [...], "messages": [...]}`.
+/// Reading those with a top-level list reader finds no rows and counts the enclosing object instead, which is how the
+/// Pairing tab came to say "1 paired" for any bridge at all.
+fn array_after(body: &str, name: &str) -> Option<String> {
+    let marker = format!("\"{}\"", name);
+    let mut from = 0usize;
+    while let Some(found) = body[from..].find(&marker) {
+        let key_end = from + found + marker.len();
+        let rest = &body[key_end..];
+        let colon = rest.find(':')?;
+        let value = rest[colon + 1..].trim_start();
+        if let Some(inner) = value.strip_prefix('[') {
+            let mut depth = 1i32;
+            let mut in_string = false;
+            let mut escaped = false;
+            for (index, c) in inner.char_indices() {
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                match c {
+                    '"' => in_string = true,
+                    '[' => depth += 1,
+                    ']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(inner[..index].to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return None;
+        }
+        from = key_end;
+    }
+    None
+}
+
 /// A switch the bridge reported, or nothing when it did not report it. `Some(false)` and `None` are different answers:
 /// one is a bridge that says the transport is plain, the other is a bridge that did not say.
 fn flag(body: &str, name: &str) -> Option<bool> {
@@ -388,18 +435,37 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Chat: the conversation the bridge keeps with the person. The answer is one object holding a messages list, and
     // this window reads the object's own fields rather than guessing at a nested array it has no reader for yet.
-    per_tab.push(("CHAT".to_string(), vec![Card {
-        label: "CHAT".into(),
-        value: "not ported yet".into(),
-        detail: "this tab is still the WPF one; the port reads /admin/chat?limit=50".into(),
-    }]));
+    per_tab.push(("CHAT".to_string(), match admin_get(&url, "/admin/chat?limit=50", &token) {
+        Ok(body) => {
+            if let Some(refusal) = field(&body, "error") {
+                vec![Card { label: "CHAT".into(), value: "not readable".into(), detail: refusal.into() }]
+            } else {
+                let messages = array_after(&body, "messages").map(|list| objects(&list)).unwrap_or_default();
+                let unread = number(&body, "unread");
+                let newest = messages.first().map(|row| {
+                    let text = field(row, "text").unwrap_or_default();
+                    let shown: String = text.chars().take(60).collect();
+                    format!("newest from {}: {}", field(row, "author").unwrap_or_else(|| "?".into()), shown)
+                }).unwrap_or_else(|| "no message yet".to_string());
+                vec![Card {
+                    label: "CHAT".into(),
+                    value: match unread {
+                        Some(count) => format!("{} messages, {} unread", messages.len(), count).into(),
+                        None => format!("{} messages", messages.len()).into(),
+                    },
+                    detail: newest.into(),
+                }]
+            }
+        }
+        Err(refusal) => vec![Card { label: "CHAT".into(), value: "not reported".into(), detail: refusal.into() }],
+    }));
 
     // Pairing and access: who may act through this bridge.
     per_tab.push(("PAIRING & ACCESS".to_string(), match admin_get(&url, "/admin/clients", &token) {
         Ok(body) => {
-            let rows = objects(&body);
+            let rows = array_after(&body, "clients").map(|list| objects(&list)).unwrap_or_default();
             let newest = rows.first().map(|row| {
-                format!("newest: {}", field(row, "clientName").or_else(|| field(row, "clientId"))
+                format!("newest: {}", field(row, "name").or_else(|| field(row, "id"))
                     .unwrap_or_else(|| "an unnamed client".into()))
             }).unwrap_or_else(|| "no client has been paired".to_string());
             vec![Card {
