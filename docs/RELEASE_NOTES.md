@@ -1,15 +1,14 @@
-# Release notes - v1.21.36
+# Release notes - v1.21.37
 
-Published 2027-01-02 as tag `v1.21.36`, cut from `main`. Supersedes v1.21.35, which stays published as it was.
+Published 2027-01-02 as tag `v1.21.37`, cut from `main`. Supersedes v1.21.36, which stays published as it was.
 
 ## What this one is for
 
-The jars were fine and the classpath was the problem: a `;`-joined list handed to `kotlinc.bat` loses its quoting
-between PowerShell and cmd, so the compiler received two of the three jars as *source files* and reported
-`source entry is not a Kotlin file`.
+kotlinc refuses a wildcard in `-cp` - `java.nio.file.InvalidPathException: Illegal char <*>` - so the wildcard that
+fixed the quoting problem created a new one. Both problems have the same way out: kotlinc's own launcher already puts
+`$KOTLIN_HOME\lib\*` on the classpath, so the three kotlinx jars and the SDK's own jar are copied into that directory
+and no `-cp` is passed to kotlinc at all. `java` still gets the wildcard, which it accepts.
 
-- **One directory of jars, and a wildcard classpath.** `$work\libs\*` has no separator to lose, and the SDK's own jar
-  is built into the same directory so every compile step uses the same spelling.
-- `java` is a real executable rather than a batch file, so the run classpath keeps its `;` and says so in a comment.
-
-The conversation itself is unchanged. The run that proves it is named in the report that carries this version.
+Three runs to learn two quirks of one launcher; both are written into the job as comments so the next person does not
+pay for them again. The conversation itself is unchanged, and the run that proves it is named in the report that
+carries this version.
