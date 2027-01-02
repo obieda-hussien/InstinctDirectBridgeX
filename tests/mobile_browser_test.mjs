@@ -781,22 +781,34 @@ try {
   {
     await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => !!document.querySelector('textarea[name="text"]'), { timeout: 15000 }).catch(() => {});
-    const before = await adminGet('/admin/mobile');
-    const already = before.body?.commandsWaiting ?? 0;
-    const room = Math.max(0, 25 - already);
-    const composer = page.locator('textarea[name="text"]');
-    for (let index = 0; index < room; index++) {
-      await composer.fill('note ' + (index + 1) + ' from the cap check');
-      await page.locator('form[action="/m/command"] button[type="submit"]').click();
-      await page.waitForLoadState('domcontentloaded');
-    }
+
+    // Fill the queue through the same route the composer posts to, until the route itself refuses. The count comes from
+    // the route's own answer rather than from arithmetic on the dashboard's number, which counts what is open and not
+    // only what is waiting - the first version of this check filled 11 and believed it had filled 25.
+    const filled = await page.evaluate(async () => {
+      for (let index = 0; index < 40; index++) {
+        const form = new FormData();
+        form.set('text', 'note ' + (index + 1) + ' from the cap check');
+        const response = await fetch('/m/command', { method: 'POST', body: form, credentials: 'same-origin' });
+        const body = await response.text();
+        if (response.status === 429) { return { sent: index + 1, status: response.status, body: body }; }
+      }
+      return { sent: 40, status: 200, body: 'the queue never refused' };
+    });
+    // How many sends it took depends on what the earlier checks left waiting, so the count is asserted below, against
+    // the dashboard, rather than here against a number this check would have to guess.
+    check(filled.status === 429 && filled.sent <= 26,
+      'the queue refuses once it is full rather than growing', JSON.stringify(filled).slice(0, 240));
+
     const atCap = await adminGet('/admin/mobile');
     check((atCap.body?.commandsWaiting ?? 0) === 25,
-      'the queue filled to exactly its cap of 25', JSON.stringify(atCap.body?.commandsWaiting));
+      'the dashboard reports exactly the cap, no more and no less', JSON.stringify(atCap.body?.commandsWaiting));
 
-    // One more than the queue takes. The refusal has to arrive beside the box, not instead of the page: what he typed
-    // has to survive it, or a full queue costs him the sentence he was in the middle of writing.
+    // The refusal as the owner meets it: the real form, on the real page, with something typed in it.
+    await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!document.querySelector('textarea[name="text"]'), { timeout: 15000 }).catch(() => {});
     const refusedDraft = 'the one that does not fit';
+    const composer = page.locator('textarea[name="text"]');
     await composer.fill(refusedDraft);
     const [answered] = await Promise.all([
       page.waitForResponse((response) => response.url().includes('/m/command'), { timeout: 15000 }).catch(() => null),
@@ -806,18 +818,17 @@ try {
       const note = document.getElementById('command-refusal');
       return !!note && note.hidden === false && note.textContent.trim().length > 0;
     }, { timeout: 15000 }).catch(() => {});
-    const refusalPage = (await page.textContent('body')) || '';
-    check(answered?.status() === 429
-      && /25 are already waiting for the agent; answer one and this box will take another\./.test(refusalPage),
-      'the twenty-sixth instruction is refused with the sentence, not dropped and not a 500',
-      (answered?.status() ?? 'no response') + ' :: ' + refusalPage.replace(/\s+/g, ' ').slice(0, 200));
 
     const kept = await page.evaluate(() => ({
       url: location.pathname,
       note: (document.getElementById('command-refusal')?.textContent || '').trim(),
       draft: document.querySelector('#commands textarea[name="text"]')?.value ?? null
     }));
-    check(kept.url === '/m' && kept.draft === refusedDraft && kept.note.length > 0,
+    check(answered?.status() === 429
+      && /25 are already waiting for the agent; answer one and this box will take another\./.test(kept.note),
+      'the twenty-sixth instruction is refused with the sentence, not dropped and not a 500',
+      (answered?.status() ?? 'no response') + ' :: ' + kept.note.slice(0, 200));
+    check(kept.url === '/m' && kept.draft === refusedDraft,
       'a refused instruction keeps what he typed, in the box, with the sentence beside it',
       JSON.stringify(kept).slice(0, 240));
 
@@ -826,6 +837,7 @@ try {
       'the refused instruction is not in the queue, and nothing already waiting was lost',
       JSON.stringify(after.body?.commandsWaiting));
   }
+
 } finally {
   await browser.close();
 }
