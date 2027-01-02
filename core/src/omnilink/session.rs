@@ -115,20 +115,11 @@ impl SecureSession {
                 "peer closed the session",
             )));
         }
-        let frame_length = u32::from_be_bytes(length_bytes) as usize;
-        if frame_length < SEQUENCE_BYTES || frame_length > self.max_encrypted_frame_bytes {
-            return Err(TransportError::FrameTooLarge(format!("invalid frame length {frame_length}")));
-        }
+        let frame_length = check_frame_length(u32::from_be_bytes(length_bytes) as usize, self.max_encrypted_frame_bytes)?;
 
         let mut sequence_bytes = [0u8; 8];
         read_exact_required(&mut self.stream, &mut sequence_bytes)?;
-        let sequence = u64::from_be_bytes(sequence_bytes);
-        if sequence != self.rx_expected {
-            return Err(TransportError::Replay(format!(
-                "expected sequence {} but received {sequence}",
-                self.rx_expected
-            )));
-        }
+        let sequence = check_sequence(u64::from_be_bytes(sequence_bytes), self.rx_expected)?;
 
         let mut ciphertext = vec![0u8; frame_length - SEQUENCE_BYTES];
         read_exact_required(&mut self.stream, &mut ciphertext)?;
@@ -152,6 +143,26 @@ impl SecureSession {
     pub fn shutdown(&mut self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
+}
+
+/// The frame-length rule, apart from the socket so it can be driven with hostile numbers: a length below the sequence
+/// header is nonsense, and a length above the configured cap is the frame cap doing its job.
+pub fn check_frame_length(frame_length: usize, max_encrypted_frame_bytes: usize) -> Result<usize, TransportError> {
+    if frame_length < SEQUENCE_BYTES || frame_length > max_encrypted_frame_bytes {
+        return Err(TransportError::FrameTooLarge(format!("invalid frame length {frame_length}")));
+    }
+    Ok(frame_length)
+}
+
+/// The monotonic sequence rule, apart from the socket. Strictly the next expected value: a repeat, a gap and a value
+/// from the far future are all replays, and none of them may advance the counter.
+pub fn check_sequence(sequence: u64, expected: u64) -> Result<u64, TransportError> {
+    if sequence != expected {
+        return Err(TransportError::Replay(format!(
+            "expected sequence {expected} but received {sequence}"
+        )));
+    }
+    Ok(sequence)
 }
 
 fn read_exact_required(stream: &mut TcpStream, buffer: &mut [u8]) -> Result<(), TransportError> {

@@ -215,8 +215,18 @@ fn validate_hello(protocol_version: u32, timestamp_epoch_ms: i64, max_clock_skew
     if protocol_version != PROTOCOL_VERSION {
         return Err(format!("Unsupported transport protocol {protocol_version}"));
     }
-    let skew = (now_epoch_ms() - timestamp_epoch_ms).abs();
-    if skew > max_clock_skew_ms {
+    check_clock_skew(now_epoch_ms(), timestamp_epoch_ms, max_clock_skew_ms)
+}
+
+/// The clock-skew rule, apart from the clock so it can be driven with hostile numbers.
+///
+/// The subtraction is done in i128 because `now - timestamp` overflows i64 for a timestamp of `i64::MIN`, which a peer
+/// chooses: in a debug build that panics, and in a release build it wraps to a negative number whose absolute value is
+/// meaningless. Widening makes the comparison exact for every input a peer can send, which is the whole point of the
+/// check.
+pub fn check_clock_skew(now_epoch_ms: i64, timestamp_epoch_ms: i64, max_clock_skew_ms: i64) -> Result<(), String> {
+    let skew = (now_epoch_ms as i128 - timestamp_epoch_ms as i128).abs();
+    if skew > max_clock_skew_ms as i128 {
         return Err(format!(
             "Handshake clock skew {skew} ms exceeds {max_clock_skew_ms} ms"
         ));

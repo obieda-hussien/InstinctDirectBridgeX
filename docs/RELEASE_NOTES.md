@@ -4,8 +4,9 @@ Published 2027-01-02 as tag `v1.21.45`, cut from `main`. Supersedes v1.21.44, wh
 
 ## What this one is for
 
-The first fuzzing pass over the paths that take bytes from the other side. No fuzzing crate: a seeded generator, so a
-failure is reproducible from its seed, and invariants that are the point rather than coverage numbers.
+The fuzzing pass over the paths that take bytes from the other side, and the fix for what it found. No fuzzing crate: a
+seeded generator, so a failure is reproducible from its seed, and invariants that are the point rather than coverage
+numbers.
 
 - **The codec, from random bytes and from mutations of a valid frame.** 40,000 cases. The invariant is that it returns -
   a panic is a peer that kills the process with one frame - and that anything it accepts re-encodes and decodes again.
@@ -18,12 +19,20 @@ failure is reproducible from its seed, and invariants that are the point rather 
 - **The audit trail against a hostile peer id.** Quotes, newlines, backslashes, NUL and unicode: one JSON object per
   line, still parseable.
 
+- **The frame cap and the sequence rule**, pulled out of the socket into `check_frame_length` and `check_sequence` so
+  they can be driven with hostile numbers: 50,000 cases each, including a length of zero, a length one byte over the cap,
+  a repeated sequence, a gap and a value from the far future.
+- **The clock-skew rule**, pulled out of the handshake into `check_clock_skew`. This is where the fuzzing found something
+  real: the rule computed `(now - timestamp).abs()` in `i64`, and a hello carrying `timestampEpochMs: i64::MIN` - which a
+  peer chooses - overflows that subtraction. A debug build panics on it, and a release build wraps to a meaningless
+  number. The subtraction is now done in `i128`, so the comparison is exact for every value a peer can send. 50,000
+  generated pairs, including `i64::MIN`, `i64::MAX` and the exact boundary on both sides, agree with the exact distance.
+
 ## What this does not cover yet
 
-The session's frame header and sequence rule, and the handshake's hello validation. Both are on a socket, so fuzzing
-them needs either a test seam in the session or a socket pair in the test, and that is the next piece rather than
-something these notes pretend is done. The three adversarial paths that were named - the monotonic sequence check, the
-4 MiB frame cap and the clock-skew rejection - are therefore still implemented-but-unfuzzed after this version.
+The handshake's hello *decoding* and the encrypted-frame AEAD path are still only covered by their own tests and by the
+end-to-end harness rather than by generated input. The socket itself is not fuzzed: the rules on it are, the transport
+under it is not.
 # Release notes - v1.21.44
 
 Published 2027-01-02 as tag `v1.21.44`, cut from `main`. Supersedes v1.21.43, which stays published as it was.

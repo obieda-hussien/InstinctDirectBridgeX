@@ -284,3 +284,59 @@ fn a_hostile_peer_id_cannot_break_the_audit_trail() {
         assert!(parsed["peer"].is_string(), "the peer field survived as a string");
     }
 }
+
+#[test]
+fn frame_lengths_and_sequences_are_refused_outside_their_rules() {
+    use bridge_core::omnilink::session::{check_frame_length, check_sequence};
+
+    // The frame cap: anything above it is refused, and the boundary itself is allowed.
+    let cap = 4 * 1024 * 1024;
+    assert!(check_frame_length(8, cap).is_ok());
+    assert!(check_frame_length(cap, cap).is_ok());
+    assert!(check_frame_length(cap + 1, cap).is_err());
+    assert!(check_frame_length(0, cap).is_err());
+    assert!(check_frame_length(7, cap).is_err(), "a length below the sequence header is not a frame");
+
+    // Fuzz the numbers rather than picking a few: every value that is not the expected one must be a replay error.
+    let mut rng = Rng(0x5EED_1234_ABCD_0006);
+    for _ in 0..50_000 {
+        let length = rng.next() as usize;
+        let outcome = check_frame_length(length, cap);
+        assert_eq!(outcome.is_ok(), length >= 8 && length <= cap, "length {} was judged wrongly", length);
+
+        let expected = rng.next();
+        let sequence = if rng.below(2) == 0 { expected } else { rng.next() };
+        let outcome = check_sequence(sequence, expected);
+        assert_eq!(outcome.is_ok(), sequence == expected, "sequence {} against {} was judged wrongly", sequence, expected);
+    }
+}
+
+#[test]
+fn clock_skew_is_judged_exactly_for_every_timestamp_a_peer_can_send() {
+    use bridge_core::omnilink::handshake::check_clock_skew;
+
+    // The value that made this function exist: a timestamp of i64::MIN overflowed the subtraction. In a debug build
+    // that is a panic a peer could trigger with one hello.
+    assert!(check_clock_skew(0, i64::MIN, 1_000).is_err(), "i64::MIN was accepted");
+    assert!(check_clock_skew(0, i64::MAX, 1_000).is_err(), "i64::MAX was accepted");
+    assert!(check_clock_skew(i64::MAX, i64::MIN, i64::MAX).is_err(), "the widest gap was accepted");
+
+    // The boundary itself is allowed, and one millisecond past it is not, in both directions.
+    let now = 1_798_870_000_000i64;
+    let max = 300_000i64;
+    assert!(check_clock_skew(now, now - max, max).is_ok());
+    assert!(check_clock_skew(now, now + max, max).is_ok());
+    assert!(check_clock_skew(now, now - max - 1, max).is_err());
+    assert!(check_clock_skew(now, now + max + 1, max).is_err());
+
+    // And fuzz it: whatever the pair, the answer must match the exact distance.
+    let mut rng = Rng(0x5EED_1234_ABCD_0007);
+    for _ in 0..50_000 {
+        let now = rng.next() as i64;
+        let timestamp = if rng.below(4) == 0 { [i64::MIN, i64::MAX, 0, -1][rng.below(4)] } else { rng.next() as i64 };
+        let max = (rng.next() % 1_000_000) as i64;
+        let expected = ((now as i128 - timestamp as i128).abs()) <= max as i128;
+        assert_eq!(check_clock_skew(now, timestamp, max).is_ok(), expected,
+            "now={now} timestamp={timestamp} max={max}");
+    }
+}
