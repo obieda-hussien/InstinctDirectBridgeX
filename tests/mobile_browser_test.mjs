@@ -865,11 +865,15 @@ try {
     // Nothing goes blank and nothing claims to be fine. Each surface that cannot reach the core has to answer with a
     // sentence a person can act on, or with what its own store really holds - never an empty page and never a 200 that
     // says everything is well.
-    const pageNow = await fetch(baseUrl + '/m', { headers: admin });
-    const pageText = await pageNow.text();
-    check(pageNow.status === 503 && /core is not answering|core is not/i.test(pageText),
+    // Fetched from the paired browser, not with the admin token: /m answers a paired phone, and an unpaired request gets
+    // the pairing sentence instead - which is honest, but it is not the case this check is about.
+    const pageNow = await page.evaluate(async () => {
+      const response = await fetch('/m', { credentials: 'same-origin' });
+      return { status: response.status, text: (await response.text()).slice(0, 400) };
+    });
+    check(pageNow.status === 503 && /core is not answering|core is not/i.test(pageNow.text),
       'with the core gone the phone page answers with a sentence rather than a blank page',
-      pageNow.status + ' :: ' + pageText.replace(/\s+/g, ' ').slice(0, 160));
+      pageNow.status + ' :: ' + pageNow.text.replace(/\s+/g, ' ').slice(0, 160));
 
     const confirmationsNow = await adminGet('/admin/confirmations');
     check(confirmationsNow.status === 200 && Array.isArray(confirmationsNow.body?.waiting),
