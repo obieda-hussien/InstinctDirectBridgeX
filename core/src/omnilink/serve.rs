@@ -328,38 +328,44 @@ fn serve_one(
 
                 if !asked_our_own {
                     asked_our_own = true;
-                    let mut metadata = Vec::new();
-                    metadata.push(("origin".to_string(), "rust".to_string()));
-                    // Through the retry policy: three attempts with backoff, and a refusal from the peer is an answer,
-                    // not a reason to ask again.
-                    let breaker = std::sync::Mutex::new(crate::omnilink::reliable::CircuitBreaker::default());
-                    match crate::omnilink::reliable::retry_request(
-                        &link,
-                        &breaker,
-                        &crate::omnilink::reliable::RetryPolicy::default(),
-                        "chat.echo",
-                        "srv-1",
-                        b"ping from rust server".to_vec(),
-                        metadata,
-                        3,
-                        std::time::Duration::from_secs(10),
-                    ) {
-                        Ok(retried) => {
-                            let answer = retried.answer;
-                            if retried.attempts > 1 {
-                                println!("SERVER_REQUEST_ATTEMPTS {}", retried.attempts);
+                    // On its own thread, not in the responder. Asking from here and waiting for the answer is the exact
+                    // anti-pattern the multiplexer exists to remove: a peer that does not answer our request would stop
+                    // us answering theirs, and a client that only asks would deadlock the session in both directions.
+                    let asker = std::sync::Arc::clone(&link);
+                    std::thread::spawn(move || {
+                        let mut metadata = Vec::new();
+                        metadata.push(("origin".to_string(), "rust".to_string()));
+                        println!("TX type=REQUEST capability=chat.echo correlationId=srv-1 payload=ping from rust server");
+                        // Through the retry policy: three attempts with backoff, and a refusal from the peer is an
+                        // answer, not a reason to ask again.
+                        let breaker = std::sync::Mutex::new(crate::omnilink::reliable::CircuitBreaker::default());
+                        match crate::omnilink::reliable::retry_request(
+                            &asker,
+                            &breaker,
+                            &crate::omnilink::reliable::RetryPolicy::default(),
+                            "chat.echo",
+                            "srv-1",
+                            b"ping from rust server".to_vec(),
+                            metadata,
+                            3,
+                            std::time::Duration::from_secs(10),
+                        ) {
+                            Ok(retried) => {
+                                let answer = retried.answer;
+                                if retried.attempts > 1 {
+                                    println!("SERVER_REQUEST_ATTEMPTS {}", retried.attempts);
+                                }
+                                println!(
+                                    "RX type=Response capability={} correlationId={} payload={}",
+                                    answer.capability,
+                                    answer.correlation_id.clone().unwrap_or_default(),
+                                    String::from_utf8_lossy(&answer.payload)
+                                );
+                                println!("SERVER_REQUEST_ANSWERED");
                             }
-                            println!(
-                                "RX type=Response capability={} correlationId={} payload={}",
-                                answer.capability,
-                                answer.correlation_id.clone().unwrap_or_default(),
-                                String::from_utf8_lossy(&answer.payload)
-                            );
-                            println!("SERVER_REQUEST_ANSWERED");
+                            Err(error) => println!("CONNECTION_ERROR the peer did not answer our request: {}", error),
                         }
-                        Err(error) => println!("CONNECTION_ERROR the peer did not answer our request: {}", error),
-                    }
-                    println!("TX type=REQUEST capability=chat.echo correlationId=srv-1 payload=ping from rust server");
+                    });
                 }
             }
             // The queue closes when the reader stops, which is when the peer closed the session or the link failed.

@@ -20,6 +20,9 @@ import com.omnilink.transport.PeerTrustRecord
 import com.omnilink.transport.TransportMessage
 import com.omnilink.transport.TransportMessageType
 import com.omnilink.transport.TransportTrustLevel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -120,6 +123,13 @@ fun main(rawArgs: Array<String>) {
     // The bystander connects first and stays connected.
     val bystanderSession = OmniTcpClient.connect("127.0.0.1", port, bystanderIdentity, store(bystanderIdentity))
     val bystanderLink = OmniMultiplexedConnection(bystanderSession)
+    // A client answers what the core asks it, which is what every other harness does too. Without this the bystander
+    // is a client that only talks and never listens, and the core's own question to it would be left hanging.
+    val answering = CoroutineScope(Dispatchers.IO).launch {
+        bystanderLink.incomingRequests.collect { request ->
+            bystanderLink.respond(request, "bystander-pong".toByteArray())
+        }
+    }
     val bystanderAnswer = runBlocking {
         bystanderLink.request("desktop.status", "bystander-1".toByteArray(), correlationId = "bystander-1")
     }
@@ -172,6 +182,7 @@ fun main(rawArgs: Array<String>) {
     verify("the core reports the record removed", unpairedLine?.contains("recordRemoved=true") == true,
         "line was ${unpairedLine ?: "missing"}")
 
+    answering.cancel()
     bystanderLink.close()
     Thread.sleep(400)
     process.destroy()
