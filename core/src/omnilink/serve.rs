@@ -104,7 +104,10 @@ pub struct ConfigFile {
     #[serde(default)]
     pub port: u16,
     pub identity: IdentityConfig,
-    #[serde(default)]
+    // camelCase on the wire, as the harness writes it: without this rename the list silently defaults to empty and
+    // every client is refused as unknown, which is exactly what a working trust list looks like from the outside
+    // until you read the field name.
+    #[serde(default, rename = "trustedPeers")]
     pub trusted_peers: Vec<crate::omnilink::trust::PeerTrustRecord>,
 }
 
