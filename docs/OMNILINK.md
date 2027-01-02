@@ -83,13 +83,27 @@ Measured on the release binary, `opt-level = "z"`, LTO on:
 
 The same list the proof named, still true after folding it in:
 
-- the layers above the secure session: `OmniMultiplexedConnection` routing, `OmniReliableClient` ping/pong and
-  reconnect, `ResumableFileTransfer` chunking. The server answers one request and can issue one of its own.
+- the layers above the secure session are now in, one version each: multiplexed connections (`multiplex.rs`),
+  reliability (`reliable.rs`: retry with backoff and jitter, a circuit breaker, a heartbeat), and file transfer
+  (`transfer.rs`, the receiving half only - the core has no sender). What is still missing inside them: the transfer
+  confirmation is a function on the receiver, with no local surface in front of it yet, and nothing sends a file the
+  other way.
 - adversarial paths: the monotonic sequence check, the 4 MiB frame cap and the clock-skew rejection are implemented but
   not exercised with hostile input. No fuzzing.
 - OmniDev's policy surface: fingerprint pinning, the 16 capabilities with no wildcard, the 64 KB payload limit,
   `ConfirmationGate` on every call, and the v3.0 consent surface.
-- concurrency: one connection at a time.
+- concurrency: the listener accepts several sessions, each on its own thread, and one session carries several requests
+  at once. What is missing is any limit on how many sessions or how many requests in flight, and no backpressure above
+  the bounded request queue.
 - the capabilities in the test are test names, not bridge capabilities.
 
 Turning the listener on for a real phone is therefore a product decision with its own work, and it is the owner's.
+
+## Known hygiene problem, not fixed yet
+
+The windows job commits the dashboard pictures to `main` on every run, because the runner's rendering differs run to
+run, so the PNGs never match byte for byte. Main therefore moves after every green build, which the release gate has to
+account for: it accepts a diff that touches only paths under `docs/`, and refuses anything under `core/`, `src/`, `ui/`,
+`tests/`, `.github/` or `installer/` or any build or manifest file. The fix is to push those pictures to a
+`ci/artifacts` branch and read the comparison baseline from there, so `main` stops moving on its own. That is its own
+piece of work, deliberately not mixed into the transport slices.

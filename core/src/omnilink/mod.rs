@@ -14,6 +14,7 @@ pub mod identity;
 pub mod serve;
 pub mod multiplex;
 pub mod reliable;
+pub mod transfer;
 pub mod session;
 pub mod trust;
 

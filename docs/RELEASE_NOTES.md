@@ -1,3 +1,33 @@
+# Release notes - v1.21.42
+
+Published 2027-01-02 as tag `v1.21.42`, cut from `main`. Supersedes v1.21.41, which stays published as it was.
+
+## What this one is for
+
+The third and last of the three layers above the secure session: file transfer, and the confirmation gate the owner
+required in front of it.
+
+- **A receiver, in the wire shapes the SDK already speaks.** `core/src/omnilink/transfer.rs` answers `_transfer.open`,
+  `_transfer.chunk`, `_transfer.commit` and `_transfer.cancel`, with the same replies the SDK's `TransferProtocol.kt`
+  defines, so the SDK's own sender drives it in the proof.
+- **A file that arrives does not land.** Every byte and the whole file are checked against the manifest's SHA-256, and
+  then the commit is refused with `awaiting_confirmation`. The bytes stay a `.part` file until this machine confirms the
+  transfer locally, and only then are they renamed into the destination - a rename, never a copy, because a copy that
+  fails halfway leaves a file that looks stored.
+- **An audit trail.** Every open, chunk, commit, cancel and confirm is appended to a JSONL file with the peer, the
+  transfer id, the byte count and the outcome. A file that landed has a record of who sent it and what was decided.
+- **Off unless configured.** No `transfers` section in the config means this bridge does not accept files at all. The
+  listener a client meets today is unchanged.
+- **Names and ids cannot reach outside the destination.** The transfer id is validated and both it and the peer are
+  hashed into every path; the file name is stripped of separators and characters before use.
+
+## Proven end-to-end?
+
+This version touches the transport, so `omnilink e2e` is a gate on it, and it now runs a fourth harness: the SDK's own
+`OmniFileTransferSender` opens a transfer, sends 300 KB in chunks, commits, and is refused with `awaiting_confirmation` -
+with nothing in the destination, the bytes held as a partial of the promised size, and the decision in the audit file.
+Seven unit tests cover the gate, the offset and hash refusals, the size cap, path traversal in the id and in the file
+name, an incomplete commit, and cancel.
 # Release notes - v1.21.41
 
 Published 2027-01-02 as tag `v1.21.41`, cut from `main`. Supersedes v1.21.40, which stays published as it was.

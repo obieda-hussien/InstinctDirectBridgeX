@@ -113,6 +113,16 @@ pub struct ConfigFile {
     // expecting a ping would change the conversation the proof established. A machine that wants one asks for it.
     #[serde(default)]
     pub heartbeat: Option<HeartbeatConfig>,
+    // Where an arriving file would go, and where the record of it goes. Absent means this bridge does not accept files
+    // at all: the capability is answered with a sentence rather than by a receiver nobody asked for.
+    #[serde(default)]
+    pub transfers: Option<TransfersConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TransfersConfig {
+    pub root: String,
+    pub audit: String,
 }
 
 /// `intervalMs` and `timeoutMs` on the wire, the same two numbers the SDK's `HeartbeatPolicy` takes.
@@ -179,14 +189,29 @@ pub fn serve_config(path: &str) -> Result<(), String> {
     if let Some(policy) = heartbeat {
         println!("HEARTBEAT enabled intervalMs={} timeoutMs={}", policy.interval.as_millis(), policy.timeout.as_millis());
     }
+    let transfers = match config.transfers.as_ref() {
+        Some(where_to) => match crate::omnilink::transfer::TransferReceiver::new(
+            &where_to.root,
+            &where_to.audit,
+            crate::omnilink::transfer::TransferPolicy::default(),
+        ) {
+            Ok(receiver) => {
+                println!("TRANSFERS enabled root={} audit={}", where_to.root, where_to.audit);
+                Some(std::sync::Arc::new(receiver))
+            }
+            Err(error) => return Err(format!("the transfer directory cannot be used: {}", error)),
+        },
+        None => None,
+    };
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
                 let trust = std::sync::Arc::clone(&trust);
                 let identity = std::sync::Arc::clone(&identity);
                 let transport = std::sync::Arc::clone(&transport);
+                let transfers = transfers.as_ref().map(std::sync::Arc::clone);
                 std::thread::spawn(move || {
-                    match serve_one(stream, identity.as_ref(), trust.as_ref(), transport.as_ref(), heartbeat) {
+                    match serve_one(stream, identity.as_ref(), trust.as_ref(), transport.as_ref(), heartbeat, transfers) {
                         Ok(()) => {}
                         Err(error) => println!("CONNECTION_ERROR {}", error),
                     }
@@ -209,6 +234,7 @@ fn serve_one(
     trust: &dyn PeerTrustStore,
     config: &crate::omnilink::TransportConfig,
     heartbeat: Option<crate::omnilink::reliable::HeartbeatPolicy>,
+    transfers: Option<std::sync::Arc<crate::omnilink::transfer::TransferReceiver>>,
 ) -> Result<(), crate::omnilink::TransportError> {
     use crate::omnilink::multiplex::Multiplexed;
 
@@ -224,11 +250,39 @@ fn serve_one(
     // The heartbeat runs beside the responder, not inside it: a responder busy with one answer must not delay the ping
     // that notices the link died.
     let heartbeat_thread = heartbeat.map(|policy| crate::omnilink::reliable::spawn_heartbeat(std::sync::Arc::clone(&link), policy));
+    let peer_id = info.client_peer_id.clone();
     let responder = {
         let link = std::sync::Arc::clone(&link);
+        let transfers = transfers.clone();
         std::thread::spawn(move || {
             let mut asked_our_own = false;
             while let Ok(request) = incoming.recv() {
+                // A file transfer is answered by the receiver, which is the only part of this that writes to disk, and
+                // only into its own directory. Everything else falls through to the echo below.
+                if let Some(receiver) = transfers.as_ref() {
+                    if let Some(reply) = receiver.handle(&peer_id, &request) {
+                        let accepted = String::from_utf8_lossy(&reply).to_string();
+                        println!(
+                            "RX type=Request capability={} correlationId={} payload={} bytes",
+                            request.capability,
+                            request.correlation_id.clone().unwrap_or_default(),
+                            request.payload.len()
+                        );
+                        match link.respond(&request, reply, Vec::new()) {
+                            Ok(()) => println!(
+                                "TX type=RESPONSE capability={} correlationId={} payload={}",
+                                request.capability,
+                                request.correlation_id.clone().unwrap_or_default(),
+                                accepted
+                            ),
+                            Err(error) => {
+                                println!("CONNECTION_ERROR {}", error);
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                }
                 println!(
                     "RX type=Request capability={} correlationId={} metadata={:?} payload={}",
                     request.capability,
