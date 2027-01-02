@@ -58,8 +58,13 @@ jobs:
           # kotlinc's own launcher already has `$KOTLIN_HOME\lib\*` on its classpath, so the libraries go there: a
           # `;`-joined list loses its quoting on the way to a .bat, and kotlinc refuses a wildcard in `-cp`
           # ("Illegal char <*>"). Between them those two quirks cost three runs.
-          Copy-Item "$libs\*.jar" (Join-Path $work 'kotlinc\lib') -Force
           $classpath = "$libs\*"
+          # The compiler itself is launched through java, not through kotlinc.bat, and the compiler's own `-cp` is an
+          # explicit `;` list with no wildcard. Three quirks met here and each one cost a run: a `;` list loses its
+          # quoting on the way through a .bat, kotlinc refuses a wildcard in `-cp` ("Illegal char <*>"), and putting
+          # the jars in kotlinc\lib does not put them on the sources' classpath.
+          $compiler = Join-Path $work 'kotlinc\lib\*'
+          $sdkCp = ($libs + '\kotlinx-serialization-json-jvm-1.11.0.jar;' + $libs + '\kotlinx-serialization-core-jvm-1.11.0.jar;' + $libs + '\kotlinx-coroutines-core-jvm-1.11.0.jar')
 
           Write-Host "== the SDK at 0a0607a0"
           git clone --quiet https://github.com/obieda-hussien/OmniLinkSDK.git "$work\sdk"
@@ -75,16 +80,17 @@ jobs:
           # PowerShell hands `-flag=$value` to a native command literally, without expanding the variable, so the flag is
           # built as a string first. That cost one run.
           $pluginArg = "-Xplugin=$serializationPlugin"
-          & $kotlinc -jvm-target 17 $pluginArg -d "$work\sdk-classes" $sources
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $pluginArg -cp $sdkCp -d "$work\sdk-classes" $sources
           if ($LASTEXITCODE -ne 0) { throw "compiling the SDK's transport failed" }
           & jar cf "$libs\omni-link-transport-3.0.0.jar" -C "$work\sdk-classes" .
           if ($LASTEXITCODE -ne 0) { throw "jarring the SDK's transport failed" }
-          Copy-Item "$libs\omni-link-transport-3.0.0.jar" (Join-Path $work 'kotlinc\lib') -Force
+
 
           Write-Host "== compile the harness"
           $sdkJar = "$libs\omni-link-transport-3.0.0.jar"
           $friendArg = "-Xfriend-paths=$sdkJar"
-          & $kotlinc -jvm-target 17 $friendArg -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
+          $harnessCp = "$sdkCp;$sdkJar"
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $friendArg -cp $harnessCp -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
           if ($LASTEXITCODE -ne 0) { throw "compiling the harness failed" }
           # java is a real executable, not a batch file, so a `;`-joined classpath survives here.
           $run = "$work\classes;$classpath"
