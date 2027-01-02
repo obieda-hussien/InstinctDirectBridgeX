@@ -55,6 +55,10 @@ jobs:
             Write-Host ("jar {0} {1} bytes" -f $jar.Name, $jar.Length)
             if ($jar.Length -lt 20000) { throw "$($jar.FullName) is $($jar.Length) bytes, which is not a jar" }
           }
+          # kotlinc's own launcher already has `$KOTLIN_HOME\lib\*` on its classpath, so the libraries go there: a
+          # `;`-joined list loses its quoting on the way to a .bat, and kotlinc refuses a wildcard in `-cp`
+          # ("Illegal char <*>"). Between them those two quirks cost three runs.
+          Copy-Item "$libs\*.jar" (Join-Path $work 'kotlinc\lib') -Force
           $classpath = "$libs\*"
 
           Write-Host "== the SDK at 0a0607a0"
@@ -71,15 +75,16 @@ jobs:
           # PowerShell hands `-flag=$value` to a native command literally, without expanding the variable, so the flag is
           # built as a string first. That cost one run.
           $pluginArg = "-Xplugin=$serializationPlugin"
-          & $kotlinc -jvm-target 17 $pluginArg -cp "$classpath" -d "$work\sdk-classes" $sources
+          & $kotlinc -jvm-target 17 $pluginArg -d "$work\sdk-classes" $sources
           if ($LASTEXITCODE -ne 0) { throw "compiling the SDK's transport failed" }
-          & jar cf "$work\omni-link-transport-3.0.0.jar" -C "$work\sdk-classes" .
+          & jar cf "$libs\omni-link-transport-3.0.0.jar" -C "$work\sdk-classes" .
           if ($LASTEXITCODE -ne 0) { throw "jarring the SDK's transport failed" }
+          Copy-Item "$libs\omni-link-transport-3.0.0.jar" (Join-Path $work 'kotlinc\lib') -Force
 
           Write-Host "== compile the harness"
           $sdkJar = "$libs\omni-link-transport-3.0.0.jar"
           $friendArg = "-Xfriend-paths=$sdkJar"
-          & $kotlinc -jvm-target 17 -cp $classpath $friendArg -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
+          & $kotlinc -jvm-target 17 $friendArg -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
           if ($LASTEXITCODE -ne 0) { throw "compiling the harness failed" }
           # java is a real executable, not a batch file, so a `;`-joined classpath survives here.
           $run = "$work\classes;$classpath"
