@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -102,10 +103,10 @@ fun main(args: Array<String>) {
         }
         if (port < 0) Thread.sleep(50)
     }
-    check(port > 0) { "the core did not report a listening port" }
+    if (port <= 0) error("the core did not report a listening port")
 
     var failures = 0
-    fun check(name: String, condition: Boolean, detail: String) {
+    fun verify(name: String, condition: Boolean, detail: String) {
         if (condition) println("PASS $name") else { failures++; println("FAIL $name: $detail") }
     }
 
@@ -142,14 +143,14 @@ fun main(args: Array<String>) {
         println("[kotlin] ping answered in ${pingMs}ms")
 
         val all = answers.awaitAll()
-        check("four requests answered over one session", all.size == 4, "got ${all.size}")
+        verify("four requests answered over one session", all.size == 4, "got ${all.size}")
         markers.forEachIndexed { index, marker ->
             val body = String(all[index].payload)
-            check("answer $marker matches its own request", body.contains(marker), "answer was $body")
+            verify("answer $marker matches its own request", body.contains(marker), "answer was $body")
         }
-        check("peer request answered while ours were in flight", answeredPeer.await(), "not answered")
-        check("transport ping answered", pingMs >= 0, "no answer")
-        check("every answer came back on the same session", all.all { it.capability == "desktop.system.info" }, "a capability was mismatched")
+        verify("peer request answered while ours were in flight", answeredPeer.await(), "not answered")
+        verify("transport ping answered", pingMs >= 0, "no answer")
+        verify("every answer came back on the same session", all.all { it.capability == "desktop.system.info" }, "a capability was mismatched")
     }
 
     link.close()
