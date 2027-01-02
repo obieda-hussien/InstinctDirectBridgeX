@@ -87,6 +87,9 @@ fun main(rawArgs: Array<String>) {
         })
         // One session, one request in flight: the caps are proved by reaching them, not by reading the config.
         put("limits", buildJsonObject { put("maxSessions", 1); put("maxInFlight", 1) })
+        // 200 ms per answer, so a burst of six actually fills a queue with room for one instead of racing a responder
+        // that answers instantly. This is the core's documented test hook.
+        put("respondDelayMs", 200)
         put("trustedPeers", buildJsonArray { add(entry(firstIdentity)); add(entry(secondIdentity)) })
     }.toString())
 
@@ -163,6 +166,8 @@ fun main(rawArgs: Array<String>) {
         "$broken of ${burst.size} requests failed outright: ${burst.firstNotNullOfOrNull { it.exceptionOrNull()?.message }}")
     verify("every request ends in a message the client can read", answered + refused == burst.size,
         "answered=$answered refused=$refused")
+    verify("the in-flight cap was actually reached, and said so", refused >= 1,
+        "no request was refused: the queue was never full, so the cap was not exercised")
 
     // And the session survives the burst.
     val afterBurst = runBlocking { link.request("desktop.status", "survivor".toByteArray(), correlationId = "survivor-1") }

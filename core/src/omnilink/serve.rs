@@ -121,6 +121,11 @@ pub struct ConfigFile {
     // the machine does, and both are visible to the client that hits them.
     #[serde(default)]
     pub limits: Option<LimitsConfig>,
+    // A test hook, and named as one: how long the application takes to answer a request. With the default of zero the
+    // responder answers as soon as it can, which is what every other harness wants; a test that needs to fill the
+    // in-flight queue asks for a delay instead of racing the responder and hoping.
+    #[serde(default, rename = "respondDelayMs")]
+    pub respond_delay_ms: Option<u64>,
 }
 
 /// `maxSessions` bounds how many sessions run at once; `maxInFlight` bounds how many requests one session may have
@@ -250,7 +255,7 @@ pub fn serve_config(path: &str) -> Result<(), String> {
                 let in_flight = limits.1;
                 std::thread::spawn(move || {
                     let _counted = LiveSession(live);
-                    match serve_one(stream, identity.as_ref(), trust, transport.as_ref(), heartbeat, transfers, in_flight) {
+                    match serve_one(stream, identity.as_ref(), trust, transport.as_ref(), heartbeat, transfers, in_flight, config.respond_delay_ms.unwrap_or(0)) {
                         Ok(()) => {}
                         Err(error) => println!("CONNECTION_ERROR {}", error),
                     }
@@ -313,6 +318,7 @@ fn serve_one(
     heartbeat: Option<crate::omnilink::reliable::HeartbeatPolicy>,
     transfers: Option<std::sync::Arc<crate::omnilink::transfer::TransferReceiver>>,
     in_flight: usize,
+    respond_delay_ms: u64,
 ) -> Result<(), crate::omnilink::TransportError> {
     use crate::omnilink::multiplex::Multiplexed;
 
@@ -336,6 +342,9 @@ fn serve_one(
         std::thread::spawn(move || {
             let mut asked_our_own = false;
             while let Ok(request) = incoming.recv() {
+                if respond_delay_ms > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(respond_delay_ms));
+                }
                 // A peer asking to be forgotten. The acknowledgement goes out first, while the record still authorises
                 // this session to write, and only then is the record removed and the session closed - the same order
                 // the SDK uses, so a peer that sends unpair sees the answer rather than a dropped connection.
