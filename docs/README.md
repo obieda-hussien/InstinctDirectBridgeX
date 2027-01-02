@@ -3,6 +3,10 @@
 What is written down, and which of it is current. Thirty-seven files sat in this folder with no index, so fourteen of
 them were reachable only by guessing a filename; this page is the way in.
 
+Two subfolders hold what is not reference material: `operations/` for how to run, build, test and ship, and `decisions/`
+for why something is the way it is. A document that a build, a test, a script, the installer or a runtime path points at
+stays at the top of `docs/` where those paths expect it.
+
 ## Reference: how a part of the product works
 
 | Document | What it answers |
@@ -31,11 +35,11 @@ them were reachable only by guessing a filename; this page is the way in.
 | Document | What it answers |
 | --- | --- |
 | [INSTALL.md](INSTALL.md) | Install and first run for a non-developer on Windows 11. The installer embeds this file and serves it at `/install.md` |
-| [LOCAL-BUILD.md](LOCAL-BUILD.md) | Building and testing without CI |
+| [LOCAL-BUILD.md](operations/LOCAL-BUILD.md) | Building and testing without CI |
 | [ONE-PROMPT-INSTALL.md](ONE-PROMPT-INSTALL.md) | How far "one prompt" actually gets |
 | [UAC-TEST-PROCEDURE.md](UAC-TEST-PROCEDURE.md) | The manual procedure for the three elevated tools, which a CI runner cannot click through |
-| [WINDOWS-RUNBOOK-1.0.0.md](WINDOWS-RUNBOOK-1.0.0.md) | What still needs a real Windows machine |
-| [GOING-PUBLIC.md](GOING-PUBLIC.md) | The checklist before anything becomes public |
+| [WINDOWS-RUNBOOK-1.0.0.md](operations/WINDOWS-RUNBOOK-1.0.0.md) | What still needs a real Windows machine |
+| [GOING-PUBLIC.md](operations/GOING-PUBLIC.md) | The checklist before anything becomes public |
 | [PERFORMANCE.md](PERFORMANCE.md) | Measured memory and CPU, and what is deliberately unmeasured |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | Every version, newest first. The release script reads this file, so the heading order matters |
 
@@ -51,13 +55,13 @@ them were reachable only by guessing a filename; this page is the way in.
 
 | Document | What it answers |
 | --- | --- |
-| [OMNI-O2-ARCHITECTURE.md](OMNI-O2-ARCHITECTURE.md) | The O2 merge architecture, in prose and no code |
+| [OMNI-O2-ARCHITECTURE.md](decisions/OMNI-O2-ARCHITECTURE.md) | The O2 merge architecture, in prose and no code |
 | [OMNI-O2-COMPATIBILITY.md](OMNI-O2-COMPATIBILITY.md) | The three codebases, side by side |
 | [OMNI-O2-DECISIONS.md](OMNI-O2-DECISIONS.md) | The six decisions, on one page |
-| [TUNNEL-FLIP.md](TUNNEL-FLIP.md) | Moving the tunnel into the core |
-| [RENAME.md](RENAME.md) | Renaming the product, and what it touched |
-| [SECURITY-REVIEW-2026-12-24.md](SECURITY-REVIEW-2026-12-24.md) | A self-review of 1.10.0 and the work after it |
-| [OPENAI-TOOLS.md](OPENAI-TOOLS.md) | The OpenAI door: what it is, and what it costs |
+| [TUNNEL-FLIP.md](decisions/TUNNEL-FLIP.md) | Moving the tunnel into the core |
+| [RENAME.md](decisions/RENAME.md) | Renaming the product, and what it touched |
+| [SECURITY-REVIEW-2026-12-24.md](decisions/SECURITY-REVIEW-2026-12-24.md) | A self-review of 1.10.0 and the work after it |
+| [OPENAI-TOOLS.md](decisions/OPENAI-TOOLS.md) | The OpenAI door: what it is, and what it costs |
 
 ## Pictures, and which set is the baseline
 
