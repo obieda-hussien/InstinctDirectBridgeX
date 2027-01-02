@@ -386,6 +386,73 @@ fn handle_control(message: &TransportMessage, shared: &Arc<Shared>, events: &Syn
 mod tests {
     use super::*;
 
+    /// A peer that sends half a frame and then goes quiet.
+    ///
+    /// A half-open socket never reports an error by itself: the read blocks, and the thread that owns it waits forever.
+    /// The heartbeat is the only thing that notices, and this is the test that says so - with a policy short enough to
+    /// run in a test, the link closes within interval plus timeout and the reading thread ends with it.
+    #[test]
+    fn a_peer_that_stops_mid_frame_is_closed_by_the_heartbeat() {
+        use crate::omnilink::reliable::{spawn_heartbeat, HeartbeatPolicy};
+        use crate::omnilink::session::{SecureSession, SessionKeys};
+        use crate::omnilink::trust::{PeerTrustRecord, TransportTrustLevel};
+        use crate::omnilink::PeerRole;
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let address = listener.local_addr().expect("its address");
+        let mut client = std::net::TcpStream::connect(address).expect("a loopback connection");
+        let (server, _) = listener.accept().expect("the accepted end");
+
+        let trust = PeerTrustRecord {
+            peer_id: "quiet-peer".to_string(),
+            public_key_sha256: "00".repeat(32),
+            trust_level: TransportTrustLevel::Core,
+            inbound_capabilities: vec!["*".to_string()],
+            outbound_capabilities: vec!["*".to_string()],
+            expected_platform_signer_sha256: vec![],
+            expires_at_epoch_ms: None,
+            notes: None,
+        };
+        let session = SecureSession::new(
+            server,
+            "quiet-peer".to_string(),
+            PeerRole::Android,
+            trust,
+            SessionKeys {
+                session_id: "quiet-session".to_string(),
+                tx_key: [1u8; 32],
+                rx_key: [2u8; 32],
+                tx_nonce_prefix: [3u8; 4],
+                rx_nonce_prefix: [4u8; 4],
+                max_encrypted_frame_bytes: 4 * 1024 * 1024,
+            },
+        );
+        let (link, _incoming, _events) = Multiplexed::start(session, 4);
+        assert!(link.is_open());
+
+        // Half a frame - a length, and nothing behind it - and then silence. The peer does not answer pings either,
+        // which is what a machine that went to sleep looks like from here.
+        client.write_all(&(64u32).to_be_bytes()).expect("half a frame goes out");
+        client.flush().ok();
+
+        let policy = HeartbeatPolicy { interval: Duration::from_millis(150), timeout: Duration::from_millis(150) };
+        let heartbeat = spawn_heartbeat(Arc::clone(&link), policy);
+
+        let started = Instant::now();
+        while link.is_open() && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let waited = started.elapsed();
+        assert!(!link.is_open(), "a peer that stopped mid-frame held the session open for {waited:?}");
+        // Interval plus timeout, with room for a slow runner: the point is that it is bounded, not that it is fast.
+        assert!(waited < Duration::from_secs(5), "the link took {waited:?} to be closed");
+        heartbeat.join().ok();
+        assert_eq!(link.frames_received(), 0, "a half frame counted as a received frame");
+    }
+
     #[test]
     fn an_overloaded_refusal_carries_the_callers_correlation_id_and_a_code() {
         let request = TransportMessage {

@@ -1,3 +1,30 @@
+# Release notes - v1.21.51
+
+Published 2027-01-02 as tag `v1.21.51`, cut from `main`. Supersedes v1.21.50, which stays published as it was.
+
+## What this one is for
+
+The one case 1.21.50 could not cover: a peer that sends half a frame and then neither continues nor hangs up.
+
+A half-open socket never reports an error by itself - the read blocks and the thread that owns it waits. 1.21.50's notes
+said the heartbeat is what notices, and that the session sets no read timeout of its own. This version turns that sentence
+into a test rather than leaving it as a claim: a real connection, half a frame written into it, the peer silent, a
+heartbeat with a test-sized policy, and the assertion that the link closes within interval plus timeout, that the reading
+thread ends with it, and that the half frame was never counted as received.
+
+## The answer to the question behind it
+
+It is already bounded, and by a number a person would accept. The heartbeat's default policy is the SDK's: a ping every
+15 seconds, a 5 second wait for the answer, and `close()` on the miss, which shuts the socket and unblocks the reader. So a
+peer that goes quiet is called dead within about 20 seconds and holds nothing after that. No timeout was added and no
+default changed - a read timeout on the session would only duplicate the heartbeat with a number nobody chose.
+
+## What this does not prove
+
+That a healthy link survives the heartbeat. That is the end-to-end harness, which runs sessions with the heartbeat on and
+prints `HEARTBEAT ok` with a round-trip time for each one; a test here that answered its own pings would be proving the
+test's own reply path.
+
 # Release notes - v1.21.50
 
 Published 2027-01-02 as tag `v1.21.50`, cut from `main`. Supersedes v1.21.49, which stays published as it was.
