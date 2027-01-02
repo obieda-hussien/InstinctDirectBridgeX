@@ -55,7 +55,10 @@ fun trustedRecord(peerId: String, fingerprint: String) = com.omnilink.transport.
     outboundCapabilities = setOf("chat.*", "desktop.*")
 )
 
-fun main(args: Array<String>) {
+fun main(rawArgs: Array<String>) {
+    // The mode word is the first argument, as it is in the proof's harness; everything after it is the real input.
+    require(rawArgs.isNotEmpty() && rawArgs[0] == "multiplex") { "usage: multiplex <fixtures.json> <core-binary> <work-dir>" }
+    val args = rawArgs.drop(1)
     require(args.size >= 3) { "usage: multiplex <fixtures.json> <core-binary> <work-dir>" }
     val fixtures = json.parseToJsonElement(File(args[0]).readText()).jsonObject
     val serverIdentity = identityFrom(fixtures.obj("server"))
