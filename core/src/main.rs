@@ -23,6 +23,38 @@ fn token() -> String {
 }
 
 fn main() {
+    // One entry point besides the door: `omnilink-serve --config <path>` runs the OmniLink listener from a config file,
+    // which is how the proof's harness drives it. `serve` is accepted too because that is the spelling the harness was
+    // written against, and a harness that has to be edited to run is a harness whose result is a little less of a proof.
+    // Neither spelling is reachable from the host: nothing in the product passes these arguments, and the listener is
+    // still off unless a machine asks for it the other way, through BRIDGE_OMNILINK_ENABLED.
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.len() > 1 && (argv[1] == "omnilink-serve" || argv[1] == "serve") {
+        let mut path = None;
+        let mut index = 2;
+        while index < argv.len() {
+            if argv[index] == "--config" && index + 1 < argv.len() {
+                path = Some(argv[index + 1].clone());
+                index += 2;
+            } else {
+                index += 1;
+            }
+        }
+        match path {
+            Some(path) => match omnilink::serve::serve_config(&path) {
+                Ok(()) => return,
+                Err(refusal) => {
+                    eprintln!("bridge-core: {}", refusal);
+                    std::process::exit(1);
+                }
+            },
+            None => {
+                eprintln!("usage: bridge-core omnilink-serve --config <path>");
+                std::process::exit(2);
+            }
+        }
+    }
+
     let token = token();
     if token.trim().is_empty() {
         eprintln!("bridge-core: BRIDGE_CORE_TOKEN is not set. The core will not serve a door without a token.");
