@@ -1,3 +1,29 @@
+# Release notes - v1.21.45
+
+Published 2027-01-02 as tag `v1.21.45`, cut from `main`. Supersedes v1.21.44, which stays published as it was.
+
+## What this one is for
+
+The first fuzzing pass over the paths that take bytes from the other side. No fuzzing crate: a seeded generator, so a
+failure is reproducible from its seed, and invariants that are the point rather than coverage numbers.
+
+- **The codec, from random bytes and from mutations of a valid frame.** 40,000 cases. The invariant is that it returns -
+  a panic is a peer that kills the process with one frame - and that anything it accepts re-encodes and decodes again.
+- **A frame that claims a four-gigabyte length.** Refused, not allocated.
+- **Transfer manifests, ids and file names built to escape.** 2,000 cases of `..`, absolute paths, NUL bytes, Windows
+  device names, 400-character names and 200-character ids: every one refused or stored under a hashed name inside the
+  destination, and nothing written outside it.
+- **Chunk requests with hostile offsets and hashes.** 5,000 cases with offsets of `u64::MAX`, negative, empty and
+  hexadecimal, and hashes that are 64 zeros or 64 `z`s: none accepted, and no byte written for a refused chunk.
+- **The audit trail against a hostile peer id.** Quotes, newlines, backslashes, NUL and unicode: one JSON object per
+  line, still parseable.
+
+## What this does not cover yet
+
+The session's frame header and sequence rule, and the handshake's hello validation. Both are on a socket, so fuzzing
+them needs either a test seam in the session or a socket pair in the test, and that is the next piece rather than
+something these notes pretend is done. The three adversarial paths that were named - the monotonic sequence check, the
+4 MiB frame cap and the clock-skew rejection - are therefore still implemented-but-unfuzzed after this version.
 # Release notes - v1.21.44
 
 Published 2027-01-02 as tag `v1.21.44`, cut from `main`. Supersedes v1.21.43, which stays published as it was.
