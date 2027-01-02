@@ -19,4 +19,11 @@ The end-to-end check has its own workflow, and it is the gate for the versions t
 
 ## Proven end-to-end?
 
-This version does not touch the transport, so `omnilink e2e` is not a gate on it: ci and windows e2e are.
+Yes. This version touches the transport (`core/src/omnilink/serve.rs`), so `omnilink e2e` is a gate on it, and it is
+green on this commit (run 53261045282): the SDK's own `OmniTcpClient` completed a handshake with the core's listener on
+the Windows runner, both ends derived the same session id, a request went each way, and an unpinned client was still
+refused.
+
+The bug that run found is worth naming: the config's `trustedPeers` had no serde rename, so the trust list silently
+defaulted to empty and every client was refused as unknown - a working listener and a broken trust list look identical
+from the outside.
