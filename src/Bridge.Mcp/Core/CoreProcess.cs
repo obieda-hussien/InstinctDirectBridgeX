@@ -40,6 +40,12 @@ public sealed class CoreProcess : IDisposable
     /// </summary>
     public event Action<int?>? Exited;
 
+    /// <summary>Raises the exit to whoever is listening. Called from the one place that sees the process go.</summary>
+    private void RaiseExited(int? code)
+    {
+        try { Exited?.Invoke(code); } catch (Exception) { /* a subscriber that throws must not take the host down */ }
+    }
+
     private CoreProcess(Process? process, CoreOptions options, bool running, string notStarted, ILogger logger,
         Bridge.Mcp.Runtime.ChildProcessGuard? guard = null)
     {
@@ -135,6 +141,10 @@ public sealed class CoreProcess : IDisposable
         // failed with "the Rust core is not answering" and the reason was nowhere. This logs the exit and its code once,
         // as a warning, so the next failure of that kind explains itself instead of being re-diagnosed from scratch.
         process.EnableRaisingEvents = true;
+        // This factory is static and the event belongs to the instance it is about to build, so the handler reaches the
+        // instance through this slot. A core that dies before the slot is filled is one the health check below refuses,
+        // and then nothing is running to report: the "not running" answer is already the right one.
+        CoreProcess? created = null;
         process.Exited += (_, _) =>
         {
             int? code = null;
@@ -143,7 +153,7 @@ public sealed class CoreProcess : IDisposable
             // Anything the core was running went with it. The tunnel client is its child and is killed by the kernel when
             // the core's job closes, so a core that has exited is a machine that is off the internet - and the surfaces
             // that offer a public address read this rather than a cached "running" that nothing can vouch for.
-            try { Exited?.Invoke(code); } catch (Exception) { /* a subscriber that throws must not take the host down */ }
+            created?.RaiseExited(code);
         };
 
         // The kernel owns the child's lifetime, not this code: a host that is killed from Task Manager, or crashes, never
@@ -157,10 +167,11 @@ public sealed class CoreProcess : IDisposable
         if (Healthy(url, token, process, healthSeconds))
         {
             logger.LogInformation("The Rust core is answering on {Url} (pid {Pid})", url, process.Id);
-            return new CoreProcess(process, new CoreOptions
+            created = new CoreProcess(process, new CoreOptions
             {
                 Enabled = true, Url = url, Token = token, Port = port
             }, true, "", logger, guard);
+            return created;
         }
 
         var exitCode = process.HasExited ? process.ExitCode : (int?)null;
