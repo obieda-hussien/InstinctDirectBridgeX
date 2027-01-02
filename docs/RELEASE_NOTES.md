@@ -1,3 +1,26 @@
+# Release notes - v1.21.40
+
+Published 2027-01-02 as tag `v1.21.40`, cut from `main`. Same code as v1.21.39, cut again for one reason: the tag has
+to name the commit that was built and proven, and v1.21.39's did not.
+
+## What this one is for
+
+- **A tag that names the build.** v1.21.39's tag was created at main's head because the annotated tag object was
+  refused a short sha and the release step let GitHub create the tag from the branch. Nothing in the repository tied
+  that asset to a green run, which is the one thing the release path exists to prevent. This version is cut from a
+  commit whose three runs are green and whose tag names it, and the release is created as a draft until the tag is
+  proven to point there.
+- **The gate that would have caught it.** `release.py verify` now refuses when main is not the commit whose runs are
+  green, instead of resolving and carrying on. The single drift it accepts is CI's own bookkeeping commit, which the
+  windows run writes after it goes green and which no gate can ever run on.
+- **The multiplexer, unchanged from v1.21.39**: one reader on the session, responses matched to their caller by
+  correlation id, requests to the application through a bounded queue, events to a listener, `_transport.ping`
+  answered by the transport. No trust model, and no trust decisions.
+
+## Proven end-to-end?
+
+This version touches the transport, so `omnilink e2e` is a gate on it: the proof's own harness, and the second harness
+that puts four requests in flight on one session while answering the core's own request and pinging the transport.
 # Release notes - v1.21.39
 
 Published 2027-01-02 as tag `v1.21.39`, cut from `main`. Supersedes v1.21.38, which stays published as it was.
