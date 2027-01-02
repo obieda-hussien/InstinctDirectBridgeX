@@ -4,9 +4,9 @@ Published 2027-01-02 as tag `v1.21.45`, cut from `main`. Supersedes v1.21.44, wh
 
 ## What this one is for
 
-The fuzzing pass over the paths that take bytes from the other side, and the fix for what it found. No fuzzing crate: a
-seeded generator, so a failure is reproducible from its seed, and invariants that are the point rather than coverage
-numbers.
+The fuzzing pass over the paths that take bytes from the other side, the fix for what it found, and one false alarm it
+exposed on the way. No fuzzing crate: a seeded generator, so a failure is reproducible from its seed, and invariants that
+are the point rather than coverage numbers.
 
 - **The codec, from random bytes and from mutations of a valid frame.** 40,000 cases. The invariant is that it returns -
   a panic is a peer that kills the process with one frame - and that anything it accepts re-encodes and decodes again.
@@ -27,6 +27,22 @@ numbers.
   peer chooses - overflows that subtraction. A debug build panics on it, and a release build wraps to a meaningless
   number. The subtraction is now done in `i128`, so the comparison is exact for every value a peer can send. 50,000
   generated pairs, including `i64::MIN`, `i64::MAX` and the exact boundary on both sides, agree with the exact distance.
+
+## The false alarm this exposed
+
+While these runs were being taken, the windows end-to-end run failed on the check "the page contents arrive sealed, not
+as readable HTML" - twice in a row on this version, and seven more times across the previous days, always on the state
+request made immediately after a phone registered its key, while every other request in the same run went through. The
+phone read "The Rust core is not answering. Start the bridge again and this page will open", which was not true: the
+core was answering every other call in that same second.
+
+The cause is one refused read: the host's door to the core keeps connections alive, the core closes an idle one, and the
+first read after that is refused at send time. The door turned that into the same sentence it uses for a core that is
+gone. A read is now tried twice, 150 ms apart, before the sentence is used. A POST is not retried, because the phone's
+scanned code is spent by the first attempt whether or not its answer comes back, and a read that times out is not retried
+either - the door already waited the whole timeout. Four tests cover it: a refused read that succeeds on the second
+try, a core that refuses every read and still ends in the sentence after two tries, a timed-out read that is read once,
+and a code-carrying POST that is never sent twice.
 
 ## What this does not cover yet
 

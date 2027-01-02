@@ -119,28 +119,45 @@ public sealed class CoreDoor
     {
         if (!IsConfigured) return null;
 
-        using var request = new HttpRequestMessage(method, pathAndQuery.TrimStart('/'));
-        request.Headers.Add("X-Bridge-Core-Token", _token);
-        if (payload is not null) request.Content = new ByteArrayContent(payload);
+        // A read is tried twice, for the reason the seal call above is: the windows end-to-end run has now failed on
+        // "the page contents arrive sealed" nine times across several days, always on the state request made immediately
+        // after a phone registered its key, while every other request in those runs went through - and the phone reads
+        // "the Rust core is not answering" for it. One missed answer on a read is not the core being down, and a second
+        // attempt is what makes that sentence mean what it says. A POST is not retried: the phone's scanned code is spent
+        // by the first attempt whether or not its answer comes back.
+        var attempts = method == HttpMethod.Get ? 2 : 1;
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            // A message that has been sent cannot be sent again, so each attempt carries its own.
+            using var request = new HttpRequestMessage(method, pathAndQuery.TrimStart('/'));
+            request.Headers.Add("X-Bridge-Core-Token", _token);
+            if (payload is not null) request.Content = new ByteArrayContent(payload);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_timeout);
-        try
-        {
-            using var response = await _http.SendAsync(request, timeout.Token);
-            var body = await response.Content.ReadAsByteArrayAsync(timeout.Token);
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var header in response.Headers) headers[header.Key] = string.Join(", ", header.Value);
-            return new CorePage((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(), body, headers);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_timeout);
+            try
+            {
+                using var response = await _http.SendAsync(request, timeout.Token);
+                var body = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var header in response.Headers) headers[header.Key] = string.Join(", ", header.Value);
+                return new CorePage((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(), body, headers);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A timeout is not retried: the door waited the whole timeout once, and waiting it twice only makes the
+                // phone sit there longer before the same sentence. The failure this retries is the one that comes back
+                // at once, from a connection that had already gone away.
+                return null;
+            }
+            catch (HttpRequestException)
+            {
+                // The shape of the failure this retries: a pooled connection the core had already closed, refused at
+                // send time, with nothing wrong behind it.
+            }
+            if (attempt < attempts) await Task.Delay(150, cancellationToken);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-        catch (HttpRequestException)
-        {
-            return null;
-        }
+        return null;
     }
 
     /// <summary>
