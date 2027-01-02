@@ -1,3 +1,31 @@
+# Release notes - v1.21.55
+
+Published 2027-01-02 as tag `v1.21.55`, cut from `main`. Supersedes v1.21.54, which stays published as it was.
+
+## What this one is for
+
+One reader for the queue file instead of two.
+
+The owner's instructions live in a file the core writes. The agent's tools read it through the core. The phone page read
+it through the host's own parser of the same file - two readers of one store, agreeing today and drifting whenever a field
+is added on one side. That is the shape that goes wrong quietly, so the page now asks the core for the list it renders,
+through the same `commands.list` the agent uses, and falls back to reading the file itself only on a machine where the
+core never started, where that fallback is the only reader there is.
+
+`commands.list` also carries `by` now - the label of the session that queued the instruction. The page does not show it,
+but a mapping that drops a field the store has is how a mapping starts lying.
+
+## What he sees
+
+Nothing different. The same instructions, in the same order, with the same states and answers. The page's list is now
+built from the agent's own view of the queue rather than a second parse of the same bytes.
+
+## Proven
+
+The windows end-to-end run drives the same page checks it always has - an instruction typed on the phone appears with its
+text, the count of what is waiting is right, the waiting chip carries it, the agent claims it and the answer comes back -
+now over the core's reader rather than the host's.
+
 # Release notes - v1.21.54
 
 Published 2027-01-02 as tag `v1.21.54`, cut from `main`. Supersedes v1.21.53, which stays published as it was.

@@ -515,7 +515,7 @@ public static class MobilePage
             context.Response.Headers.CacheControl = "no-store";
             var throughTunnel = context.Connection.LocalPort == options.Tunnel.OriginPort;
             var view = Build(options, db, runtime, audit, omni, tunnel, confirmations, throughTunnel,
-                context.Request.Scheme + "://" + context.Request.Host.Value, browser);
+                context.Request.Scheme + "://" + context.Request.Host.Value, browser, core);
             var html = Render(view);
 
             // The core seals it. The view is still built here - it reads stores this core does not own yet - and the
@@ -981,9 +981,59 @@ public static class MobilePage
         });
     }
 
+    /// <summary>
+    /// The owner's instructions, as the agent's own tool reports them.
+    ///
+    /// The queue file belongs to the core. Reading it here through the core's own reader means one parser of that file
+    /// rather than two: today the two agree, and this is what keeps them agreeing when a field is added on one side. A
+    /// host with no core - a machine where the core did not start - falls back to reading the file itself, which is the
+    /// only reader there is then.
+    /// </summary>
+    private static IReadOnlyList<Bridge.Core.Security.MobileCommand> CommandsRecent(
+        BridgeOptions options, Bridge.Mcp.Core.CoreDoor? core, int count)
+    {
+        if (core is { IsConfigured: true })
+        {
+            try
+            {
+                if (core.CallTool("commands.list", new System.Text.Json.Nodes.JsonObject()) is { } envelope
+                    && System.Text.Json.Nodes.JsonNode.Parse(envelope) is System.Text.Json.Nodes.JsonObject answer
+                    && answer["ok"]?.GetValue<bool>() == true
+                    && answer["data"]?["commands"] is System.Text.Json.Nodes.JsonArray rows)
+                {
+                    DateTimeOffset At(System.Text.Json.Nodes.JsonNode? node) =>
+                        DateTimeOffset.TryParse(node?.GetValue<string>() ?? "", out var parsed) ? parsed : DateTimeOffset.MinValue;
+                    bool? Ok(System.Text.Json.Nodes.JsonNode? node) => node is null ? null
+                        : node.GetValueKind() switch
+                        {
+                            System.Text.Json.JsonValueKind.True => true,
+                            System.Text.Json.JsonValueKind.False => false,
+                            _ => null
+                        };
+                    return rows.OfType<System.Text.Json.Nodes.JsonObject>().Select(row => new Bridge.Core.Security.MobileCommand(
+                        row["id"]?.GetValue<string>() ?? "",
+                        row["text"]?.GetValue<string>() ?? "",
+                        row["by"]?.GetValue<string>() ?? "",
+                        At(row["at"]),
+                        row["state"]?.GetValue<string>() ?? Bridge.Core.Security.MobileCommandStore.Pending,
+                        row["claimed_at"] is { } claimed ? At(claimed) : null,
+                        row["finished_at"] is { } finished ? At(finished) : null,
+                        Ok(row["ok"]),
+                        row["result"]?.GetValue<string>())).ToList();
+                }
+            }
+            catch (Exception)
+            {
+                // A core that answered with something this cannot read is a core that is not answering for this purpose:
+                // the file below is the same store, read directly, and the page shows what is there either way.
+            }
+        }
+        return Bridge.Core.Security.MobileCommandStore.Recent(options.DataDirectory, count);
+    }
+
     public static MobileView Build(BridgeOptions options, BridgeDatabase db, BridgeRuntime runtime, AuditJournal audit,
         OmniSidecarHost omni, TunnelState tunnel, ConfirmationGate confirmations, bool throughTunnel = false,
-        string origin = "", Bridge.Mcp.Browser.BrowserController? browser = null)
+        string origin = "", Bridge.Mcp.Browser.BrowserController? browser = null, Bridge.Mcp.Core.CoreDoor? core = null)
     {
         var devices = new List<MobileDevice>();
         try
@@ -1088,7 +1138,7 @@ public static class MobilePage
             Waiting: waiting,
             ThroughTunnel: throughTunnel,
             SavedTasks: SavedTaskStore.ReadAll(options.DataDirectory),
-            Commands: Bridge.Core.Security.MobileCommandStore.Recent(options.DataDirectory, 10),
+            Commands: CommandsRecent(options, core, 10),
             Files: NewestInboxFiles(options, 5),
             TunnelSince: tunnel.StartedAt is { } opened ? opened.ToLocalTime().ToString("HH:mm") : "",
             TunnelCloses: TunnelClosingAt(options, tunnel) is { } closes ? closes.ToLocalTime().ToString("HH:mm") : "",

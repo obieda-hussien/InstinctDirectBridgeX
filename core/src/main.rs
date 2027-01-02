@@ -1134,10 +1134,11 @@ fn run(
                         None => "null".to_string(),
                     };
                     format!(
-                        "{{\"id\":{},\"state\":{},\"text\":{},\"at\":{},\"claimed_at\":{},\"finished_at\":{},\"ok\":{},\"result\":{}}}",
+                        "{{\"id\":{},\"state\":{},\"text\":{},\"by\":{},\"at\":{},\"claimed_at\":{},\"finished_at\":{},\"ok\":{},\"result\":{}}}",
                         json::quote(&command.id),
                         json::quote(&command.state),
                         json::quote(&command.text),
+                        json::quote(&command.by),
                         json::quote(&command.created_at),
                         claimed,
                         finished,
