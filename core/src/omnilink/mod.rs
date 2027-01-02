@@ -29,6 +29,10 @@ pub const DEFAULT_MAX_ENCRYPTED_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_HANDSHAKE_FRAME_BYTES: usize = 64 * 1024;
 pub const TRANSPORT_PING: &str = "_transport.ping";
 pub const TRANSPORT_PONG: &str = "_transport.pong";
+/// A peer asking to be forgotten, and the answer. Transport-level in the SDK since 3.1.0: authorised by trust level
+/// rather than by an application ACL, because "forget me" must not depend on the grants it is asking to drop.
+pub const TRANSPORT_UNPAIR: &str = "_transport.unpair";
+pub const TRANSPORT_UNPAIRED: &str = "_transport.unpaired";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

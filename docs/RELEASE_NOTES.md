@@ -1,3 +1,34 @@
+# Release notes - v1.21.43
+
+Published 2027-01-02 as tag `v1.21.43`, cut from `main`. Supersedes v1.21.42, which stays published as it was.
+
+## What this one is for
+
+The SDK's 3.1.0 adds a transport capability the core did not answer, and a stricter handshake. Both are settled here.
+
+- **A peer can ask to be forgotten.** `_transport.unpair` and `_transport.unpaired` are now transport-level
+  capabilities in the core's trust rules, authorised by trust level rather than by an application ACL - "forget me" must
+  not depend on the grants it is asking to drop, which is the SDK's own reasoning for the same rule. The core answers
+  `_transport.unpaired` on the correlation id first, while the record still authorises the write, then removes the
+  peer's record and closes the session. A store that cannot forget says so and the line reports it rather than
+  pretending.
+- **The proof now runs against 3.1.0.** The omnilink e2e harness pins the SDK at `0105605` instead of `0a0607a0`, so
+  every harness - the proof's own, multiplexing, reliability, file transfer and the new unpair one - is a 3.1.0 client
+  against this core.
+- **The canonical-hello question, answered by running it.** SDK 3.1.0 refuses a server whose hello is not byte-identical
+  to its own encoding of it. The core's hello was already that encoding - same fields, same order, the same defaults
+  omitted, the same feature list - and a 3.1.0 client completing a handshake in every harness above is the proof, not
+  the inspection.
+- **The pairing rule costs this bridge nothing.** 3.1.0's pairing helper refuses `*` and `prefix.*` in a pairing's
+  capability names. The bridge pairs through that helper only in the sidecar, and every list it passes is exact names;
+  the core's own trust records use `chat.*` and `desktop.*`, are read by the core's ACL alone, and are not SDK grants.
+
+## Proven end-to-end?
+
+This version touches the transport, so `omnilink e2e` is a gate on it, and it runs a fifth harness: a 3.1.0 client asks
+the core to forget it, gets `_transport.unpaired` on the correlation id, cannot connect again, and a second paired peer
+stays connected and answered throughout. Three unit tests cover the trust-level rule, that forgetting removes one peer
+and not another, and that a store which cannot forget says so.
 # Release notes - v1.21.42
 
 Published 2027-01-02 as tag `v1.21.42`, cut from `main`. Supersedes v1.21.41, which stays published as it was.

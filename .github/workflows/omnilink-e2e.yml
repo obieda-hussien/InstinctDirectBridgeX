@@ -79,11 +79,11 @@ jobs:
           $compiler = Join-Path $work 'kotlinc\lib\*'
           $sdkCp = ($libs + '\kotlinx-serialization-json-jvm-1.11.0.jar;' + $libs + '\kotlinx-serialization-core-jvm-1.11.0.jar;' + $libs + '\kotlinx-coroutines-core-jvm-1.11.0.jar')
 
-          Write-Host "== the SDK at 0a0607a0"
+          Write-Host "== the SDK at 0105605 (3.1.0)"
           git clone --quiet https://github.com/obieda-hussien/OmniLinkSDK.git "$work\sdk"
           if ($LASTEXITCODE -ne 0) { throw "cloning OmniLinkSDK failed" }
-          git -C "$work\sdk" checkout --quiet 0a0607a0
-          if ($LASTEXITCODE -ne 0) { throw "checking out 0a0607a0 failed" }
+          git -C "$work\sdk" checkout --quiet 0105605
+          if ($LASTEXITCODE -ne 0) { throw "checking out 0105605 failed" }
           git -C "$work\sdk" log -1 --oneline
 
           Write-Host "== build omni-link-transport into a jar"
@@ -132,4 +132,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "compiling the transfer harness failed" }
           & java -cp "$work\tclasses;$run" TransferHarnessKt transfer "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
           if ($LASTEXITCODE -ne 0) { throw "the transfer gate did not hold" }
+
+          Write-Host "== a peer that asks to be forgotten"
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $friendArg -cp $harnessCp -d "$work\pclasses" tests\omnilink-harness\UnpairHarness.kt
+          if ($LASTEXITCODE -ne 0) { throw "compiling the unpair harness failed" }
+          & java -cp "$work\pclasses;$run" UnpairHarnessKt unpair "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
+          if ($LASTEXITCODE -ne 0) { throw "the core did not honour an unpair" }
 

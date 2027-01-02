@@ -294,7 +294,16 @@ fn read_loop(
                 }
                 Err(TrySendError::Disconnected(_)) => break,
             },
-            TransportMessageType::Control => handle_control(&message, &shared, &events),
+            TransportMessageType::Control => {
+                if !handle_control(&message, &shared, &events) {
+                    // A control capability the transport does not answer itself is the application's, and the only
+                    // one that exists today is `_transport.unpair`: the session cannot forget a peer, the store can.
+                    if requests.try_send(message).is_err() {
+                        println!("OVERLOADED the incoming request queue is full; closing the session");
+                        break;
+                    }
+                }
+            }
             TransportMessageType::Event | TransportMessageType::StreamChunk => {
                 let _ = events.try_send(message);
             }
@@ -306,7 +315,9 @@ fn read_loop(
     }
 }
 
-fn handle_control(message: &TransportMessage, shared: &Arc<Shared>, events: &SyncSender<TransportMessage>) {
+/// Answers the control capabilities the transport owns. Returns false for one it does not, so the caller can hand it
+/// to the application rather than dropping it.
+fn handle_control(message: &TransportMessage, shared: &Arc<Shared>, events: &SyncSender<TransportMessage>) -> bool {
     if message.capability == TRANSPORT_PING {
         let pong = TransportMessage {
             msg_type: TransportMessageType::Control,
@@ -318,16 +329,17 @@ fn handle_control(message: &TransportMessage, shared: &Arc<Shared>, events: &Syn
         if let Ok(mut writer) = shared.writer.lock() {
             let _ = writer.send(&pong);
         }
-        return;
+        return true;
     }
     if message.capability == TRANSPORT_PONG {
         if let Some(id) = message.correlation_id.clone() {
             let waiting = shared.pending.lock().ok().and_then(|mut pending| pending.remove(&id));
             if let Some(tx) = waiting {
                 let _ = tx.send(message.clone());
-                return;
+                return true;
             }
         }
     }
     let _ = events.try_send(message.clone());
+    false
 }

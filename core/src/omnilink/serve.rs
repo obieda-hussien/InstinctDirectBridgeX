@@ -211,7 +211,7 @@ pub fn serve_config(path: &str) -> Result<(), String> {
                 let transport = std::sync::Arc::clone(&transport);
                 let transfers = transfers.as_ref().map(std::sync::Arc::clone);
                 std::thread::spawn(move || {
-                    match serve_one(stream, identity.as_ref(), trust.as_ref(), transport.as_ref(), heartbeat, transfers) {
+                    match serve_one(stream, identity.as_ref(), trust, transport.as_ref(), heartbeat, transfers) {
                         Ok(()) => {}
                         Err(error) => println!("CONNECTION_ERROR {}", error),
                     }
@@ -231,14 +231,14 @@ pub fn serve_config(path: &str) -> Result<(), String> {
 fn serve_one(
     stream: std::net::TcpStream,
     identity: &Identity,
-    trust: &dyn PeerTrustStore,
+    trust: std::sync::Arc<crate::omnilink::trust::InMemoryPeerTrustStore>,
     config: &crate::omnilink::TransportConfig,
     heartbeat: Option<crate::omnilink::reliable::HeartbeatPolicy>,
     transfers: Option<std::sync::Arc<crate::omnilink::transfer::TransferReceiver>>,
 ) -> Result<(), crate::omnilink::TransportError> {
     use crate::omnilink::multiplex::Multiplexed;
 
-    let (session, info) = accept_connection(stream, identity, trust, config)?;
+    let (session, info) = accept_connection(stream, identity, trust.as_ref(), config)?;
     println!(
         "HANDSHAKE ok peer={} role={:?} sessionId={} transcriptSha256={} pairingCode={}",
         info.client_peer_id, info.client_role, info.session_id, info.transcript_sha256, info.pairing_code
@@ -254,9 +254,27 @@ fn serve_one(
     let responder = {
         let link = std::sync::Arc::clone(&link);
         let transfers = transfers.clone();
+        let trust = std::sync::Arc::clone(&trust);
         std::thread::spawn(move || {
             let mut asked_our_own = false;
             while let Ok(request) = incoming.recv() {
+                // A peer asking to be forgotten. The acknowledgement goes out first, while the record still authorises
+                // this session to write, and only then is the record removed and the session closed - the same order
+                // the SDK uses, so a peer that sends unpair sees the answer rather than a dropped connection.
+                if request.capability == crate::omnilink::TRANSPORT_UNPAIR {
+                    let answer = crate::omnilink::TransportMessage {
+                        msg_type: crate::omnilink::TransportMessageType::Response,
+                        capability: crate::omnilink::TRANSPORT_UNPAIRED.to_string(),
+                        correlation_id: request.correlation_id.clone(),
+                        metadata: Vec::new(),
+                        payload: Vec::new(),
+                    };
+                    let answered = link.send(&answer).is_ok();
+                    let removed = trust.forget(&peer_id);
+                    println!("UNPAIRED peer={} answered={} recordRemoved={}", peer_id, answered, removed);
+                    link.close();
+                    return;
+                }
                 // A file transfer is answered by the receiver, which is the only part of this that writes to disk, and
                 // only into its own directory. Everything else falls through to the echo below.
                 if let Some(receiver) = transfers.as_ref() {
