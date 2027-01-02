@@ -1,3 +1,37 @@
+# Release notes - v1.21.47
+
+Published 2027-01-02 as tag `v1.21.47`, cut from `main`. Supersedes v1.21.46, which stays published as it was.
+
+## What this one is for
+
+The handshake as a sequence of frames, rather than the rules inside it. The two earlier passes drove the clock skew, the
+frame length, the sequence, the AEAD open, the key parsing and the hello decoding as functions. This one puts a peer on a
+real loopback socket and drives the order, because a rule that is correct on its own is not a handshake that survives a
+peer that says things in the wrong order.
+
+Six properties, each a test:
+
+- **A peer that says nothing** ends in the handshake timeout rather than holding a thread for free.
+- **A peer that says a length and no body** ends the same way, and so does a peer that connects and closes.
+- **A length that lies** - 4 GiB, one byte over the cap, zero - is refused before anything is allocated for it.
+- **300 random byte strings**, each on its own connection, never panic the accept side.
+- **A valid hello followed by garbage** where the proof belongs is refused at the proof, 100 generated bodies.
+- **A hello that breaks exactly one rule** is refused at that rule: a protocol version this build does not speak, one
+  from the future, a timestamp an hour out on either side, `i64::MIN`, `i64::MAX`, a key that is not hex, a key that is
+  not a point, an empty nonce, an empty peer id.
+
+The invariant in all of them is the same: the accept side returns - no panic, no hang - within its own handshake timeout.
+
+## What it found
+
+Nothing. Every case was refused, at the rule that should have refused it, and the accept side always came back.
+
+## What this proves and what it does not
+
+It does not prove that a good handshake succeeds. That is the end-to-end harness's job, against the real client, and the
+test file says so at the top rather than leaving a reader to assume the accept path was exercised. A test that only ever
+drives hostile input would pass just as happily against a handshake that refused everything.
+
 # Release notes - v1.21.46
 
 Published 2027-01-02 as tag `v1.21.46`, cut from `main`. Supersedes v1.21.45, which stays published as it was.
