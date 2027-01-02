@@ -13,3 +13,8 @@ installer/dist/
 # Python bytecode: a committed .pyc is a binary blob nobody can review.
 __pycache__/
 *.pyc
+
+# Rust and Node build outputs. Nothing of theirs is committed today, and nothing stopped it either: `target/` and
+# `node_modules/` were unignored, so a single `git add -A` from a built checkout would have committed gigabytes.
+target/
+node_modules/
