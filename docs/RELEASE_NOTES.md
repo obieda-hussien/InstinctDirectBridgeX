@@ -1,3 +1,30 @@
+# Release notes - v1.21.44
+
+Published 2027-01-02 as tag `v1.21.44`, cut from `main`. Supersedes v1.21.43, which stays published as it was.
+
+## What this one is for
+
+Two caps, and a defined answer when either is reached - visible to the client rather than a connection that disappears.
+
+- **A session cap.** `limits.maxSessions` (default 16) bounds how many sessions run at once. A connection over the cap
+  is turned away inside the handshake: the core reads the ClientHello under a two-second read timeout and the frame cap,
+  and answers with the protocol's own rejection shape, `rejectionCode: "server_overloaded"`, so a client gets a code it
+  can branch on and retry against rather than an EOF it has to guess about. A peer that connects and says nothing costs
+  a second and nothing else.
+- **A request cap.** `limits.maxInFlight` (default 64) is how many requests one session may have waiting for the
+  application. A request that arrives when that queue is full is answered with `_transport.refused` on its own
+  correlation id and a payload naming the reason and a retry hint, and the session stays open. Before this, a full queue
+  closed the session - correct as backpressure, but the caller learned about it by losing the connection.
+- **Both are counted and logged.** `LIMITS maxSessions=… maxInFlight=…` at start, and `OVERLOADED …` for every refusal,
+  so an operator can see the cap being hit rather than inferring it.
+
+## Proven end-to-end?
+
+This version touches the transport, so `omnilink e2e` is a gate on it, and it runs a sixth harness against a core
+configured for one session and one request in flight: the first session connects and is answered, the second is refused
+with `server_overloaded`, the first still answers afterwards, a burst of six on one session ends in answers or refusals
+with none dropped, and the session survives the burst. Three unit tests cover the refusal's shape, the case with no
+correlation id to answer, and a capability name that tries to break the refusal payload.
 # Release notes - v1.21.43
 
 Published 2027-01-02 as tag `v1.21.43`, cut from `main`. Supersedes v1.21.42, which stays published as it was.

@@ -139,3 +139,9 @@ jobs:
           & java -cp "$work\pclasses;$run" UnpairHarnessKt unpair "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
           if ($LASTEXITCODE -ne 0) { throw "the core did not honour an unpair" }
 
+          Write-Host "== what happens when the caps are reached"
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $friendArg -cp $harnessCp -d "$work\lclasses" tests\omnilink-harness\LimitsHarness.kt
+          if ($LASTEXITCODE -ne 0) { throw "compiling the limits harness failed" }
+          & java -cp "$work\lclasses;$run" LimitsHarnessKt limits "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
+          if ($LASTEXITCODE -ne 0) { throw "the caps are not visible to a client" }
+

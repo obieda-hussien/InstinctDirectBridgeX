@@ -117,6 +117,28 @@ pub struct ConfigFile {
     // at all: the capability is answered with a sentence rather than by a receiver nobody asked for.
     #[serde(default)]
     pub transfers: Option<TransfersConfig>,
+    // What this bridge will take at once. Both are caps with a defined refusal rather than a queue that grows until
+    // the machine does, and both are visible to the client that hits them.
+    #[serde(default)]
+    pub limits: Option<LimitsConfig>,
+}
+
+/// `maxSessions` bounds how many sessions run at once; `maxInFlight` bounds how many requests one session may have
+/// waiting for the application before the next one is refused.
+#[derive(Debug, Deserialize)]
+pub struct LimitsConfig {
+    #[serde(default = "default_max_sessions", rename = "maxSessions")]
+    pub max_sessions: usize,
+    #[serde(default = "default_max_in_flight", rename = "maxInFlight")]
+    pub max_in_flight: usize,
+}
+
+fn default_max_sessions() -> usize {
+    16
+}
+
+fn default_max_in_flight() -> usize {
+    64
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,15 +225,32 @@ pub fn serve_config(path: &str) -> Result<(), String> {
         },
         None => None,
     };
+    let limits = config.limits.as_ref().map(|limits| (limits.max_sessions.max(1), limits.max_in_flight.max(1)))
+        .unwrap_or((default_max_sessions(), default_max_in_flight()));
+    println!("LIMITS maxSessions={} maxInFlight={}", limits.0, limits.1);
+    let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
+                let now = live.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if now > limits.0 {
+                    live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    println!("OVERLOADED sessions={} limit={}; refusing a new connection", now - 1, limits.0);
+                    // Refused in the protocol's own words rather than with a bare close: the client reads a rejection
+                    // code it can act on. Bounded by a read timeout, so a peer that connects and says nothing cannot
+                    // hold this thread.
+                    refuse_handshake(stream, "server_overloaded", "this bridge is at its session limit; retry shortly");
+                    continue;
+                }
                 let trust = std::sync::Arc::clone(&trust);
                 let identity = std::sync::Arc::clone(&identity);
                 let transport = std::sync::Arc::clone(&transport);
                 let transfers = transfers.as_ref().map(std::sync::Arc::clone);
+                let live = std::sync::Arc::clone(&live);
+                let in_flight = limits.1;
                 std::thread::spawn(move || {
-                    match serve_one(stream, identity.as_ref(), trust, transport.as_ref(), heartbeat, transfers) {
+                    let _counted = LiveSession(live);
+                    match serve_one(stream, identity.as_ref(), trust, transport.as_ref(), heartbeat, transfers, in_flight) {
                         Ok(()) => {}
                         Err(error) => println!("CONNECTION_ERROR {}", error),
                     }
@@ -221,6 +260,44 @@ pub fn serve_config(path: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Keeps the live-session count honest however the session thread ends.
+struct LiveSession(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for LiveSession {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Turns a connection away with the handshake's own rejection shape: read the ClientHello (bounded by a timeout and the
+/// frame cap), answer with a code, close. A peer that connects and says nothing gets nothing, and costs a second.
+fn refuse_handshake(mut stream: std::net::TcpStream, code: &str, message: &str) {
+    use std::io::{Read, Write};
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let mut length_bytes = [0u8; 4];
+    if stream.read_exact(&mut length_bytes).is_err() {
+        return;
+    }
+    let length = u32::from_be_bytes(length_bytes) as usize;
+    if length == 0 || length > crate::omnilink::MAX_HANDSHAKE_FRAME_BYTES {
+        return;
+    }
+    let mut hello = vec![0u8; length];
+    if stream.read_exact(&mut hello).is_err() {
+        return;
+    }
+    let reply = serde_json::json!({
+        "accepted": false,
+        "rejectionCode": code,
+        "rejectionMessage": message,
+    })
+    .to_string();
+    let mut frame = (reply.len() as u32).to_be_bytes().to_vec();
+    frame.extend_from_slice(reply.as_bytes());
+    let _ = stream.write_all(&frame);
+    let _ = stream.flush();
 }
 
 /// One connection: the handshake, then the multiplexed conversation.
@@ -235,6 +312,7 @@ fn serve_one(
     config: &crate::omnilink::TransportConfig,
     heartbeat: Option<crate::omnilink::reliable::HeartbeatPolicy>,
     transfers: Option<std::sync::Arc<crate::omnilink::transfer::TransferReceiver>>,
+    in_flight: usize,
 ) -> Result<(), crate::omnilink::TransportError> {
     use crate::omnilink::multiplex::Multiplexed;
 
@@ -246,7 +324,7 @@ fn serve_one(
     println!("HELLO client={}", info.client_hello_json);
     println!("HELLO server={}", info.server_hello_json);
 
-    let (link, incoming, _events) = Multiplexed::start(session, 64);
+    let (link, incoming, _events) = Multiplexed::start(session, in_flight);
     // The heartbeat runs beside the responder, not inside it: a responder busy with one answer must not delay the ping
     // that notices the link died.
     let heartbeat_thread = heartbeat.map(|policy| crate::omnilink::reliable::spawn_heartbeat(std::sync::Arc::clone(&link), policy));

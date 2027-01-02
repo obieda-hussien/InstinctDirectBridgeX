@@ -25,7 +25,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::omnilink::session::{SecureSession, SessionReader, SessionWriter};
-use crate::omnilink::{TransportError, TransportMessage, TransportMessageType, TRANSPORT_PING, TRANSPORT_PONG};
+use crate::omnilink::{
+    TransportError, TransportMessage, TransportMessageType, TRANSPORT_PING, TRANSPORT_PONG, TRANSPORT_REFUSED,
+};
 
 /// The half every caller shares: it writes, and it remembers what is waiting for an answer.
 struct Shared {
@@ -286,11 +288,12 @@ fn read_loop(
             },
             TransportMessageType::Request => match requests.try_send(message) {
                 Ok(()) => {}
-                Err(TrySendError::Full(_)) => {
-                    // The reader must never wait on a slow consumer: doing so also stops responses and pings, and
-                    // turns one slow handler into a dead session.
-                    println!("OVERLOADED the incoming request queue is full; closing the session");
-                    break;
+                Err(TrySendError::Full(refused)) => {
+                    // The reader must never wait on a slow consumer, and the peer must not be left guessing either:
+                    // the request is answered with a refusal that carries the same correlation id, so the caller's
+                    // pending request resolves with a code it can handle instead of the connection dying under it.
+                    println!("OVERLOADED the request queue is full; refusing one request");
+                    refuse(&shared, &refused);
                 }
                 Err(TrySendError::Disconnected(_)) => break,
             },
@@ -298,9 +301,13 @@ fn read_loop(
                 if !handle_control(&message, &shared, &events) {
                     // A control capability the transport does not answer itself is the application's, and the only
                     // one that exists today is `_transport.unpair`: the session cannot forget a peer, the store can.
-                    if requests.try_send(message).is_err() {
-                        println!("OVERLOADED the incoming request queue is full; closing the session");
-                        break;
+                    match requests.try_send(message) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(refused)) => {
+                            println!("OVERLOADED the request queue is full; refusing one request");
+                            refuse(&shared, &refused);
+                        }
+                        Err(TrySendError::Disconnected(_)) => break,
                     }
                 }
             }
@@ -313,6 +320,33 @@ fn read_loop(
     if let Ok(mut writer) = shared.writer.lock() {
         writer.shutdown();
     }
+}
+
+/// Answers one request with `_transport.refused`, so a full queue is something the caller can see and retry rather
+/// than a connection that disappears. The payload names the reason in a form a client can branch on.
+fn refuse(shared: &Arc<Shared>, request: &TransportMessage) {
+    if let Some(refusal) = refusal_message(request) {
+        if let Ok(mut writer) = shared.writer.lock() {
+            let _ = writer.send(&refusal);
+        }
+    }
+}
+
+/// The refusal itself, built apart from the writer so its shape can be tested without a socket: the caller's
+/// correlation id, the transport's own capability, and a payload a client can branch on.
+fn refusal_message(request: &TransportMessage) -> Option<TransportMessage> {
+    let correlation_id = request.correlation_id.clone()?;
+    let payload = format!(
+        "{{\"code\":\"server_overloaded\",\"capability\":\"{}\",\"retryAfterMs\":250}}",
+        request.capability.replace('"', "'")
+    );
+    Some(TransportMessage {
+        msg_type: TransportMessageType::Response,
+        capability: TRANSPORT_REFUSED.to_string(),
+        correlation_id: Some(correlation_id),
+        metadata: Vec::new(),
+        payload: payload.into_bytes(),
+    })
 }
 
 /// Answers the control capabilities the transport owns. Returns false for one it does not, so the caller can hand it
@@ -342,4 +376,54 @@ fn handle_control(message: &TransportMessage, shared: &Arc<Shared>, events: &Syn
     }
     let _ = events.try_send(message.clone());
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_overloaded_refusal_carries_the_callers_correlation_id_and_a_code() {
+        let request = TransportMessage {
+            msg_type: TransportMessageType::Request,
+            capability: "desktop.status".to_string(),
+            correlation_id: Some("req-7".to_string()),
+            metadata: Vec::new(),
+            payload: Vec::new(),
+        };
+        let refusal = refusal_message(&request).expect("a request with a correlation id can be refused");
+        assert_eq!(refusal.msg_type, TransportMessageType::Response);
+        assert_eq!(refusal.capability, TRANSPORT_REFUSED);
+        assert_eq!(refusal.correlation_id.as_deref(), Some("req-7"));
+        let payload = String::from_utf8(refusal.payload).unwrap();
+        assert!(payload.contains("\"code\":\"server_overloaded\""), "payload was {payload}");
+        assert!(payload.contains("desktop.status"), "payload was {payload}");
+    }
+
+    #[test]
+    fn a_request_with_no_correlation_id_is_not_refused() {
+        // There would be nothing for the caller to match the answer against, so answering would be noise.
+        let request = TransportMessage {
+            msg_type: TransportMessageType::Request,
+            capability: "desktop.status".to_string(),
+            correlation_id: None,
+            metadata: Vec::new(),
+            payload: Vec::new(),
+        };
+        assert!(refusal_message(&request).is_none());
+    }
+
+    #[test]
+    fn a_capability_name_cannot_break_the_refusal_payload() {
+        let request = TransportMessage {
+            msg_type: TransportMessageType::Request,
+            capability: "desk\"top\".status".to_string(),
+            correlation_id: Some("req-8".to_string()),
+            metadata: Vec::new(),
+            payload: Vec::new(),
+        };
+        let payload = String::from_utf8(refusal_message(&request).unwrap().payload).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&payload).expect("the payload stays valid JSON");
+        assert_eq!(parsed["code"], "server_overloaded");
+    }
 }
