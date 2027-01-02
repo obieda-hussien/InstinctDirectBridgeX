@@ -69,6 +69,11 @@ windows-sys = { version = "0.59", features = [
 # Test-only: a certificate the tests can make for themselves, so the handshake is exercised rather than described.
 rcgen = "0.13"
 
+# Test-only, and already in the tree above: the fuzz tests build a real peer key to mutate, and a real hello to mutate,
+# rather than fuzzing against shapes they guessed at. No new crate is fetched and nothing new is compiled in.
+p256 = { version = "0.13", features = ["ecdsa", "ecdh", "pkcs8", "arithmetic", "std"] }
+serde_json = "1"
+
 [lib]
 name = "bridge_core"
 path = "src/lib.rs"

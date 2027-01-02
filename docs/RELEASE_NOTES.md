@@ -1,3 +1,39 @@
+# Release notes - v1.21.46
+
+Published 2027-01-02 as tag `v1.21.46`, cut from `main`. Supersedes v1.21.45, which stays published as it was.
+
+## What this one is for
+
+The second fuzzing pass: the two things a hostile peer sends that are parsed before anything is trusted - the sealed
+frame, and the key material in the hello. Same rule as the first pass: a seeded generator, and an invariant that is the
+point rather than a coverage number.
+
+- **The AEAD open, on 20,000 random keys, prefixes, positions, associated data and ciphertexts.** Every one refused, and
+  no panic. A panic here is a peer that kills the process by sending a frame.
+- **A frame that was sealed, opened only where it was sealed.** 2,000 random plaintexts up to 4 KiB, each sealed and
+  opened; then every one of eight flipped bits in its ciphertext (tag included) refused, and the same bytes refused under
+  a different position, a different direction, a different session id, a different nonce prefix and a different key. The
+  frame is bound to all of them, and this is the test that says so rather than the comment that claimed it.
+- **A peer's public key.** `check_peer_public_key` is the rule the handshake applied inline to `ephemeralPublicKeyHex`
+  and `identityPublicKeyHex`, pulled out so it can be driven: 20,000 random DER strings and 20,000 mutations of a real
+  P-256 key (flipped bits, replaced bytes, truncations). Every one either refused or a key that re-encodes to exactly the
+  bytes it came from - a point off the curve, a key claiming another curve and a lying length field all come back as
+  errors, not panics.
+- **The ClientHello.** 10,000 random byte strings and 10,000 mutations of a valid hello, decoded with the same serde type
+  the handshake uses. Anything accepted has to survive a round trip, because the transcript is rebuilt from the bytes the
+  peer sent: a hello that decodes one way and re-encodes another is a signature check that can never pass. A document
+  nested 100,000 deep is refused rather than followed.
+
+## What it found
+
+Nothing this time. The AEAD, the key parsing and the hello decoding held for every generated case, which is the answer
+these tests can give: they prove the shapes that were tried, and they do not prove the absence of a shape nobody tried.
+
+## What this does not cover yet
+
+The handshake as a whole is still exercised by its own tests and by the end-to-end harness rather than by generated
+input - the rules inside it are fuzzed, the sequence of four frames is not. And the socket itself is not fuzzed.
+
 # Release notes - v1.21.45
 
 Published 2027-01-02 as tag `v1.21.45`, cut from `main`. Supersedes v1.21.44, which stays published as it was.

@@ -5,8 +5,6 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use p256::pkcs8::DecodePublicKey;
-use p256::PublicKey;
 
 use crate::omnilink::crypto;
 use crate::omnilink::identity::{verify_der, Identity};
@@ -172,7 +170,7 @@ pub fn accept_connection(
     // 6. Session keys.
     let client_ephemeral_der = hex::decode(&client_hello.ephemeral_public_key_hex)
         .map_err(|e| TransportError::Protocol(format!("bad ephemeral key hex: {e}")))?;
-    let client_ephemeral_public = PublicKey::from_public_key_der(&client_ephemeral_der)
+    let client_ephemeral_public = crypto::check_peer_public_key(&client_ephemeral_der)
         .map_err(|e| TransportError::Protocol(format!("bad ephemeral public key: {e}")))?;
     let client_nonce = hex::decode(&client_hello.nonce_hex)
         .map_err(|e| TransportError::Protocol(format!("bad client nonce: {e}")))?;

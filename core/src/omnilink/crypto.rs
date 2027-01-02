@@ -188,3 +188,14 @@ pub fn spki_der(public_key: &PublicKey) -> Vec<u8> {
 pub fn sec1_uncompressed(public_key: &PublicKey) -> Vec<u8> {
     public_key.to_encoded_point(false).as_bytes().to_vec()
 }
+
+/// A peer's public key, from the DER it sent - the rule the handshake applies to `identityPublicKeyHex` and
+/// `ephemeralPublicKeyHex`, apart from the socket so it can be driven with hostile bytes.
+///
+/// The input is entirely the other side's: a point that is not on the curve, a key that claims a different curve, a
+/// truncated DER or a length field that lies all arrive here. The rule is that every one of them comes back as an error
+/// rather than a panic, because a panic in a handshake is a peer that kills the process with one frame.
+pub fn check_peer_public_key(der: &[u8]) -> Result<PublicKey, String> {
+    use p256::pkcs8::DecodePublicKey;
+    PublicKey::from_public_key_der(der).map_err(|e| format!("bad public key: {e}"))
+}

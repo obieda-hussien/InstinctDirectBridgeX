@@ -4,7 +4,7 @@
 //! numbers. Each case asserts the same two things - the parser returns rather than panics, and whatever it accepts is
 //! something the rest of the code can act on. What it finds is fixed; what it does not find is not claimed.
 
-use bridge_core::omnilink::codec;
+use bridge_core::omnilink::{codec, crypto};
 use bridge_core::omnilink::transfer::{TransferManifest, TransferPolicy, TransferReceiver};
 use bridge_core::omnilink::{TransportMessage, TransportMessageType};
 
@@ -339,4 +339,206 @@ fn clock_skew_is_judged_exactly_for_every_timestamp_a_peer_can_send() {
         assert_eq!(check_clock_skew(now, timestamp, max).is_ok(), expected,
             "now={now} timestamp={timestamp} max={max}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pass two: the sealed frame and the peer's own key material - the two things a hostile peer sends that are parsed
+// before anything is trusted. Same invariant as above: it returns, and whatever it accepts is something the rest of
+// the code can act on.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A real key, encoded the way the handshake encodes one, to mutate rather than to invent.
+fn real_public_der() -> Vec<u8> {
+    // A fixed scalar rather than a random one: the fuzz cases are seeded, so the key they mutate is the same every run.
+    let secret = p256::SecretKey::from_slice(&[0x11u8; 32]).expect("a scalar in range");
+    crypto::spki_der(&secret.public_key())
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn random_bytes_never_panic_the_aead_open() {
+    let mut rng = Rng(0x5EED_1234_ABCD_0008);
+    for _ in 0..20_000 {
+        let mut key = [0u8; 32];
+        for byte in key.iter_mut() {
+            *byte = rng.byte();
+        }
+        let mut prefix = [0u8; 4];
+        for byte in prefix.iter_mut() {
+            *byte = rng.byte();
+        }
+        let sequence = rng.next();
+        let aad: Vec<u8> = (0..rng.below(64)).map(|_| rng.byte()).collect();
+        let ciphertext: Vec<u8> = (0..rng.below(160)).map(|_| rng.byte()).collect();
+        // A ciphertext under a key nobody sealed it with must be refused, not opened and not panic. A forgery here has a
+        // 2^-128 chance, which is the security of the primitive rather than a flake in the test.
+        assert!(
+            crypto::decrypt(&key, &prefix, sequence, &aad, &ciphertext).is_err(),
+            "a random ciphertext opened under a random key"
+        );
+    }
+}
+
+#[test]
+fn a_sealed_frame_only_opens_where_it_was_sealed() {
+    let mut rng = Rng(0x5EED_1234_ABCD_0009);
+    for _ in 0..2_000 {
+        let mut key = [0u8; 32];
+        for byte in key.iter_mut() {
+            *byte = rng.byte();
+        }
+        let mut prefix = [0u8; 4];
+        for byte in prefix.iter_mut() {
+            *byte = rng.byte();
+        }
+        let sequence = rng.next();
+        let aad = crypto::frame_aad("session-1", "client-to-server", sequence);
+        let plaintext: Vec<u8> = (0..rng.below(4_096)).map(|_| rng.byte()).collect();
+
+        let sealed = crypto::encrypt(&key, &prefix, sequence, &aad, &plaintext).expect("sealing succeeds");
+        assert_eq!(
+            crypto::decrypt(&key, &prefix, sequence, &aad, &sealed).expect("it opens where it was sealed"),
+            plaintext
+        );
+
+        // One flipped bit anywhere in the ciphertext, the tag included, and it does not open.
+        for _ in 0..8 {
+            let mut broken = sealed.clone();
+            let bit = rng.below(broken.len() * 8);
+            broken[bit / 8] ^= 1u8 << (bit % 8);
+            assert!(
+                crypto::decrypt(&key, &prefix, sequence, &aad, &broken).is_err(),
+                "a flipped bit at {bit} opened"
+            );
+        }
+
+        // Nor under a different position, a different direction, or a different prefix: the frame is bound to all three.
+        assert!(crypto::decrypt(&key, &prefix, sequence.wrapping_add(1), &aad, &sealed).is_err());
+        let other_aad = crypto::frame_aad("session-1", "server-to-client", sequence);
+        assert!(crypto::decrypt(&key, &prefix, sequence, &other_aad, &sealed).is_err());
+        let other_session = crypto::frame_aad("session-2", "client-to-server", sequence);
+        assert!(crypto::decrypt(&key, &prefix, sequence, &other_session, &sealed).is_err());
+        let mut other_prefix = prefix;
+        other_prefix[0] ^= 0x80;
+        assert!(crypto::decrypt(&key, &other_prefix, sequence, &aad, &sealed).is_err());
+        let mut other_key = key;
+        other_key[31] ^= 0x01;
+        assert!(crypto::decrypt(&other_key, &prefix, sequence, &aad, &sealed).is_err());
+    }
+}
+
+#[test]
+fn a_peer_key_that_is_not_a_key_is_refused_and_never_panics() {
+    // What a real one looks like, so the mutations below start from something the handshake accepts.
+    let real = real_public_der();
+    let accepted = crypto::check_peer_public_key(&real).expect("a real key is accepted");
+    assert_eq!(crypto::sha256_hex(&real).len(), 64);
+    assert_eq!(crypto::spki_der(&accepted), real, "an accepted key re-encodes to the bytes it came from");
+
+    let mut rng = Rng(0x5EED_1234_ABCD_000A);
+
+    // Random bytes: a point that is not on the curve, a key claiming another curve, a truncated DER, a length that lies.
+    for _ in 0..20_000 {
+        let bytes: Vec<u8> = (0..rng.below(200)).map(|_| rng.byte()).collect();
+        let _ = crypto::check_peer_public_key(&bytes);
+    }
+
+    // Mutations of a real key: these get further into the parser than random bytes do, and the answer still has to be an
+    // error rather than a panic - and anything accepted has to be a key that re-encodes to exactly the bytes given.
+    for _ in 0..20_000 {
+        let mut bytes = real.clone();
+        for _ in 0..1 + rng.below(4) {
+            if bytes.is_empty() {
+                break;
+            }
+            match rng.below(3) {
+                0 => {
+                    let at = rng.below(bytes.len());
+                    bytes[at] ^= 1u8 << rng.below(8);
+                }
+                1 => {
+                    let at = rng.below(bytes.len());
+                    bytes[at] = rng.byte();
+                }
+                _ => {
+                    let keep = rng.below(bytes.len());
+                    bytes.truncate(keep);
+                }
+            }
+        }
+        if let Ok(key) = crypto::check_peer_public_key(&bytes) {
+            assert_eq!(crypto::spki_der(&key), bytes, "an accepted key did not re-encode to its own bytes");
+        }
+    }
+
+    // The shapes that are not keys at all.
+    assert!(crypto::check_peer_public_key(&[]).is_err(), "empty input was accepted");
+    assert!(crypto::check_peer_public_key(&[0x30, 0x00]).is_err(), "an empty sequence was accepted");
+}
+
+#[test]
+fn a_hello_that_is_not_a_hello_is_refused_and_never_panics() {
+    use bridge_core::omnilink::{ClientHello, PeerRole};
+
+    let valid = ClientHello {
+        protocol_version: 2,
+        peer_id: "fuzz-peer".to_string(),
+        role: PeerRole::Desktop,
+        identity_public_key_hex: hex_of(&real_public_der()),
+        ephemeral_public_key_hex: hex_of(&real_public_der()),
+        nonce_hex: hex_of(&[7u8; 32]),
+        timestamp_epoch_ms: 1_798_870_000_000,
+        platform_signer_sha256: vec![],
+        supported_features: bridge_core::omnilink::default_supported_features(),
+    };
+    let valid_bytes = serde_json::to_vec(&valid).expect("a valid hello encodes");
+
+    // Anything decoded has to be something that survives a round trip, because the transcript is rebuilt from the bytes
+    // the peer sent: a hello that decodes one way and re-encodes another is a signature check that can never pass.
+    let check = |bytes: &[u8]| {
+        if let Ok(hello) = serde_json::from_slice::<ClientHello>(bytes) {
+            let encoded = serde_json::to_vec(&hello).expect("a decoded hello encodes");
+            let again: ClientHello = serde_json::from_slice(&encoded).expect("and decodes again");
+            assert_eq!(serde_json::to_vec(&again).expect("and encodes the same"), encoded);
+        }
+    };
+
+    let mut rng = Rng(0x5EED_1234_ABCD_000B);
+    for _ in 0..10_000 {
+        let bytes: Vec<u8> = (0..rng.below(300)).map(|_| rng.byte()).collect();
+        check(&bytes);
+    }
+    for _ in 0..10_000 {
+        let mut bytes = valid_bytes.clone();
+        for _ in 0..1 + rng.below(4) {
+            if bytes.is_empty() {
+                break;
+            }
+            match rng.below(3) {
+                0 => {
+                    let at = rng.below(bytes.len());
+                    bytes[at] ^= 1u8 << rng.below(8);
+                }
+                1 => {
+                    let at = rng.below(bytes.len());
+                    bytes[at] = rng.byte();
+                }
+                _ => {
+                    let keep = rng.below(bytes.len());
+                    bytes.truncate(keep);
+                }
+            }
+        }
+        check(&bytes);
+    }
+
+    // A document nested past any parser's stack has to be refused, not followed.
+    let deep = "[".repeat(100_000);
+    assert!(serde_json::from_slice::<ClientHello>(deep.as_bytes()).is_err());
+    // And the hello that is simply not an object.
+    assert!(serde_json::from_slice::<ClientHello>(b"[]").is_err());
+    assert!(serde_json::from_slice::<ClientHello>(b"null").is_err());
 }
