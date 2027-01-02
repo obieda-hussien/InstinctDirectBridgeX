@@ -121,3 +121,9 @@ jobs:
           & java -cp "$work\mclasses;$run" MultiplexHarnessKt multiplex "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
           if ($LASTEXITCODE -ne 0) { throw "several requests over one session did not complete against the core's listener" }
 
+          Write-Host "== a link that comes back"
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $friendArg -cp $harnessCp -d "$work\rclasses" tests\omnilink-harness\ReliableHarness.kt
+          if ($LASTEXITCODE -ne 0) { throw "compiling the reliable harness failed" }
+          & java -cp "$work\rclasses;$run" ReliableHarnessKt reliable "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
+          if ($LASTEXITCODE -ne 0) { throw "the client did not come back after the session died" }
+

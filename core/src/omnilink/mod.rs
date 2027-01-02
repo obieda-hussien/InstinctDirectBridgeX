@@ -13,6 +13,7 @@ pub mod handshake;
 pub mod identity;
 pub mod serve;
 pub mod multiplex;
+pub mod reliable;
 pub mod session;
 pub mod trust;
 

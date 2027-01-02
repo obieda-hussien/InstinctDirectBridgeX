@@ -109,6 +109,27 @@ pub struct ConfigFile {
     // until you read the field name.
     #[serde(default, rename = "trustedPeers")]
     pub trusted_peers: Vec<crate::omnilink::trust::PeerTrustRecord>,
+    // Absent means no heartbeat, which is what the proof's fixtures have: a listener that pings a client which is not
+    // expecting a ping would change the conversation the proof established. A machine that wants one asks for it.
+    #[serde(default)]
+    pub heartbeat: Option<HeartbeatConfig>,
+}
+
+/// `intervalMs` and `timeoutMs` on the wire, the same two numbers the SDK's `HeartbeatPolicy` takes.
+#[derive(Debug, Deserialize)]
+pub struct HeartbeatConfig {
+    #[serde(default = "default_heartbeat_interval", rename = "intervalMs")]
+    pub interval_ms: u64,
+    #[serde(default = "default_heartbeat_timeout", rename = "timeoutMs")]
+    pub timeout_ms: u64,
+}
+
+fn default_heartbeat_interval() -> u64 {
+    15_000
+}
+
+fn default_heartbeat_timeout() -> u64 {
+    5_000
 }
 
 fn loopback() -> String {
@@ -151,6 +172,13 @@ pub fn serve_config(path: &str) -> Result<(), String> {
 
     let transport = std::sync::Arc::new(crate::omnilink::TransportConfig::default());
     let identity = std::sync::Arc::new(identity);
+    let heartbeat = config.heartbeat.as_ref().map(|beat| crate::omnilink::reliable::HeartbeatPolicy {
+        interval: std::time::Duration::from_millis(beat.interval_ms),
+        timeout: std::time::Duration::from_millis(beat.timeout_ms),
+    });
+    if let Some(policy) = heartbeat {
+        println!("HEARTBEAT enabled intervalMs={} timeoutMs={}", policy.interval.as_millis(), policy.timeout.as_millis());
+    }
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
@@ -158,7 +186,7 @@ pub fn serve_config(path: &str) -> Result<(), String> {
                 let identity = std::sync::Arc::clone(&identity);
                 let transport = std::sync::Arc::clone(&transport);
                 std::thread::spawn(move || {
-                    match serve_one(stream, identity.as_ref(), trust.as_ref(), transport.as_ref()) {
+                    match serve_one(stream, identity.as_ref(), trust.as_ref(), transport.as_ref(), heartbeat) {
                         Ok(()) => {}
                         Err(error) => println!("CONNECTION_ERROR {}", error),
                     }
@@ -180,6 +208,7 @@ fn serve_one(
     identity: &Identity,
     trust: &dyn PeerTrustStore,
     config: &crate::omnilink::TransportConfig,
+    heartbeat: Option<crate::omnilink::reliable::HeartbeatPolicy>,
 ) -> Result<(), crate::omnilink::TransportError> {
     use crate::omnilink::multiplex::Multiplexed;
 
@@ -192,6 +221,9 @@ fn serve_one(
     println!("HELLO server={}", info.server_hello_json);
 
     let (link, incoming, _events) = Multiplexed::start(session, 64);
+    // The heartbeat runs beside the responder, not inside it: a responder busy with one answer must not delay the ping
+    // that notices the link died.
+    let heartbeat_thread = heartbeat.map(|policy| crate::omnilink::reliable::spawn_heartbeat(std::sync::Arc::clone(&link), policy));
     let responder = {
         let link = std::sync::Arc::clone(&link);
         std::thread::spawn(move || {
@@ -226,14 +258,25 @@ fn serve_one(
                     asked_our_own = true;
                     let mut metadata = Vec::new();
                     metadata.push(("origin".to_string(), "rust".to_string()));
-                    match link.request(
+                    // Through the retry policy: three attempts with backoff, and a refusal from the peer is an answer,
+                    // not a reason to ask again.
+                    let breaker = std::sync::Mutex::new(crate::omnilink::reliable::CircuitBreaker::default());
+                    match crate::omnilink::reliable::retry_request(
+                        &link,
+                        &breaker,
+                        &crate::omnilink::reliable::RetryPolicy::default(),
                         "chat.echo",
                         "srv-1",
                         b"ping from rust server".to_vec(),
                         metadata,
+                        3,
                         std::time::Duration::from_secs(10),
                     ) {
-                        Ok(answer) => {
+                        Ok(retried) => {
+                            let answer = retried.answer;
+                            if retried.attempts > 1 {
+                                println!("SERVER_REQUEST_ATTEMPTS {}", retried.attempts);
+                            }
                             println!(
                                 "RX type=Response capability={} correlationId={} payload={}",
                                 answer.capability,
@@ -252,6 +295,10 @@ fn serve_one(
         })
     };
     let _ = responder.join();
+    // The session is closed by now, so the heartbeat ends on its next tick rather than at the end of its interval.
+    if let Some(handle) = heartbeat_thread {
+        let _ = handle.join();
+    }
 
     println!(
         "SUMMARY txFrames={} rxFrames={} sessionId={}",

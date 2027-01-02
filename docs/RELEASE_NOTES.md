@@ -1,3 +1,33 @@
+# Release notes - v1.21.41
+
+Published 2027-01-02 as tag `v1.21.41`, cut from `main`. Supersedes v1.21.40, which stays published as it was.
+
+## What this one is for
+
+The second of the three layers above the secure session, in the order asked for: multiplexing, then reliability, then
+file transfer.
+
+- **Retry with backoff and jitter.** `core/src/omnilink/reliable.rs` carries the same policy the SDK's client does:
+  500 ms doubling to 30 s, 20 % jitter, clamped. Each attempt gets its own correlation id, because the id names the
+  attempt and not the intention.
+- **A circuit breaker.** Five consecutive failures open it for thirty seconds; a success closes it. Its job is not to
+  protect the peer, it is to stop this side turning a dead link into a busy loop.
+- **A heartbeat.** A ping every interval, and a session closed when a pong does not come back in time. A half-open
+  socket never reports an error by itself - the machine slept, the network went away, writes buffer and reads block - so
+  the ping is the only thing that notices.
+- **A refusal is not retried.** An answer that came back saying no is a sentence the caller sees. Only a transport
+  failure is retried; asking again would make the same no arrive later.
+- **Off unless asked for.** The heartbeat is a config field (`heartbeat: {intervalMs, timeoutMs}`) and the proof's
+  fixtures do not have it, so the listener behaves exactly as it did for the proof: no pings a client is not expecting.
+- **No trust decisions.** Nothing in this layer reads or writes the trust surface. It decides how long to wait and when
+  to stop, nothing about who may connect.
+
+## Proven end-to-end?
+
+This version touches the transport, so `omnilink e2e` is a gate on it, and it now runs a third harness: the SDK's own
+`OmniReliableClient` connects, is answered, sees the core's heartbeat answered on an idle session, has its session
+killed from the client side, backs off, reconnects on a new session, and gets an answer there. Five new unit tests cover
+the delay curve, its clamps, the jitter bounds and the breaker's transitions.
 # Release notes - v1.21.40
 
 Published 2027-01-02 as tag `v1.21.40`, cut from `main`. Same code as v1.21.39, cut again for one reason: the tag has
