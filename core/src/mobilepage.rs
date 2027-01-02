@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(
             policy(),
             "default-src 'none'; script-src 'self' 'sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=' \
-             'sha256-c2UJBTiVjEDZKhCd683RJJkTcpDgOQXkCpKV44wj3Lo=' 'sha256-kOa1U7LlG1VhlyQmRYO6pxuE3UyZD2RPspwD8olc4aQ='; \
+             'sha256-BQazHOOk+cfytrJEaDhSzLqWukd3bqHfDz2vO7pU8OE=' 'sha256-kOa1U7LlG1VhlyQmRYO6pxuE3UyZD2RPspwD8olc4aQ='; \
              style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; \
              form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         );
@@ -560,7 +560,7 @@ mod tests {
         let scripts = inline_scripts(PAGE);
         assert_eq!(scripts.len(), 2, "the page inlines its watchdog and its script");
         assert_eq!(hash_of(&scripts[0]), "sha256-XLeKBTyWrvF+P3O0J90MtTCvUq+NjFNzWs+BFpSi9Tk=");
-        assert_eq!(hash_of(&scripts[1]), "sha256-c2UJBTiVjEDZKhCd683RJJkTcpDgOQXkCpKV44wj3Lo=");
+        assert_eq!(hash_of(&scripts[1]), "sha256-BQazHOOk+cfytrJEaDhSzLqWukd3bqHfDz2vO7pU8OE=");
         // And the second one is the script served at /m/app.js, byte for byte: a page whose inline copy differs from the
         // file it also loads is two scripts where the policy allows one.
         assert_eq!(hash_of(PAGE_SCRIPT), hash_of(&scripts[1]));
