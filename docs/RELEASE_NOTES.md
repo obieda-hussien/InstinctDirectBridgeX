@@ -1,3 +1,37 @@
+# Release notes - v1.21.52
+
+Published 2027-01-02 as tag `v1.21.52`, cut from `main`. Supersedes v1.21.51, which stays published as it was.
+
+## What this one is for
+
+What a phone is offered while the core is restarting.
+
+The tunnel moved to the core, and the host's `TunnelState` became a cached view of the core's answer - but the phone's
+status was built from that cache before the core was asked, so for the length of a core restart the page could offer a
+public address nobody could vouch for. The tunnel client is the core's child and dies with it, so that address is dead,
+and a phone opening it waits on a page that never loads. The local-network address, or the loopback one, is a worse
+address but a true one.
+
+- The core is now asked **before** the page is built, and whether it answered is part of the page.
+- `TunnelState.TunnelOrigin(coreAnswered, running, publicUrl)` is the rule, in one place: an address is offered only while
+  the core answers and says the tunnel is up. It also keeps the trailing-slash trim that stops `/m` becoming `//m`.
+- The status carries `tunnelUnconfirmed`, so the page can say why no public address is being offered instead of leaving the
+  owner to wonder why the tunnel he can see in the window is missing from his phone.
+
+## Proven
+
+- Unit tests drive the rule at every end: answered and up, answered and down, answered with no address, and the case this
+  exists for - the core silent with a cached address still in hand.
+- The windows end-to-end run kills the core at the end of the phone test and then reads both surfaces: the phone status
+  comes back with `tunnelUnconfirmed` true and no tunnel address, and the dashboard's tunnel route answers with the
+  sentence saying the state can no longer be vouched for rather than claiming the tunnel is down.
+
+## What this does not change
+
+The dashboard keeps showing the last state it knew, beside that sentence. That is deliberate: a window that flips to
+"off the internet" because the core restarted is a claim nobody can make either. The phone is the surface with no room
+for the nuance, so it is the one that stops being offered an address.
+
 # Release notes - v1.21.51
 
 Published 2027-01-02 as tag `v1.21.51`, cut from `main`. Supersedes v1.21.50, which stays published as it was.

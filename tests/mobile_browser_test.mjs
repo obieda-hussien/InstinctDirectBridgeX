@@ -1,4 +1,5 @@
 // The mobile page in a real browser, on the machine that runs the bridge.
+import { execSync } from 'node:child_process';
 //
 // The unit tests prove the shape of the page and the maths of the signature. They cannot prove the things
 // that only exist in a browser: that IndexedDB keeps a non-extractable key across a reload, that WebCrypto
@@ -836,6 +837,35 @@ try {
     check((after.body?.commandsWaiting ?? 0) === 25,
       'the refused instruction is not in the queue, and nothing already waiting was lost',
       JSON.stringify(after.body?.commandsWaiting));
+  }
+
+
+  // What the dashboard and the phone see while the core is restarting. The tunnel client is the core's child, so a core
+  // that is not answering is not running a tunnel - and the phone must not be offered a public address nobody can vouch
+  // for. The core is killed here on purpose, at the very end of the run, because nothing after this can use it.
+  {
+    const whileAnswering = await adminGet('/admin/mobile');
+    check(whileAnswering.status === 200 && whileAnswering.body?.tunnelUnconfirmed !== true,
+      'while the core answers, the phone status is built from its answer',
+      JSON.stringify(whileAnswering.body?.tunnelUnconfirmed));
+
+    let killed = true;
+    try { execSync('taskkill /IM bridge-core.exe /F', { stdio: 'ignore' }); } catch { killed = false; }
+
+    let unconfirmed = null;
+    for (let attempt = 0; attempt < 60 && killed; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const status = await adminGet('/admin/mobile');
+      if (status.body?.tunnelUnconfirmed === true) { unconfirmed = status.body; break; }
+    }
+    check(killed && unconfirmed !== null && unconfirmed.tunnelOrigin === null,
+      'with the core gone, the phone page is built without a tunnel address it cannot vouch for',
+      (killed ? '' : 'the core could not be stopped :: ') + JSON.stringify(unconfirmed?.tunnelOrigin ?? null));
+
+    const tunnelNow = await adminGet('/admin/tunnel');
+    check(/core|not answering|state/i.test(String(tunnelNow.body?.CoreStateError ?? '')),
+      'the dashboard says the tunnel state can no longer be vouched for, instead of claiming it is down',
+      JSON.stringify(tunnelNow.body?.CoreStateError ?? null));
   }
 
 } finally {

@@ -56,6 +56,20 @@ public sealed class TunnelState
     {
         lock (_gate) { _reachable = false; _lastError = reason; }
     }
+
+    /// <summary>
+    /// The public address to offer a phone, or null.
+    ///
+    /// The rule, apart from the request so it can be driven at both ends: an address is offered only while the core is
+    /// answering and says the tunnel is running. While the core is restarting nobody can vouch for the address - the
+    /// tunnel client is the core's child and dies with it - and a phone handed a dead public address waits on a page
+    /// that will never load, which is worse than being handed the local-network one instead.
+    /// </summary>
+    public static string? TunnelOrigin(bool coreAnswered, bool running, string? publicUrl)
+    {
+        if (!coreAnswered || !running || string.IsNullOrWhiteSpace(publicUrl)) return null;
+        return publicUrl!.TrimEnd('/');
+    }
 }
 
 /// <summary>

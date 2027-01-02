@@ -36,30 +36,36 @@ public static class AdminEndpoints
     /// </summary>
     private static async Task<object> MobileStatusAsync(BridgeOptions options, TunnelState tunnel, Bridge.Mcp.Core.CoreAdmin? coreAdmin)
     {
-        var host = JsonSerializer.SerializeToNode(MobileStatusFromHost(options, tunnel)) as JsonObject ?? new JsonObject();
+        // Asked before the page is built, because whether the core answered is part of the page: the tunnel address is
+        // offered only when it did (see TunnelState.TunnelOrigin), and a page built first and patched afterwards would
+        // spend a moment offering an address nobody can vouch for.
+        JsonObject? core = null;
         if (coreAdmin is { IsConfigured: true })
         {
             var answer = await coreAdmin.MobileStatusAsync();
-            if (answer.Ok && answer.Data is JsonObject core)
-            {
-                // The stores and the addresses are the core's; the switch is the host's. The host owns the config and it is
+            if (answer.Ok && answer.Data is JsonObject data) core = data;
+        }
+        var host = JsonSerializer.SerializeToNode(MobileStatusFromHost(options, tunnel, coreAnswered: core is not null))
+                   as JsonObject ?? new JsonObject();
+        if (core is not null)
+        {
+            // The stores and the addresses are the core's; the switch is the host's. The host owns the config and it is
                 // the thing that turns the page on in memory when the button is pressed, so taking `enabled` from the file
                 // instead would report a page that is answering as off - which is exactly what a Windows run showed while
                 // the window was drawing a live pairing code.
                 // Only the stores: the code, what is waiting, who is paired. The addresses stay the host's, because the host
                 // is the process that serves the page and it builds them from its own live settings - a port taken from the
                 // file while the host is running with another one is an address that answers nowhere.
-                foreach (var key in new[] { "expiresAt", "pairingCode", "pairingExpiresAt", "commandsWaiting",
-                                            "oldestCommandAt", "sessions" })
-                {
-                    if (core[key] is JsonNode value) host[key] = value.DeepClone();
-                }
+            foreach (var key in new[] { "expiresAt", "pairingCode", "pairingExpiresAt", "commandsWaiting",
+                                        "oldestCommandAt", "sessions" })
+            {
+                if (core[key] is JsonNode value) host[key] = value.DeepClone();
             }
         }
         return host;
     }
 
-    private static object MobileStatusFromHost(BridgeOptions options, TunnelState tunnel)
+    private static object MobileStatusFromHost(BridgeOptions options, TunnelState tunnel, bool coreAnswered)
     {
         var now = DateTimeOffset.UtcNow;
         var sessions = options.Mobile.Enabled
@@ -79,9 +85,7 @@ public static class AdminEndpoints
         var lanOrigin = options.Mobile.Enabled && options.Mobile.LanEnabled
             ? Bridge.Mcp.Security.LanNetwork.Url(options)
             : null;
-        var tunnelOrigin = tunnel.IsRunning && !string.IsNullOrWhiteSpace(tunnel.PublicUrl)
-            ? tunnel.PublicUrl!.TrimEnd('/')
-            : null;
+        var tunnelOrigin = TunnelState.TunnelOrigin(coreAnswered, tunnel.IsRunning, tunnel.PublicUrl);
         var origin = lanOrigin ?? tunnelOrigin ?? ("http://127.0.0.1:" + options.Server.Port);
 
         string? url = null;
@@ -102,6 +106,9 @@ public static class AdminEndpoints
             lanPort = options.Mobile.LanPort,
             lanEnabled = options.Mobile.LanEnabled,
             tunnelOrigin,
+            // Said out loud so the page can explain the missing address rather than leaving the owner to wonder why the
+            // tunnel he can see in the window is not offered on his phone.
+            tunnelUnconfirmed = !coreAnswered,
             lifetimeDays = Math.Max(1, options.Mobile.TokenLifetimeHours / 24), lifetimeHours = options.Mobile.TokenLifetimeHours,
             expiresAt = sessions.Count == 0 ? null : sessions.Min(s => s.ExpiresAt).ToString("O"),
             pairingCode = code?.Code,
