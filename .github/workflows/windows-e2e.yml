@@ -43,26 +43,20 @@ jobs:
           if (-not (Test-Path $kotlinc)) { throw "kotlinc is not where the zip put it: $kotlinc" }
 
           $maven = 'https://repo1.maven.org/maven2'
-          $jars = @(
-            "$work\kotlinx-serialization-json-jvm-1.11.0.jar",
-            "$work\kotlinx-serialization-core-jvm-1.11.0.jar",
-            "$work\kotlinx-coroutines-core-jvm-1.11.0.jar"
-          )
-          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.11.0/kotlinx-serialization-json-jvm-1.11.0.jar" -OutFile $jars[0]
-          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.11.0/kotlinx-serialization-core-jvm-1.11.0.jar" -OutFile $jars[1]
-          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar" -OutFile $jars[2]
-          $classpath = ($jars -join ';')
-          # The jars are checked before they are used: a download that wrote an error page instead of a jar looks
-          # exactly like a classpath that was not passed, and telling those two apart cost a run.
-          foreach ($jar in $jars) {
-            $item = Get-Item $jar
-            Write-Host ("jar {0} {1} bytes" -f $item.Name, $item.Length)
-            if ($item.Length -lt 20000) { throw "$jar is $($item.Length) bytes, which is not a jar" }
+          # One directory of jars, and a classpath spelled as a wildcard. A `;`-joined list handed to a .bat loses its
+          # quoting somewhere between PowerShell and cmd, and the jars then arrive as source files - which is what the
+          # previous run did. A wildcard has no separator to lose.
+          $libs = Join-Path $work 'libs'
+          New-Item -ItemType Directory -Force -Path $libs | Out-Null
+          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.11.0/kotlinx-serialization-json-jvm-1.11.0.jar" -OutFile "$libs\kotlinx-serialization-json-jvm-1.11.0.jar"
+          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.11.0/kotlinx-serialization-core-jvm-1.11.0.jar" -OutFile "$libs\kotlinx-serialization-core-jvm-1.11.0.jar"
+          Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar" -OutFile "$libs\kotlinx-coroutines-core-jvm-1.11.0.jar"
+          foreach ($jar in (Get-ChildItem $libs -Filter *.jar)) {
+            Write-Host ("jar {0} {1} bytes" -f $jar.Name, $jar.Length)
+            if ($jar.Length -lt 20000) { throw "$($jar.FullName) is $($jar.Length) bytes, which is not a jar" }
           }
-          Write-Host "classpath: $classpath"
+          $classpath = "$libs\*"
 
-          # The SDK itself, at the commit the proof used. Its transport module is a JVM module, so no Android SDK is
-          # needed to build the client half.
           Write-Host "== the SDK at 0a0607a0"
           git clone --quiet https://github.com/obieda-hussien/OmniLinkSDK.git "$work\sdk"
           if ($LASTEXITCODE -ne 0) { throw "cloning OmniLinkSDK failed" }
@@ -83,11 +77,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "jarring the SDK's transport failed" }
 
           Write-Host "== compile the harness"
-          $sdkJar = "$work\omni-link-transport-3.0.0.jar"
+          $sdkJar = "$libs\omni-link-transport-3.0.0.jar"
           $friendArg = "-Xfriend-paths=$sdkJar"
-          & $kotlinc -jvm-target 17 -cp "$sdkJar;$classpath" $friendArg -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
+          & $kotlinc -jvm-target 17 -cp $classpath $friendArg -d "$work\classes" tests\omnilink-harness\OmniLinkHarness.kt
           if ($LASTEXITCODE -ne 0) { throw "compiling the harness failed" }
-          $run = "$work\classes;$sdkJar;$classpath"
+          # java is a real executable, not a batch file, so a `;`-joined classpath survives here.
+          $run = "$work\classes;$classpath"
 
           Write-Host "== fixtures, then the conversation"
           & java -cp $run OmniLinkHarnessKt genfixtures "$work\fixtures.json"
