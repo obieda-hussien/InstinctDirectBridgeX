@@ -132,6 +132,10 @@ public static class FileInbox
     /// finished. Staging counts because it is the same disk: a peer that opens a hundred transfers and never
     /// commits them would otherwise fill the drive without ever adding a file to the inbox.
     /// </summary>
+    /// <summary>How much the inbox is holding now, staging included. Public because the phone's own upload route
+    /// caps the total as well as the file, and it needs the same number this file counts.</summary>
+    public static long InboxBytes(FileInboxPolicy policy) => CurrentInboxBytes(policy);
+
     private static long CurrentInboxBytes(FileInboxPolicy policy)
     {
         long total = 0;

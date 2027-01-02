@@ -484,8 +484,8 @@ fn handle<S: Read + Write>(
             let text = json::field(&body, "text").unwrap_or_default();
             let by = json::field(&body, "by").unwrap_or_default();
             let now = bridge_core::time::now();
-            match bridge_core::queue::add(data_dir, &text, &by, now) {
-                Some(command) => {
+            match bridge_core::queue::add_checked(data_dir, &text, &by, now) {
+                bridge_core::queue::AddOutcome::Added(command) => {
                     let waiting = bridge_core::queue::waiting(data_dir).len();
                     return reply(
                         &mut stream,
@@ -498,8 +498,32 @@ fn handle<S: Read + Write>(
                         ),
                     );
                 }
+                // A full queue is a refusal the phone has to read, with the number and the sentence the owner approved.
+                // It is answered as a refusal rather than as an error, so the page prints the sentence instead of a
+                // generic failure, and the host journals it as a refusal rather than as a queued instruction.
+                bridge_core::queue::AddOutcome::Full(waiting) => {
+                    return reply(
+                        &mut stream,
+                        200,
+                        &format!(
+                            "{{\"ok\":false,\"full\":true,\"waiting\":{},\"refusal\":{}}}",
+                            waiting,
+                            json::quote(bridge_core::queue::FULL_REFUSAL)
+                        ),
+                    );
+                }
                 // Nothing to add is not an error: an empty box is a person who changed their mind.
-                None => return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}"),
+                bridge_core::queue::AddOutcome::NothingToAdd => {
+                    return reply(&mut stream, 200, "{\"ok\":false,\"reason\":\"nothing to add\"}")
+                }
+                // The file could not be written. That is not a full queue and must not read like one.
+                bridge_core::queue::AddOutcome::Failed => {
+                    return reply(
+                        &mut stream,
+                        500,
+                        "{\"ok\":false,\"reason\":\"the queue could not be written\"}",
+                    )
+                }
             }
         }
         // Steering a running session: a note, a redirect or a stop, written where the core keeps it so the file has one

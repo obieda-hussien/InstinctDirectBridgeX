@@ -24,6 +24,16 @@ pub const ABANDONED: &str = "abandoned";
 pub const CLAIM_SECONDS: i64 = 24 * 3600;
 /// Long enough for a paragraph, short enough that the queue stays a queue.
 pub const MAX_TEXT: usize = 2000;
+/// How many instructions may wait for the agent at once.
+///
+/// The owner's phone is where he thinks out loud, and a queue nobody answers is a list nobody reads: at 25 waiting the
+/// phone is told plainly to wait for one to be answered, rather than the queue growing to hundreds that were never
+/// answered and never will be. The number is his: 25 was chosen with him and the sentence below is his approved wording.
+pub const MAX_WAITING: usize = 25;
+/// What the page says when the queue is full. The page prints this sentence as it comes, so the refusal reads the same
+/// wherever it is shown.
+pub const FULL_REFUSAL: &str =
+    "25 are already waiting for the agent; answer one and this box will take another.";
 /// The answer is for a phone screen: a summary, not a log.
 pub const MAX_RESULT: usize = 4000;
 /// Finished instructions are kept so the phone can show the answers, and no longer.
@@ -93,16 +103,37 @@ pub fn problem(data_dir: &std::path::Path) -> Option<String> {
     None
 }
 
-/// Adds one instruction, or None when there is nothing to add.
-pub fn add(data_dir: &std::path::Path, text: &str, by: &str, now: i64) -> Option<Command> {
+/// What an add came to. The caller needs the difference: an empty box is a person who changed their mind, a full queue
+/// is a sentence the phone has to read, and a file that cannot be written is neither.
+#[derive(Debug)]
+pub enum AddOutcome {
+    Added(Command),
+    NothingToAdd,
+    /// The queue is full, holding this many waiting instructions.
+    Full(usize),
+    /// The queue file could not be read or written.
+    Failed,
+}
+
+/// Adds one instruction, or says why it did not.
+pub fn add_checked(data_dir: &std::path::Path, text: &str, by: &str, now: i64) -> AddOutcome {
     let body: String = text.replace("\r\n", "\n").trim().to_string();
     if body.is_empty() {
-        return None;
+        return AddOutcome::NothingToAdd;
     }
     let body: String = body.chars().take(MAX_TEXT).collect();
+    // Counted here, immediately before the write, so the check and the push are the same decision. The core serves one
+    // request at a time, so there is no window between them for a second instruction to slip through.
+    let waiting_now = waiting(data_dir).len();
+    if waiting_now >= MAX_WAITING {
+        return AddOutcome::Full(waiting_now);
+    }
 
+    let Ok(id_bytes) = random::bytes(6) else {
+        return AddOutcome::Failed;
+    };
     let command = Command {
-        id: format!("cmd-{}", hex(&random::bytes(6).ok()?)),
+        id: format!("cmd-{}", hex(&id_bytes)),
         text: body,
         by: by.trim().to_string(),
         created_at: iso(now),
@@ -114,11 +145,23 @@ pub fn add(data_dir: &std::path::Path, text: &str, by: &str, now: i64) -> Option
         claimed_by: None,
     };
 
-    let mut all = load_for_write(data_dir, now)?;
+    let Some(mut all) = load_for_write(data_dir, now) else {
+        return AddOutcome::Failed;
+    };
     all.push(command.clone());
     let pruned = prune(all, now);
-    write(data_dir, &pruned).ok()?;
-    Some(command)
+    if write(data_dir, &pruned).is_err() {
+        return AddOutcome::Failed;
+    }
+    AddOutcome::Added(command)
+}
+
+/// Adds one instruction, or None when there is nothing to add or the queue is full.
+pub fn add(data_dir: &std::path::Path, text: &str, by: &str, now: i64) -> Option<Command> {
+    match add_checked(data_dir, text, by, now) {
+        AddOutcome::Added(command) => Some(command),
+        _ => None,
+    }
 }
 
 /// What is still waiting to be taken, oldest first. Named waiting rather than pending because the state's own name is
@@ -498,6 +541,55 @@ mod tests {
         let data = dir();
         assert!(add(&data, "   \n  ", "phone", 1_000).is_none());
         assert!(waiting(&data).is_empty());
+    }
+
+    #[test]
+    fn the_twenty_sixth_instruction_is_refused_with_the_sentence_and_nothing_is_lost() {
+        let data = dir();
+        for index in 0..MAX_WAITING {
+            match add_checked(&data, &format!("instruction {index}"), "phone", 1_000 + index as i64) {
+                AddOutcome::Added(_) => {}
+                other => panic!("instruction {index} was not added: {other:?}"),
+            }
+        }
+        assert_eq!(waiting(&data).len(), MAX_WAITING);
+
+        // The sentence is the owner's wording, and it says the number it is about: a cap that changes without the
+        // sentence changing would tell him the wrong thing.
+        assert_eq!(FULL_REFUSAL, "25 are already waiting for the agent; answer one and this box will take another.");
+        assert!(FULL_REFUSAL.starts_with(&MAX_WAITING.to_string()), "the sentence names a different number than the cap");
+
+        // The one that does not fit: refused, with the number it is holding and the sentence the page prints.
+        match add_checked(&data, "the one that does not fit", "phone", 2_000) {
+            AddOutcome::Full(waiting_now) => assert_eq!(waiting_now, MAX_WAITING),
+            other => panic!("the queue was not full: {other:?}"),
+        }
+        assert_eq!(waiting(&data).len(), MAX_WAITING, "a refused instruction was stored anyway");
+        assert!(waiting(&data).iter().all(|command| command.text != "the one that does not fit"));
+
+        // Answering one makes room for exactly one more: the cap is on what is waiting, not on what was ever sent.
+        let oldest = waiting(&data)[0].clone();
+        let claimed = claim(&data, &oldest.id, "agent", 3_000).expect("the oldest can be claimed");
+        let (completed, refusal) = complete(&data, &claimed.id, true, "done", "agent", 3_001);
+        assert!(completed.is_some(), "the claim could not be completed: {refusal:?}");
+        match add_checked(&data, "now it fits", "phone", 3_002) {
+            AddOutcome::Added(command) => assert_eq!(command.text, "now it fits"),
+            other => panic!("the queue did not make room: {other:?}"),
+        }
+        assert_eq!(waiting(&data).len(), MAX_WAITING);
+
+        // And an empty box is still nothing to add, not a refusal.
+        assert!(matches!(add_checked(&data, "  ", "phone", 4_000), AddOutcome::NothingToAdd));
+    }
+
+    #[test]
+    fn a_queue_that_cannot_be_written_is_not_reported_as_full() {
+        // A file where the data directory belongs, so nothing can be created under it.
+        let blocker = std::env::temp_dir().join(format!("queue-blocked-{}", hex(&random::bytes(6).unwrap())));
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        let data = blocker.join("data");
+        assert!(matches!(add_checked(&data, "an instruction", "phone", 1_000), AddOutcome::Failed));
+        let _ = std::fs::remove_file(&blocker);
     }
 
     #[test]

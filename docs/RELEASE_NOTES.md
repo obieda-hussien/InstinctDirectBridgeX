@@ -1,3 +1,40 @@
+# Release notes - v1.21.48
+
+Published 2027-01-02 as tag `v1.21.48`, cut from `main`. Supersedes v1.21.47, which stays published as it was.
+
+## What this one is for
+
+The limit on what the phone can push at the bridge, chosen by the owner: **25 instructions waiting at once**, and the
+inbox capped at **1 GiB in total**, with 64 MiB per file unchanged.
+
+Before this, neither existed. An instruction was capped at 2,000 characters but nothing capped how many could wait, and
+the phone's upload route wrote files up to 64 MiB with no total - the inbox's own 8 GiB limit was only checked by the
+transfer path, not by the phone. A phone sending files all day with nobody clearing them filled the disk quietly.
+
+- **The queue cap.** `queue::MAX_WAITING` is 25, counted immediately before the write so the check and the push are one
+  decision. The 26th instruction is refused with the sentence the owner approved - "25 are already waiting for the agent;
+  answer one and this box will take another." - returned by the core as a refusal rather than an error, printed by the
+  page as it comes, and journalled as `mobile.command / refused` rather than as a queued instruction.
+- **A queue that cannot be written is not a full queue.** The add now distinguishes four outcomes: added, nothing to add,
+  full, and the file could not be written. Before, all but the first came back as one `null`, so a disk error would have
+  read to the phone as an empty box.
+- **The inbox cap.** 1 GiB in total, checked before the file is written, with its own sentence and a `mobile.upload /
+  refused` journal line. Exactly 1 GiB is accepted and one byte past it is not.
+
+## Proven
+
+- The core's queue test drives it to the boundary: 25 added, the 26th refused with the number and the sentence, nothing
+  stored for it, and completing one makes room for exactly one more.
+- The host's test drives the inbox rule at its boundary in both directions.
+- The windows end-to-end run fills the queue from the real page to 25, sends the 26th, and asserts the page shows the
+  sentence with a 429 and that the queue still holds exactly 25 - the refusal is something the owner reads, so it is
+  proven where he reads it.
+
+## What this does not do
+
+It does not rate-limit: 25 is a count of what is waiting, not a budget per hour. An agent that answers them makes room
+for 25 more immediately, which is the behaviour the owner chose.
+
 # Release notes - v1.21.47
 
 Published 2027-01-02 as tag `v1.21.47`, cut from `main`. Supersedes v1.21.46, which stays published as it was.

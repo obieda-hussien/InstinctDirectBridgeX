@@ -774,6 +774,43 @@ try {
     });
     check(reuse.status === 401, 'a used code cannot pair a second phone', String(reuse.status));
   }
+
+  // The cap on what the phone can push: 25 instructions waiting at once, and the 26th refused with the sentence the
+  // owner approved - on the page, as a sentence, with nothing silently dropped. It is driven here rather than only in a
+  // unit test because the refusal is something he reads on his phone, and a store test cannot prove the page prints it.
+  {
+    await page.goto(baseUrl + '/m', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!document.querySelector('textarea[name="text"]'), { timeout: 15000 }).catch(() => {});
+    const before = await adminGet('/admin/mobile');
+    const already = before.body?.commandsWaiting ?? 0;
+    const room = Math.max(0, 25 - already);
+    const composer = page.locator('textarea[name="text"]');
+    for (let index = 0; index < room; index++) {
+      await composer.fill('note ' + (index + 1) + ' from the cap check');
+      await page.locator('form[action="/m/command"] button[type="submit"]').click();
+      await page.waitForLoadState('domcontentloaded');
+    }
+    const atCap = await adminGet('/admin/mobile');
+    check((atCap.body?.commandsWaiting ?? 0) === 25,
+      'the queue filled to exactly its cap of 25', JSON.stringify(atCap.body?.commandsWaiting));
+
+    // One more than the queue takes.
+    await composer.fill('the one that does not fit');
+    const [answered] = await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/m/command'), { timeout: 15000 }).catch(() => null),
+      page.locator('form[action="/m/command"] button[type="submit"]').click()
+    ]);
+    const refusalPage = (await page.textContent('body')) || '';
+    check(answered?.status() === 429
+      && /25 are already waiting for the agent; answer one and this box will take another\./.test(refusalPage),
+      'the twenty-sixth instruction is refused with the sentence, not dropped and not a 500',
+      (answered?.status() ?? 'no response') + ' :: ' + refusalPage.replace(/\s+/g, ' ').slice(0, 200));
+
+    const after = await adminGet('/admin/mobile');
+    check((after.body?.commandsWaiting ?? 0) === 25,
+      'the refused instruction is not in the queue, and nothing already waiting was lost',
+      JSON.stringify(after.body?.commandsWaiting));
+  }
 } finally {
   await browser.close();
 }

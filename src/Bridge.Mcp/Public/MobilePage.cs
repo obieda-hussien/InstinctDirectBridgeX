@@ -645,13 +645,24 @@ public static class MobilePage
             var policy = new Bridge.Core.Security.FileInboxPolicy
             {
                 InboxDirectory = InboxDirectory(options),
-                MaxFileBytes = MobileUploadMaxBytes
+                MaxFileBytes = MobileUploadMaxBytes,
+                MaxInboxBytes = MobileInboxMaxBytes
             };
             var refusal = Bridge.Core.Security.FileInbox.NameRefusal(upload.FileName);
             if (refusal is not null)
                 return Results.Text(refusal, "text/plain; charset=utf-8", statusCode: 400);
             if (upload.Length > policy.MaxFileBytes)
                 return Results.Text("That file is larger than this page accepts.", "text/plain; charset=utf-8", statusCode: 413);
+
+            // The folder's own limit, checked here because the phone's upload route writes the file itself rather than
+            // going through the transfer path that checks it. Refusing at the door is kinder than a full disk, and the
+            // sentence names what to do about it rather than reporting a number the owner would have to interpret.
+            if (InboxRefusal(Bridge.Core.Security.FileInbox.InboxBytes(policy), upload.Length, policy.MaxInboxBytes) is { } full)
+            {
+                audit.Record("mobile", "mobile.upload", "refused", target: upload.FileName,
+                    detail: "the inbox is full at its 1 GiB limit, so a file from " + session.Label + " was not taken");
+                return Results.Text(full, "text/plain; charset=utf-8", statusCode: 507);
+            }
 
             var destination = Bridge.Core.Security.FileInbox.DestinationFor(policy, upload.FileName);
             var staging = destination + ".part";
@@ -685,7 +696,7 @@ public static class MobilePage
         // the confirmation gate it already has, and writes the answer back. A phone can ask; only the gate can
         // let the answer touch the machine.
         // One instruction, queued by the core and answered with what the queue now holds.
-        static async Task<(Bridge.Core.Security.MobileCommand? Command, int Waiting)?> QueueAsync(
+        static async Task<(Bridge.Core.Security.MobileCommand? Command, int Waiting, string? Refusal)?> QueueAsync(
             Bridge.Mcp.Core.CoreDoor? core, string text, string by, CancellationToken cancellationToken)
         {
             if (core is not { IsConfigured: true }) return null;
@@ -696,7 +707,11 @@ public static class MobilePage
             if (answer is null) return null;
             var parsed = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(answer.Body))
                 as System.Text.Json.Nodes.JsonObject;
-            if (parsed is null || parsed["ok"]?.GetValue<bool>() != true) return (null, 0);
+            // A full queue is a refusal with a sentence, not a failure and not a silent redirect: the phone reads the
+            // core's own words, which are the words the owner approved, and the journal records that it was refused.
+            if (parsed?["refusal"]?.GetValue<string>() is { Length: > 0 } refusal)
+                return (null, parsed["waiting"]?.GetValue<int>() ?? 0, refusal);
+            if (parsed is null || parsed["ok"]?.GetValue<bool>() != true) return (null, 0, null);
             var command = new Bridge.Core.Security.MobileCommand(
                 parsed["id"]?.GetValue<string>() ?? "",
                 parsed["text"]?.GetValue<string>() ?? "",
@@ -729,6 +744,14 @@ public static class MobilePage
             if (queued is null)
                 return Results.Text("The bridge's core is not answering, so this instruction was not queued. "
                     + "Try again in a moment.", "text/plain; charset=utf-8", statusCode: 503);
+            if (queued.Value.Refusal is { Length: > 0 } refusal)
+            {
+                audit.Record("mobile", "mobile.command", "refused", detail:
+                    "the queue was full at " + queued.Value.Waiting + " instructions, so one from "
+                    + session.Label + " was not queued");
+                // 429 rather than 500: nothing broke, the queue is full, and the page prints the sentence it is given.
+                return Results.Text(refusal, "text/plain; charset=utf-8", statusCode: 429);
+            }
             var command = queued.Value.Command;
             if (command is null)
                 return Results.Redirect(Path, permanent: false);
@@ -1196,6 +1219,24 @@ public static class MobilePage
     /// <summary>What a phone may send in one file. Big enough for a video, small enough that a mistake on a
     /// phone plan is not a mistake on the disk.</summary>
     public const long MobileUploadMaxBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// The most the inbox may hold in total when the phone is what is filling it. The per-file limit bounds one upload;
+    /// this bounds the folder, because a phone that has been sending files all day with nobody clearing them is a disk
+    /// that fills up quietly. The number is the owner's: 1 GiB, chosen with him, and the sentence below is what the page
+    /// prints when it is reached.
+    /// </summary>
+    public const long MobileInboxMaxBytes = 1024L * 1024 * 1024;
+
+    public const string MobileInboxFullSentence =
+        "The inbox is holding its 1 GiB already. Clear some files from the inbox folder and this will take another.";
+
+    /// <summary>
+    /// The inbox's total rule, apart from the request so it can be driven at its boundary: the sentence when this upload
+    /// would take the folder past its cap, and null when it fits. Exactly the cap fits; one byte past it does not.
+    /// </summary>
+    public static string? InboxRefusal(long inboxBytes, long uploadBytes, long maxInboxBytes) =>
+        inboxBytes + uploadBytes > maxInboxBytes ? MobileInboxFullSentence : null;
 
     /// <summary>When the public address closes itself, or null when it is off or the cap is disabled.</summary>
     public static DateTimeOffset? TunnelClosingAt(BridgeOptions options, TunnelState tunnel)
