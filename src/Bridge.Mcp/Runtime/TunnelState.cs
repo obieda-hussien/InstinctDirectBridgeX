@@ -58,6 +58,25 @@ public sealed class TunnelState
     }
 
     /// <summary>
+    /// The core this host started has exited. The tunnel client was its child, so the tunnel is not running any more and
+    /// no surface may keep offering its address - this is a fact rather than the "cannot vouch" case, and it is said as
+    /// one so the window can name the reason instead of going quiet.
+    /// </summary>
+    public void MarkCoreGone(int? exitCode)
+    {
+        lock (_gate)
+        {
+            _running = false;
+            _url = null;
+            _startedAt = null;
+            _reachable = false;
+            _lastError = exitCode is null
+                ? "the Rust core exited, and the tunnel it was running went with it"
+                : "the Rust core exited (code " + exitCode + "), and the tunnel it was running went with it";
+        }
+    }
+
+    /// <summary>
     /// The public address to offer a phone, or null.
     ///
     /// The rule, apart from the request so it can be driven at both ends: an address is offered only while the core is

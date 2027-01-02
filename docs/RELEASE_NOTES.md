@@ -1,3 +1,34 @@
+# Release notes - v1.21.53
+
+Published 2027-01-02 as tag `v1.21.53`, cut from `main`. Supersedes v1.21.52, which stays published as it was.
+
+## What this one is for
+
+The same class of stale claim, one step further: what the surfaces that cannot ask the core say when the core exits.
+
+1.21.52 stopped the phone being offered a tunnel address while the core could not be asked. Two surfaces cannot ask at all
+- the install document and the page's own render - and both read the host's cached view, which kept saying "running" after
+the core was gone. The tunnel client is the core's child and the kernel kills it when the core's job closes, so that
+address is dead the moment the core exits.
+
+- `CoreProcess` now raises `Exited` with the exit code, and the host subscribes to it before anything serves, so a core
+that dies in the first second is covered.
+- `TunnelState.MarkCoreGone(code)` says the fact rather than the doubt: not running, no address, not reachable, and a
+sentence naming the exit code. The install document and the phone page read that and stop offering the address.
+
+## The two states, kept apart
+
+- **The core is silent but alive** - a restart, a slow answer: the dashboard shows the last state it knew beside the
+  sentence saying it cannot be vouched for, and the phone is offered no tunnel address. Nobody claims the tunnel is down.
+- **The core has exited**: the tunnel went with it, so every surface says so, and none of them keeps handing out the
+  address.
+
+## Proven
+
+Unit tests drive both: the rule that offers an address only when the core answered and says the tunnel is up, and the
+exit itself - a started tunnel, then `MarkCoreGone(3)`, then no address anywhere and a sentence that names the code. The
+windows end-to-end run keeps the restart proof from 1.21.52: it kills the core and reads both surfaces back.
+
 # Release notes - v1.21.52
 
 Published 2027-01-02 as tag `v1.21.52`, cut from `main`. Supersedes v1.21.51, which stays published as it was.

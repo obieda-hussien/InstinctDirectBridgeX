@@ -33,6 +33,13 @@ public sealed class CoreProcess : IDisposable
     /// <summary>Why the core is not running, when it is not. Empty when it is.</summary>
     public string NotStarted { get; }
 
+    /// <summary>
+    /// Raised once, with the exit code, when a core this host started goes away. The tunnel client is the core's child, so
+    /// this is the moment the machine stops being reachable from the internet - and the moment no surface may keep
+    /// offering the address it had.
+    /// </summary>
+    public event Action<int?>? Exited;
+
     private CoreProcess(Process? process, CoreOptions options, bool running, string notStarted, ILogger logger,
         Bridge.Mcp.Runtime.ChildProcessGuard? guard = null)
     {
@@ -133,6 +140,10 @@ public sealed class CoreProcess : IDisposable
             int? code = null;
             try { code = process.ExitCode; } catch (Exception) { /* already gone */ }
             logger.LogWarning("The Rust core exited (code {Code}); calls that need it will say it is not answering", code);
+            // Anything the core was running went with it. The tunnel client is its child and is killed by the kernel when
+            // the core's job closes, so a core that has exited is a machine that is off the internet - and the surfaces
+            // that offer a public address read this rather than a cached "running" that nothing can vouch for.
+            try { Exited?.Invoke(code); } catch (Exception) { /* a subscriber that throws must not take the host down */ }
         };
 
         // The kernel owns the child's lifetime, not this code: a host that is killed from Task Manager, or crashes, never

@@ -388,6 +388,10 @@ public static class BridgeHost
             browserPipe.DisposeAsync().AsTask().GetAwaiter().GetResult();
         });
 
+        // The core's exit is the moment the machine stops being reachable: the tunnel client is the core's child and dies
+        // with it. Subscribed here, before anything serves, so a core that dies in the first second is covered too.
+        coreProcess.Exited += code => app.Services.GetRequiredService<TunnelState>().MarkCoreGone(code);
+
         // Status only. This route answers on the tunnel origin too, and a machine name, a schema version
         // and a tool count are free reconnaissance for anyone who finds the address.
         app.MapGet("/health", () => Results.Json(new { status = "ok" }));
