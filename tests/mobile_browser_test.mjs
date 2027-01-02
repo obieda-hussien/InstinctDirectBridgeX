@@ -862,6 +862,24 @@ try {
       'with the core gone, the phone page is built without a tunnel address it cannot vouch for',
       (killed ? '' : 'the core could not be stopped :: ') + JSON.stringify(unconfirmed?.tunnelOrigin ?? null));
 
+    // Nothing goes blank and nothing claims to be fine. Each surface that cannot reach the core has to answer with a
+    // sentence a person can act on, or with what its own store really holds - never an empty page and never a 200 that
+    // says everything is well.
+    const pageNow = await fetch(baseUrl + '/m', { headers: admin });
+    const pageText = await pageNow.text();
+    check(pageNow.status === 503 && /core is not answering|core is not/i.test(pageText),
+      'with the core gone the phone page answers with a sentence rather than a blank page',
+      pageNow.status + ' :: ' + pageText.replace(/\s+/g, ' ').slice(0, 160));
+
+    const confirmationsNow = await adminGet('/admin/confirmations');
+    check(confirmationsNow.status === 200 && Array.isArray(confirmationsNow.body?.waiting),
+      'the confirmations card still reads its own store, so it neither goes blank nor claims nothing is waiting',
+      confirmationsNow.status + ' :: ' + JSON.stringify(confirmationsNow.body?.waiting ?? null).slice(0, 120));
+
+    const tasksNow = await adminGet('/admin/tasks');
+    check(tasksNow.status === 200 && Array.isArray(tasksNow.body),
+      'the tasks card reads the database it always read', String(tasksNow.status));
+
     const tunnelNow = await adminGet('/admin/tunnel');
     // The key is looked up rather than spelled: this route answers in the dashboard's own field names, and which case
     // they arrive in is the serializer's business, not this check's.

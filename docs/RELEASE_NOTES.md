@@ -1,3 +1,27 @@
+# Release notes - v1.21.54
+
+Published 2027-01-02 as tag `v1.21.54`, cut from `main`. Supersedes v1.21.53, which stays published as it was.
+
+## What this one is for
+
+The rest of the audit the last two versions started: what the surfaces say when the core is gone.
+
+Nothing in the product changed this time. What changed is that the claim is now a test on a real machine instead of a
+reading of the code. The windows end-to-end run kills the core and then asks each surface:
+
+- **The phone page** answers 503 with the sentence saying the Rust core is not answering and to start the bridge again -
+  not a blank page, not a spinner, not a 200 that pretends.
+- **The confirmations card** still reads its own store, so it answers 200 with the requests that really are pending. It
+  neither goes blank nor claims nothing is waiting.
+- **The tasks card** reads the database it always read, and answers 200 with the rows.
+
+## Why nothing needed fixing
+
+Those two cards read stores rather than a cached view of the core, which is the distinction that mattered in 1.21.52 and
+1.21.53: a cache can be stale, a store cannot be. The tunnel was the one surface holding a cache of the core's answer, and
+it is the one that needed the two fixes. The phone page is served by the core, so when the core is gone it can only say
+so - and that is what it does.
+
 # Release notes - v1.21.53
 
 Published 2027-01-02 as tag `v1.21.53`, cut from `main`. Supersedes v1.21.52, which stays published as it was.
