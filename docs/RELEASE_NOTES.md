@@ -1,3 +1,35 @@
+# Release notes - v1.21.50
+
+Published 2027-01-02 as tag `v1.21.50`, cut from `main`. Supersedes v1.21.49, which stays published as it was.
+
+## What this one is for
+
+The socket under the transport. The earlier passes drove the rules inside the session - the frame cap, the sequence, the
+AEAD open - as functions. This one puts a real loopback connection under `SecureSession::receive` and drives what a peer
+can actually send down it.
+
+- **300 random byte strings**, each on its own connection: every one refused, no panic.
+- **A length that lies** - 4 GiB, one byte over the cap, zero - refused before anything is allocated for it; and the
+  smallest length the rule allows (the sequence header alone, no ciphertext) ends in an authentication error rather than
+  a wait.
+- **A frame at the wrong position** - 0, 2 and `u64::MAX` where 1 was expected - is a replay, and the counter does not
+  advance for a frame that was refused.
+- **A frame with the right shape and the wrong tag** is refused as authentication, not as a decode failure.
+- **The same frame cut at every offset** a peer could hang up at - a length with no body, a sequence with no ciphertext,
+  half a tag - ends in an error rather than a wait or a panic.
+- **And a correctly sealed frame opens and decodes.** Without that control, every refusal above would pass just as
+  happily against a session that refused everything.
+
+## What it found
+
+Nothing. Every hostile case ended in the error it should have, and the control frame opened.
+
+## What this does not cover yet
+
+A peer that sends a partial frame and then neither continues nor hangs up is ended by the socket's read timeout, which is
+the handshake's; the post-handshake session sets none, because the multiplexer's heartbeat is what notices a dead link.
+That path is covered by the end-to-end harness rather than by this file.
+
 # Release notes - v1.21.49
 
 Published 2027-01-02 as tag `v1.21.49`, cut from `main`. Supersedes v1.21.48, which stays published as it was.

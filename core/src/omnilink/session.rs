@@ -351,3 +351,189 @@ impl SessionReader {
         Ok(message)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The encrypted session over a real socket, driven with bytes a peer chooses.
+    //!
+    //! The rules inside `receive` are fuzzed as functions elsewhere; this is the socket underneath them - truncated
+    //! frames, a length that lies, a frame at the wrong position, a tag that is not the tag. The invariant is that
+    //! `receive` returns an error rather than panicking, and that a frame which fails does not advance the counter.
+    //!
+    //! A positive control is here too, on purpose: a session that refused every frame would pass every hostile case in
+    //! this file, so one test proves a correctly sealed frame opens and is decoded.
+
+    use super::*;
+    use crate::omnilink::trust::{PeerTrustRecord, TransportTrustLevel};
+    use crate::omnilink::{TransportMessage, TransportMessageType};
+    use std::io::Write;
+    use std::net::{Shutdown, TcpListener, TcpStream};
+
+    const MAX_FRAME: usize = 4 * 1024 * 1024;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn byte(&mut self) -> u8 {
+            (self.next() >> 24) as u8
+        }
+
+        fn below(&mut self, limit: usize) -> usize {
+            if limit == 0 {
+                0
+            } else {
+                (self.next() % limit as u64) as usize
+            }
+        }
+    }
+
+    fn trust() -> PeerTrustRecord {
+        PeerTrustRecord {
+            peer_id: "fuzz-peer".to_string(),
+            public_key_sha256: "00".repeat(32),
+            trust_level: TransportTrustLevel::Core,
+            inbound_capabilities: vec!["*".to_string()],
+            outbound_capabilities: vec!["*".to_string()],
+            expected_platform_signer_sha256: vec![],
+            expires_at_epoch_ms: None,
+            notes: None,
+        }
+    }
+
+    fn keys() -> SessionKeys {
+        SessionKeys {
+            session_id: "fuzz-session".to_string(),
+            tx_key: [1u8; 32],
+            rx_key: [2u8; 32],
+            tx_nonce_prefix: [3u8; 4],
+            rx_nonce_prefix: [4u8; 4],
+            max_encrypted_frame_bytes: MAX_FRAME,
+        }
+    }
+
+    /// A session on one end of a loopback connection, and the peer's end of it.
+    fn pair() -> (SecureSession, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let address = listener.local_addr().expect("its address");
+        let client = TcpStream::connect(address).expect("a loopback connection");
+        let (server, _) = listener.accept().expect("the accepted end");
+        // A read timeout so a case that would otherwise wait forever ends in an error instead of a hung test.
+        server.set_read_timeout(Some(std::time::Duration::from_millis(2_000))).ok();
+        let session = SecureSession::new(server, "fuzz-peer".to_string(), PeerRole::Android, trust(), keys());
+        (session, client)
+    }
+
+    /// The peer writes these bytes, hangs up, and the session has to come back with an error.
+    fn refused(bytes: Vec<u8>, what: &str) -> TransportError {
+        let (mut session, mut client) = pair();
+        let _ = client.write_all(&bytes);
+        let _ = client.flush();
+        let _ = client.shutdown(Shutdown::Write);
+        match session.receive() {
+            Ok(message) => panic!("{what}: a hostile frame was accepted as {}", message.capability),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn a_correctly_sealed_frame_opens_and_decodes() {
+        // The control: without this, every refusal below could be a session that refuses everything.
+        let (mut session, mut client) = pair();
+        let message = TransportMessage {
+            msg_type: TransportMessageType::Request,
+            capability: "desktop.status".to_string(),
+            correlation_id: Some("fuzz-1".to_string()),
+            metadata: vec![],
+            payload: b"hello".to_vec(),
+        };
+        let plaintext = codec::encode(&message).expect("a message encodes");
+        let aad = crypto::frame_aad("fuzz-session", "client-to-server", 1);
+        let ciphertext = crypto::encrypt(&[2u8; 32], &[4u8; 4], 1, &aad, &plaintext).expect("it seals");
+        let mut frame = ((SEQUENCE_BYTES + ciphertext.len()) as u32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&1u64.to_be_bytes());
+        frame.extend_from_slice(&ciphertext);
+        client.write_all(&frame).expect("the frame goes out");
+        client.flush().ok();
+
+        let received = session.receive().expect("a correctly sealed frame opens");
+        assert_eq!(received.capability, "desktop.status");
+        assert_eq!(received.payload, b"hello");
+        assert_eq!(session.frames_received(), 1);
+    }
+
+    #[test]
+    fn random_bytes_on_the_wire_never_panic_the_session() {
+        let mut rng = Rng(0x5EED_1234_ABCD_000E);
+        for case in 0..300 {
+            let bytes: Vec<u8> = (0..rng.below(600)).map(|_| rng.byte()).collect();
+            refused(bytes, &format!("random bytes, case {case}"));
+        }
+    }
+
+    #[test]
+    fn a_length_that_lies_is_refused_before_anything_is_allocated() {
+        // 4 GiB, one byte over the cap, and a length that is only the sequence header with no ciphertext behind it.
+        let error = refused(u32::MAX.to_be_bytes().to_vec(), "a 4 GiB frame");
+        assert!(matches!(error, TransportError::FrameTooLarge(_)), "{error:?}");
+        let over = ((MAX_FRAME + 1) as u32).to_be_bytes().to_vec();
+        let error = refused(over, "a frame one byte over the cap");
+        assert!(matches!(error, TransportError::FrameTooLarge(_)), "{error:?}");
+        let zero = 0u32.to_be_bytes().to_vec();
+        let error = refused(zero, "a zero-length frame");
+        assert!(matches!(error, TransportError::FrameTooLarge(_)), "{error:?}");
+        // The header alone is the smallest length the rule allows, and it still has no ciphertext to open.
+        let mut header_only = (SEQUENCE_BYTES as u32).to_be_bytes().to_vec();
+        header_only.extend_from_slice(&1u64.to_be_bytes());
+        let error = refused(header_only, "a header with no ciphertext");
+        assert!(matches!(error, TransportError::Authentication(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_frame_at_the_wrong_position_is_a_replay_and_does_not_advance_the_counter() {
+        for sequence in [0u64, 2, u64::MAX] {
+            let mut frame = (32u32).to_be_bytes().to_vec();
+            frame.extend_from_slice(&sequence.to_be_bytes());
+            let (mut session, mut client) = pair();
+            client.write_all(&frame).expect("the frame goes out");
+            client.flush().ok();
+            let error = session.receive().expect_err("a frame out of order is refused");
+            assert!(matches!(error, TransportError::Replay(_)), "{error:?}");
+            assert_eq!(session.frames_received(), 0, "a refused frame counted as received");
+        }
+    }
+
+    #[test]
+    fn a_frame_with_the_right_shape_and_the_wrong_tag_is_refused() {
+        // The length and the position are right; the ciphertext is not what the key seals.
+        let mut frame = (32u32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&1u64.to_be_bytes());
+        frame.extend_from_slice(&[0u8; 24]);
+        let error = refused(frame, "a frame with a wrong tag");
+        assert!(matches!(error, TransportError::Authentication(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_frame_cut_short_ends_in_an_error_at_every_offset() {
+        // The same frame truncated at every point a peer could hang up: a length with no body, a sequence with no
+        // ciphertext, half a tag. Each has to end in an error rather than a wait or a panic.
+        let mut whole = (32u32).to_be_bytes().to_vec();
+        whole.extend_from_slice(&1u64.to_be_bytes());
+        whole.extend_from_slice(&[7u8; 24]);
+        for cut in 0..whole.len() {
+            let (mut session, mut client) = pair();
+            client.write_all(&whole[..cut]).ok();
+            client.flush().ok();
+            client.shutdown(Shutdown::Write).ok();
+            assert!(session.receive().is_err(), "a frame cut at {cut} bytes was accepted");
+        }
+    }
+}
