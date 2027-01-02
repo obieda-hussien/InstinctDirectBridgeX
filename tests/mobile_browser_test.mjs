@@ -863,9 +863,13 @@ try {
       (killed ? '' : 'the core could not be stopped :: ') + JSON.stringify(unconfirmed?.tunnelOrigin ?? null));
 
     const tunnelNow = await adminGet('/admin/tunnel');
-    check(/core|not answering|state/i.test(String(tunnelNow.body?.CoreStateError ?? '')),
+    // The key is looked up rather than spelled: this route answers in the dashboard's own field names, and which case
+    // they arrive in is the serializer's business, not this check's.
+    const errorKey = Object.keys(tunnelNow.body || {}).find((name) => name.toLowerCase() === 'corestateerror');
+    const coreStateError = errorKey ? tunnelNow.body[errorKey] : null;
+    check(typeof coreStateError === 'string' && /core|not answering|state/i.test(coreStateError),
       'the dashboard says the tunnel state can no longer be vouched for, instead of claiming it is down',
-      JSON.stringify(tunnelNow.body?.CoreStateError ?? null));
+      JSON.stringify(coreStateError ?? null));
   }
 
 } finally {
