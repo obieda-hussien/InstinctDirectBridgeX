@@ -718,7 +718,7 @@ public static class MobilePage
                 by,
                 DateTimeOffset.UtcNow,
                 Bridge.Core.Security.MobileCommandStore.Pending);
-            return (command, parsed["waiting"]?.GetValue<int>() ?? 0);
+            return (command, parsed["waiting"]?.GetValue<int>() ?? 0, null);
         }
 
         app.MapPost(Path + "/command", async (HttpContext context) =>
