@@ -4,30 +4,14 @@ A Windows bridge that lets an Instinct drive the machine over MCP: shell, filesy
 desktop, installed applications, the network, and durable multi-step tasks. Loopback only, HTTPS,
 OAuth 2.1 with PKCE, per-tool permissions, and an audit journal for everything.
 
-**Status: 1.1.0 published; 1.2.0 in progress on the branch.** Everything below has been run, not just compiled, with the gaps
-named at the end.
+There are four pieces, and knowing which is which saves time: a **.NET host** that serves the MCP surface and the admin
+API, a **Rust core** that owns the stores and the OmniLink transport, a **WPF dashboard** that is the window you look at,
+and an optional **phone link** (OmniLink) that is off by default. The installer puts all of them on one machine and
+starts nothing until you open the dashboard.
 
-- The shipping host and the dashboard have run on a Windows machine, in CI, on every push. 42 of the
-  70 tools were called against the real host there; the evidence is committed in
-  `tests/windows-verified.json` and `docs/evidence/dashboard/`.
-- The installer has been run on Windows: silent install, files, shortcuts, registry, start, uninstall,
-  reinstall, and an upgrade over the previous version.
-- The three elevated tools (`shell.run_elevated`, `process.start_elevated`, `system.env_set_machine`)
-  have **never** been through a UAC consent dialog, because a CI runner cannot click one.
-  `docs/UAC-TEST-PROCEDURE.md` is the manual procedure that closes that gap.
-- It has run on the user's own laptop, three builds in a row, and he captured what he saw:
-
-  | Build | What happened on his machine |
-  | --- | --- |
-  | v0.2.0-pre | Dashboard rendered and the host ran, but every admin call returned 401: the window sat at BRIDGE OFFLINE with empty lists. He captured the host console showing the 401s. |
-  | v0.2.2-pre | Dashboard came up BRIDGE ONLINE and read live data off his machine - endpoint, HTTPS, OAuth 2.1 PKCE, Standard profile, 70 tools, device and user identity - and the Permissions tab listed all 70 tools. Pairing still returned 401 and the network panel was empty. He captured both. |
-  | v0.2.3-pre | Not installed by him. It is the build that fixes the pairing 401 and fills the network panel. |
-  | v0.2.4-pre | Installed and running for hours: 70 tools, schema 5, elevated, paired clients working, the tunnel up. |
-  | v0.7.0-pre | Upgraded in place over 0.2.4 with the data directory and the paired client preserved, the tunnel reconnected by itself on first start, `bridge.status` reporting 0.7.0 with 71 tools, and `/install.md` served on the public origin. A remote client then refreshed its own token from the internet and kept working. |
-
-  That is a real test log from the machine that matters, and it found two defects CI had missed.
-
-`docs/TOOL_MATRIX.md` says, per tool, which of those is true.
+If you are here to install it, start at [Installing and upgrading](#installing-and-upgrading). If you are here to build
+it, start at [Build and run](#build-and-run). If you are here to know how much of it is proven, that is
+[What has been proven](#what-has-been-proven-and-what-has-not).
 
 ## What it is made of
 
@@ -41,6 +25,111 @@ named at the end.
 | `Bridge.TestHost` | net10.0 | The same host without Windows engines, so the MCP surface can be tested on Linux |
 | `Bridge.Dashboard` | WPF, net10.0-windows | Status, device, connections, permissions, tasks, execution log, pairing and profile switching |
 | `Bridge.Elevated` | net10.0-windows | The UAC helper: ACL-restricted named pipe, HMAC handshake, fixed operation set |
+
+Two more components are not .NET and do not appear in the solution:
+
+| Component | Language | Role |
+| --- | --- | --- |
+| `core/` | Rust | The core the host starts: config, SQLite stores, the audit journal, tasks, the tunnel client, and the OmniLink transport (handshake, multiplexing, reliability, file transfer) |
+| `ui/` | Rust + Slint | Phase 2 of the move to Rust: the native window, no WebView |
+| `omni-sidecar/` | Kotlin | The OmniLink sidecar the host launches when a phone link is asked for; it owns the transport and the pairing store |
+| `browser-extension/` | JavaScript | The unpacked Chrome/Edge extension the dashboard loads once |
+## What lives where
+
+| Path | What it is | Built by |
+| --- | --- | --- |
+| `src/` | The .NET solution: `Bridge.Core`, `Bridge.Engines`, `Bridge.Mcp`, `Bridge.Server`, `Bridge.Desktop`, `Bridge.Dashboard`, `Bridge.Elevated`, `Bridge.TestHost` | `dotnet build InstinctDirectBridgeX.slnx` |
+| `core/` | The Rust core, and the `bridge-core` binary the host starts | `cargo build --release --manifest-path core/Cargo.toml` |
+| `ui/` | The native Rust/Slint window | `cargo build --release --manifest-path ui/Cargo.toml --locked` |
+| `omni-sidecar/` | The Kotlin sidecar for the phone link | Gradle, or the prebuilt runtime the installer ships |
+| `browser-extension/` | The unpacked extension | nothing; it is loaded as source |
+| `installer/` | The NSIS script and the checksum updater | `makensis installer/InstinctDirectBridgeX.nsi` |
+| `tests/` | The C# test project, the Python probes, the PowerShell probes, the JSON evidence, and the Kotlin OmniLink harnesses under `tests/omnilink-harness/` | `dotnet test`, `python3`, `pwsh` |
+| `docs/` | Everything written down: reference, decisions, operations, the release notes, and the dashboard pictures under `docs/dashboard/` | CI for the pictures, by hand for the rest |
+| `scripts/` | The CI helpers: the version gate, the secrets sweep, the SBOM, the evidence collection, the performance measurement | CI |
+| `.github/workflows/` | `ci.yml` (Linux and Windows build, unit tests, the probes), `windows-e2e.yml` (the installer: silent install, upgrade, uninstall, and the dashboard pictures), `omnilink-e2e.yml` (the SDK's own client against the core's listener), `omni-transfer-e2e.yml`, `omni-sidecar.yml` | GitHub Actions |
+
+
+## Build and run
+
+Three toolchains, one command each. Nothing needs Windows except the WPF dashboard, the Windows engines, and the
+installer.
+
+```bash
+# .NET 10 (dotnet-install.sh --channel LTS)
+dotnet build InstinctDirectBridgeX.slnx
+dotnet test tests/Bridge.Tests/Bridge.Tests.csproj
+
+# the Rust core and the native window
+cargo build --release --manifest-path core/Cargo.toml
+cargo build --release --manifest-path ui/Cargo.toml --locked
+
+# the phone link's sidecar
+cd omni-sidecar && ./gradlew build
+```
+
+Run it: `src/Bridge.Server` is the shipping host and `src/Bridge.Dashboard` is the window; the dashboard starts the host
+if it is not already running, so opening the dashboard is enough. `src/Bridge.TestHost` is the same host without the
+Windows engines, which is how the MCP surface is tested on Linux.
+
+Live checks against a running host:
+
+```bash
+bash scripts/collect-evidence.sh          # regenerates docs/TOOL_MATRIX.md from real results
+bash tests/reliability.sh                 # concurrency, batch, hard-kill recovery
+bash scripts/measure-performance.sh       # memory and CPU numbers
+```
+
+Cross-compile and package:
+
+```bash
+dotnet publish src/Bridge.Server/Bridge.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/server
+dotnet publish src/Bridge.Dashboard/Bridge.Dashboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/dashboard
+dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/elevated
+makensis installer/InstinctDirectBridgeX.nsi
+```
+
+WPF needs `EnableWindowsTargeting` on a non-Windows build box; it is already set in the project files so
+nobody has to remember the flag.
+
+The version lives in two places in `Directory.Build.props` - `Version` for the assemblies and `BridgeInstallerVersion`
+for the installer's name and its Apps and Features entry - and `scripts/check_version.py` fails the build when they
+disagree. `cargo build --manifest-path core/Cargo.toml` produces the core beside the host, and the installer copies it
+there.
+
+
+## What has been proven, and what has not
+
+**Status: 1.21.43 published.** Everything below has been run, not just compiled, with the gaps named at the end.
+
+- The shipping host and the dashboard have run on a Windows machine, in CI, on every push. 42 of the
+  70 tools were called against the real host there; the evidence is committed in
+  `tests/windows-verified.json` and `docs/evidence/dashboard/`.
+- The installer has been run on Windows: silent install, files, shortcuts, registry, start, uninstall,
+  reinstall, and an upgrade over the previous version.
+- The three elevated tools (`shell.run_elevated`, `process.start_elevated`, `system.env_set_machine`)
+  have **never** been through a UAC consent dialog, because a CI runner cannot click one.
+  `docs/UAC-TEST-PROCEDURE.md` is the manual procedure that closes that gap.
+- The OmniLink transport is proven against the SDK's own client on a Windows runner, in
+  `.github/workflows/omnilink-e2e.yml`: the handshake, several requests on one session, a reconnect after a
+  dropped session, a file transfer that arrives and is held until this machine confirms it, and a peer that
+  asks to be forgotten.
+- It has run on the user's own laptop, three builds in a row, and he captured what he saw:
+
+
+  | Build | What happened on his machine |
+  | --- | --- |
+  | v0.2.0-pre | Dashboard rendered and the host ran, but every admin call returned 401: the window sat at BRIDGE OFFLINE with empty lists. He captured the host console showing the 401s. |
+  | v0.2.2-pre | Dashboard came up BRIDGE ONLINE and read live data off his machine - endpoint, HTTPS, OAuth 2.1 PKCE, Standard profile, 70 tools, device and user identity - and the Permissions tab listed all 70 tools. Pairing still returned 401 and the network panel was empty. He captured both. |
+  | v0.2.3-pre | Not installed by him. It is the build that fixes the pairing 401 and fills the network panel. |
+  | v0.2.4-pre | Installed and running for hours: 70 tools, schema 5, elevated, paired clients working, the tunnel up. |
+  | v0.7.0-pre | Upgraded in place over 0.2.4 with the data directory and the paired client preserved, the tunnel reconnected by itself on first start, `bridge.status` reporting 0.7.0 with 71 tools, and `/install.md` served on the public origin. A remote client then refreshed its own token from the internet and kept working. |
+
+  That is a real test log from the machine that matters, and it found two defects CI had missed.
+
+`docs/TOOL_MATRIX.md` says, per tool, which of those is true.
+
+`docs/TOOL_MATRIX.md` says, per tool, which of those is true.
 
 ## Installing and upgrading
 
@@ -182,7 +271,6 @@ The data directory, `%LOCALAPPDATA%\InstinctBridgeX`, is **never touched** by in
 uninstall. That is where the config, the admin token, the pairing and OAuth state, the task history,
 the audit journal and the certificate live. Uninstalling leaves it behind on purpose, and the
 uninstaller tells you so; deleting it is a manual step.
-
 ## Startup order
 
 The dashboard does not assume the bridge is up.
@@ -196,13 +284,11 @@ If the host still has not answered, the window says which of the two things happ
 answering, or not found next to the dashboard - instead of showing an empty dashboard that looks
 broken. You can open the dashboard first, start the host later, and it recovers on its own without a
 restart.
-
 ## Pairing a client
 
 Pairing issues a bearer token without a browser flow. The dashboard's **Pairing & Access** tab calls
 `POST /admin/pairing` and shows a one-time code with its expiry. Paste that code into the client once;
 it is single use and short-lived, and it issues the same bearer token the OAuth browser flow would.
-
 ## Asking before a change, and the administrator switch
 
 Both live on the dashboard's **Permissions** tab, and both are stored settings, so a restart does not
@@ -228,13 +314,11 @@ Every admin call - GET and POST alike - authenticates with the `X-Bridge-Admin-T
 `dashboard.token` at the moment of the request rather than once at startup. That matters for the order
 above: a dashboard opened before the host has ever run finds the token on its next poll instead of
 being stuck unauthorized. A 401 triggers one retry with a freshly read token.
-
 ## Network panel
 
 The host runs one network diagnosis about two seconds after it starts and stores the result, so the
 dashboard's network section has the NAT classification, public address and gateway the first time you
 open it. `network.diagnose` runs the same check on demand and returns the full report.
-
 ## Internet access (optional)
 
 Off by default. The `Internet Access` tab in the dashboard switches an outbound tunnel on and off; the
@@ -281,8 +365,7 @@ which already asserts the 404 side of this for the admin and OAuth surfaces.
 The provider is one interface (`ITunnelProvider`) with ngrok as the default and Tailscale Funnel behind
 the same interface, selected by `Tunnel:Provider` in `bridge.config.json`. Nothing else in the product
 knows which client is running.
-
-## Requirements and tests
+## Tests, and what they prove
 
 - .NET 10 SDK to build; Windows 11 x64 to run. Nothing else.
 - `dotnet test tests/Bridge.Tests/Bridge.Tests.csproj` - 123 unit tests.
@@ -317,7 +400,6 @@ address needs an `NGROK_AUTHTOKEN` secret, and without one the job skips. Its na
 never read as coverage. The evidence that replaces it is the first real Connect: the dashboard's
 Internet Access tab before and after, and the public address answering `/health` while `/admin/status`
 answers 404 through it.
-
 ## Security model in one paragraph
 
 The bridge binds `127.0.0.1` only, generates its own loopback certificate, and stores its private key
@@ -335,32 +417,6 @@ makes an outbound connection, the tunnel origin is a separate loopback port that
 surface only (the admin API answers 404 there), every public endpoint is rate limited per source, and
 the client is killed when the host exits, crashes or is uninstalled. `docs/SECURITY-ENDPOINTS.md` has
 the per-endpoint table.
-
-## Build and test
-
-```bash
-# SDK: .NET 10 (dotnet-install.sh --channel LTS)
-dotnet build InstinctDirectBridgeX.slnx
-dotnet test tests/Bridge.Tests/Bridge.Tests.csproj
-
-# live MCP checks against a running host
-bash scripts/collect-evidence.sh          # regenerates docs/TOOL_MATRIX.md from real results
-bash tests/reliability.sh                 # concurrency, batch, hard-kill recovery
-bash scripts/measure-performance.sh       # memory and CPU numbers
-```
-
-Cross-compile and package:
-
-```bash
-dotnet publish src/Bridge.Server/Bridge.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/server
-dotnet publish src/Bridge.Dashboard/Bridge.Dashboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/dashboard
-dotnet publish src/Bridge.Elevated/Bridge.Elevated.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o /tmp/pub/elevated
-makensis installer/InstinctDirectBridgeX.nsi
-```
-
-WPF needs `EnableWindowsTargeting` on a non-Windows build box; it is already set in the project files so
-nobody has to remember the flag.
-
 ## Documents
 
 - `docs/INSTALL.md` - install and first run for a non-developer Windows 11 user
