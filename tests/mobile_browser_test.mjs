@@ -794,17 +794,32 @@ try {
     check((atCap.body?.commandsWaiting ?? 0) === 25,
       'the queue filled to exactly its cap of 25', JSON.stringify(atCap.body?.commandsWaiting));
 
-    // One more than the queue takes.
-    await composer.fill('the one that does not fit');
+    // One more than the queue takes. The refusal has to arrive beside the box, not instead of the page: what he typed
+    // has to survive it, or a full queue costs him the sentence he was in the middle of writing.
+    const refusedDraft = 'the one that does not fit';
+    await composer.fill(refusedDraft);
     const [answered] = await Promise.all([
       page.waitForResponse((response) => response.url().includes('/m/command'), { timeout: 15000 }).catch(() => null),
       page.locator('form[action="/m/command"] button[type="submit"]').click()
     ]);
+    await page.waitForFunction(() => {
+      const note = document.getElementById('command-refusal');
+      return !!note && note.hidden === false && note.textContent.trim().length > 0;
+    }, { timeout: 15000 }).catch(() => {});
     const refusalPage = (await page.textContent('body')) || '';
     check(answered?.status() === 429
       && /25 are already waiting for the agent; answer one and this box will take another\./.test(refusalPage),
       'the twenty-sixth instruction is refused with the sentence, not dropped and not a 500',
       (answered?.status() ?? 'no response') + ' :: ' + refusalPage.replace(/\s+/g, ' ').slice(0, 200));
+
+    const kept = await page.evaluate(() => ({
+      url: location.pathname,
+      note: (document.getElementById('command-refusal')?.textContent || '').trim(),
+      draft: document.querySelector('#commands textarea[name="text"]')?.value ?? null
+    }));
+    check(kept.url === '/m' && kept.draft === refusedDraft && kept.note.length > 0,
+      'a refused instruction keeps what he typed, in the box, with the sentence beside it',
+      JSON.stringify(kept).slice(0, 240));
 
     const after = await adminGet('/admin/mobile');
     check((after.body?.commandsWaiting ?? 0) === 25,

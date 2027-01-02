@@ -1,3 +1,30 @@
+# Release notes - v1.21.49
+
+Published 2027-01-02 as tag `v1.21.49`, cut from `main`. Supersedes v1.21.48, which stays published as it was.
+
+## What this one is for
+
+A refused instruction must not cost the owner what he typed.
+
+1.21.48 gave the queue a cap of 25, and the refusal was correct but clumsy: the form posted, the server answered 429 with
+the sentence, and the browser replaced the page with it. Going back to the composer lost the draft - so reaching the cap
+cost him the paragraph he was writing, which is a worse outcome than the cap was protecting against.
+
+The composer now posts itself, in the page's own script:
+
+- **A taken instruction** behaves as before: the answer is a redirect to `/m` and the page follows it, so the instruction
+  appears in the list it is now waiting in.
+- **A refused one** leaves the page where it is, keeps the text in the box, and shows the sentence beside it in
+  `#command-refusal`. The Telegram link is rebuilt from the restored text, so the second way out still works with the
+  same words.
+- **A bridge that does not answer** keeps the draft too, with a sentence saying the instruction was not sent.
+
+## Proven
+
+The windows end-to-end run fills the queue to 25, sends the 26th, and then reads the page back: still `/m`, the textarea
+still holding the refused text, and the sentence visible beside it. The 429 and the sentence are asserted as before; what
+is new is that the draft is checked after the refusal rather than assumed.
+
 # Release notes - v1.21.48
 
 Published 2027-01-02 as tag `v1.21.48`, cut from `main`. Supersedes v1.21.47, which stays published as it was.

@@ -1795,6 +1795,9 @@ public static class MobilePage
         html.Append("<p class=\"sendline\"><a id=\"send-telegram\" class=\"ghost\" href=\"#\" hidden "
             + "rel=\"noopener\" target=\"_blank\">Send it on Telegram</a>"
             + "<span class=\"meta\" id=\"send-telegram-note\"></span></p>");
+        // Where a refusal is shown. It sits beside the box rather than replacing the page, because the text the owner
+        // typed has to survive a refusal: a queue that is full is not a reason to lose what he wrote.
+        html.Append("<p class=\"hint\" id=\"command-refusal\" hidden></p>");
         html.Append("<p class=\"hint\">It waits for the agent on the machine to pick it up. Anything that writes, "
             + "deletes or changes a setting still waits for your approval here.</p>");
         // A queue file that could not be read is said out loud, on the card the owner is already reading. The

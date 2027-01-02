@@ -416,6 +416,41 @@
     if (event.target && event.target.name === 'text') { updateTelegramLink(); }
   });
 
+  // The composer posts here rather than letting the browser navigate, for one reason: a refused instruction must not
+  // cost the owner what he typed. The queue has a cap, and when it is reached the old behaviour replaced the page with
+  // the refusal, so going back to the composer lost the text. Now the refusal is shown beside the box, the text stays in
+  // it, and after one waiting instruction is answered the same text can be sent as it is.
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || form.getAttribute('action') !== '/m/command') { return; }
+    event.preventDefault();
+    var box = form.querySelector('textarea[name="text"]');
+    var note = document.getElementById('command-refusal');
+    var typed = box ? box.value : '';
+    var keep = function (sentence) {
+      if (box) { box.value = typed; }
+      if (note) { note.textContent = sentence; note.hidden = false; }
+      updateTelegramLink();
+    };
+    fetch(form.getAttribute('action'), {
+      method: 'POST',
+      body: new FormData(form),
+      credentials: 'same-origin'
+    }).then(function (response) {
+      // A taken instruction is a redirect back to the page, which is the list it now appears in.
+      if (response.redirected || response.ok) {
+        window.location.assign(response.url || '/m');
+        return null;
+      }
+      return response.text().then(function (body) { return { body: body }; });
+    }).then(function (refused) {
+      if (!refused) { return; }
+      keep((refused.body || '').trim() || 'The bridge did not take that instruction.');
+    }).catch(function () {
+      keep('The bridge did not answer, so the instruction was not sent. The text is still in the box.');
+    });
+  });
+
   window.bridgeAfterDraw = function () {
     labelHandoff();
     updateTelegramLink();
