@@ -52,6 +52,14 @@ jobs:
           Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.11.0/kotlinx-serialization-core-jvm-1.11.0.jar" -OutFile $jars[1]
           Invoke-WebRequest -UseBasicParsing -Uri "$maven/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar" -OutFile $jars[2]
           $classpath = ($jars -join ';')
+          # The jars are checked before they are used: a download that wrote an error page instead of a jar looks
+          # exactly like a classpath that was not passed, and telling those two apart cost a run.
+          foreach ($jar in $jars) {
+            $item = Get-Item $jar
+            Write-Host ("jar {0} {1} bytes" -f $item.Name, $item.Length)
+            if ($item.Length -lt 20000) { throw "$jar is $($item.Length) bytes, which is not a jar" }
+          }
+          Write-Host "classpath: $classpath"
 
           # The SDK itself, at the commit the proof used. Its transport module is a JVM module, so no Android SDK is
           # needed to build the client half.
@@ -69,7 +77,7 @@ jobs:
           # PowerShell hands `-flag=$value` to a native command literally, without expanding the variable, so the flag is
           # built as a string first. That cost one run.
           $pluginArg = "-Xplugin=$serializationPlugin"
-          & $kotlinc -jvm-target 17 $pluginArg -cp $classpath -d "$work\sdk-classes" $sources
+          & $kotlinc -jvm-target 17 $pluginArg -cp "$classpath" -d "$work\sdk-classes" $sources
           if ($LASTEXITCODE -ne 0) { throw "compiling the SDK's transport failed" }
           & jar cf "$work\omni-link-transport-3.0.0.jar" -C "$work\sdk-classes" .
           if ($LASTEXITCODE -ne 0) { throw "jarring the SDK's transport failed" }

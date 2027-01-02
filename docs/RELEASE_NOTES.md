@@ -1,14 +1,12 @@
-# Release notes - v1.21.34
+# Release notes - v1.21.35
 
-Published 2027-01-02 as tag `v1.21.34`, cut from `main`. Supersedes v1.21.33, which stays published as it was.
+Published 2027-01-02 as tag `v1.21.35`, cut from `main`. Supersedes v1.21.34, which stays published as it was.
 
 ## What this one is for
 
-The first run of the end-to-end job failed before it reached the conversation, and this fixes the cause.
+The second run of the end-to-end job got past the compiler flags and failed on the SDK's own sources, every kotlinx
+import unresolved. A classpath that was not passed and a jar that is really an error page look identical from that
+error, so this version checks the jars before it uses them: each one is printed with its size, and anything under 20 KB
+stops the job with the file named. The classpath is printed too, and quoted where it is passed.
 
-- **PowerShell does not expand `-flag=$variable` for a native command.** It hands the string through literally, so the
-  Kotlin compiler was told its serialization plugin lived at a path spelled `$serializationPlugin` and refused it. The
-  flags are now built as strings first, and the file list is passed as an array rather than splatted.
-
-Nothing else changed: the same job, the same pinned SDK commit, the same harness. The run that proves it is named in
-the report that carries this version.
+The conversation itself is unchanged. The run that proves it is named in the report that carries this version.
