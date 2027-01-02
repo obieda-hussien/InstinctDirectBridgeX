@@ -114,3 +114,10 @@ jobs:
           & java -cp $run OmniLinkHarnessKt e2e "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
           if ($LASTEXITCODE -ne 0) { throw "the SDK's client could not complete a conversation with the core's listener" }
 
+          Write-Host "== more than one thing at a time over one session"
+          # Compiled into its own directory: it is a second program with its own main, not a second copy of the first.
+          & java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 $friendArg -cp $harnessCp -d "$work\mclasses" tests\omnilink-harness\MultiplexHarness.kt
+          if ($LASTEXITCODE -ne 0) { throw "compiling the multiplex harness failed" }
+          & java -cp "$work\mclasses;$run" MultiplexHarnessKt multiplex "$work\fixtures.json" "core\target\release\bridge-core.exe" $work
+          if ($LASTEXITCODE -ne 0) { throw "several requests over one session did not complete against the core's listener" }
+

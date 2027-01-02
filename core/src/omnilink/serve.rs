@@ -170,18 +170,20 @@ pub fn serve_config(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// One connection: the handshake, then the application exchange the proof established - answer a request, and ask one
-/// of our own. That is the whole layer above the session here, and it is deliberately the same shape as the proof so
-/// the harness's expectations are not being rewritten for the core.
+/// One connection: the handshake, then the multiplexed conversation.
+///
+/// The application exchange is the proof's shape - answer a request, ask one of our own - but it now runs through the
+/// multiplexer rather than a single-threaded loop, so a second request can arrive while the first is still being
+/// answered and a ping is answered by the transport rather than by this code.
 fn serve_one(
     stream: std::net::TcpStream,
     identity: &Identity,
     trust: &dyn PeerTrustStore,
     config: &crate::omnilink::TransportConfig,
 ) -> Result<(), crate::omnilink::TransportError> {
-    use crate::omnilink::{TransportMessage, TransportMessageType};
+    use crate::omnilink::multiplex::Multiplexed;
 
-    let (mut session, info) = accept_connection(stream, identity, trust, config)?;
+    let (session, info) = accept_connection(stream, identity, trust, config)?;
     println!(
         "HANDSHAKE ok peer={} role={:?} sessionId={} transcriptSha256={} pairingCode={}",
         info.client_peer_id, info.client_role, info.session_id, info.transcript_sha256, info.pairing_code
@@ -189,67 +191,73 @@ fn serve_one(
     println!("HELLO client={}", info.client_hello_json);
     println!("HELLO server={}", info.server_hello_json);
 
-    let mut asked_our_own = false;
-    loop {
-        let message = match session.receive() {
-            Ok(message) => message,
-            Err(error) => {
-                println!("SESSION_END {}", error);
-                break;
-            }
-        };
-        println!(
-            "RX type={:?} capability={} correlationId={} metadata={:?} payload={}",
-            message.msg_type,
-            message.capability,
-            message.correlation_id.clone().unwrap_or_default(),
-            message.metadata,
-            String::from_utf8_lossy(&message.payload)
-        );
-
-        match message.msg_type {
-            TransportMessageType::Request => {
+    let (link, incoming, _events) = Multiplexed::start(session, 64);
+    let responder = {
+        let link = std::sync::Arc::clone(&link);
+        std::thread::spawn(move || {
+            let mut asked_our_own = false;
+            while let Ok(request) = incoming.recv() {
+                println!(
+                    "RX type=Request capability={} correlationId={} metadata={:?} payload={}",
+                    request.capability,
+                    request.correlation_id.clone().unwrap_or_default(),
+                    request.metadata,
+                    String::from_utf8_lossy(&request.payload)
+                );
                 let reply = format!(
                     "{{\"server\":\"rust\",\"capability\":\"{}\",\"echo\":\"{}\"}}",
-                    message.capability,
-                    String::from_utf8_lossy(&message.payload).replace('"', "'")
+                    request.capability,
+                    String::from_utf8_lossy(&request.payload).replace('"', "'")
                 );
-                let response = TransportMessage::response(
-                    &message.capability,
-                    message.correlation_id.as_deref(),
-                    reply.into_bytes(),
-                );
-                session.send(&response)?;
-                println!(
-                    "TX type=RESPONSE capability={} correlationId={} payload={}",
-                    response.capability,
-                    response.correlation_id.clone().unwrap_or_default(),
-                    String::from_utf8_lossy(&response.payload)
-                );
+                match link.respond(&request, reply.clone().into_bytes(), Vec::new()) {
+                    Ok(()) => println!(
+                        "TX type=RESPONSE capability={} correlationId={} payload={}",
+                        request.capability,
+                        request.correlation_id.clone().unwrap_or_default(),
+                        reply
+                    ),
+                    Err(error) => {
+                        println!("CONNECTION_ERROR {}", error);
+                        return;
+                    }
+                }
 
                 if !asked_our_own {
                     asked_our_own = true;
-                    let mut request =
-                        TransportMessage::request("chat.echo", Some("srv-1"), b"ping from rust server".to_vec());
-                    request.metadata.push(("origin".into(), "rust".into()));
-                    session.send(&request)?;
+                    let mut metadata = Vec::new();
+                    metadata.push(("origin".to_string(), "rust".to_string()));
+                    match link.request(
+                        "chat.echo",
+                        "srv-1",
+                        b"ping from rust server".to_vec(),
+                        metadata,
+                        std::time::Duration::from_secs(10),
+                    ) {
+                        Ok(answer) => {
+                            println!(
+                                "RX type=Response capability={} correlationId={} payload={}",
+                                answer.capability,
+                                answer.correlation_id.clone().unwrap_or_default(),
+                                String::from_utf8_lossy(&answer.payload)
+                            );
+                            println!("SERVER_REQUEST_ANSWERED");
+                        }
+                        Err(error) => println!("CONNECTION_ERROR the peer did not answer our request: {}", error),
+                    }
                     println!("TX type=REQUEST capability=chat.echo correlationId=srv-1 payload=ping from rust server");
                 }
             }
-            TransportMessageType::Response => {
-                if message.correlation_id.as_deref() == Some("srv-1") {
-                    println!("SERVER_REQUEST_ANSWERED");
-                }
-            }
-            _ => {}
-        }
-    }
+            // The queue closes when the reader stops, which is when the peer closed the session or the link failed.
+            link.close();
+        })
+    };
+    let _ = responder.join();
 
     println!(
         "SUMMARY txFrames={} rxFrames={} sessionId={}",
-        session.frames_sent(),
-        session.frames_received(),
-        session.session_id
+        link.frames_sent(),
+        link.frames_received(),
+        link.session_id()
     );
     println!("SESSION_CLOSED");
     Ok(())
