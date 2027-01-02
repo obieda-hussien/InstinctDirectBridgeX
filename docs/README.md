@@ -14,7 +14,6 @@ them were reachable only by guessing a filename; this page is the way in.
 | [CLI.md](CLI.md) | The command-line door |
 | [CHAT.md](CHAT.md) | The conversation: storage, ordering, attachments |
 | [PHONE.md](PHONE.md) | The phone surface, and what it is for |
-| [SERVER-SURFACE.md](SERVER-SURFACE.md) | The route-by-route inventory of the server |
 | [MOBILE-SURFACE-REVIEW.md](MOBILE-SURFACE-REVIEW.md) | The phone surface reviewed route by route |
 | [MOBILE-NOTIFICATIONS.md](MOBILE-NOTIFICATIONS.md) | Waking the phone without a third party reading anything |
 | [MOBILE-MISSION-CONTROL.md](MOBILE-MISSION-CONTROL.md) | Mission control on a phone: the plan, and the one question that decides it |

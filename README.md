@@ -419,6 +419,8 @@ the client is killed when the host exits, crashes or is uninstalled. `docs/SECUR
 the per-endpoint table.
 ## Documents
 
+`docs/README.md` indexes all of them, grouped by what each one is for. The ones worth opening first:
+
 - `docs/INSTALL.md` - install and first run for a non-developer Windows 11 user
 - `docs/TOOL_MATRIX.md` - every tool and what has actually been proven about it
 - `docs/PERFORMANCE.md` - measured memory and CPU, and what is deliberately unmeasured
