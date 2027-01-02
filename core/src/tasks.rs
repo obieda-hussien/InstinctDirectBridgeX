@@ -360,10 +360,6 @@ fn identifier() -> String {
     format!("task-{}", crate::random::bytes(8).map(|bytes| bytes.iter().map(|byte| format!("{:02x}", byte)).collect::<String>()).unwrap_or_default())
 }
 
-/// The host's `TaskState` names, because the column is the host's and a state this store invented would read as a task
-/// nobody can place.
-const KNOWN_STATES: [&str; 8] = ["Pending", "Running", "Completed", "Failed", "Canceled", "Unknown", "RecoveryRequired", "AwaitingApproval"];
-
 fn known_state(state: &str) -> Result<String, String> {
     STATES
         .iter()
