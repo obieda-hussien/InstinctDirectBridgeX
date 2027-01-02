@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use crate::omnilink::session::{SecureSession, SessionReader, SessionWriter};
 use crate::omnilink::{
-    TransportError, TransportMessage, TransportMessageType, TRANSPORT_PING, TRANSPORT_PONG, TRANSPORT_REFUSED,
+    TransportError, TransportMessage, TransportMessageType, TRANSPORT_PING, TRANSPORT_PONG,
 };
 
 /// The half every caller shares: it writes, and it remembers what is waiting for an answer.
@@ -336,13 +336,17 @@ fn refuse(shared: &Arc<Shared>, request: &TransportMessage) {
 /// correlation id, the transport's own capability, and a payload a client can branch on.
 fn refusal_message(request: &TransportMessage) -> Option<TransportMessage> {
     let correlation_id = request.correlation_id.clone()?;
+    // The answer goes back on the capability that was asked, not on a new one. A new wire capability would have to be
+    // admitted by every client's ACL before it could be read, and a 3.1.0 client refuses a capability it does not know -
+    // so a refusal on a new name would break the session it was meant to save. A response on the request's own
+    // capability is authorized by the same rule that authorized the request.
     let payload = format!(
-        "{{\"code\":\"server_overloaded\",\"capability\":\"{}\",\"retryAfterMs\":250}}",
+        "{{\"accepted\":false,\"code\":\"server_overloaded\",\"capability\":\"{}\",\"retryAfterMs\":250}}",
         request.capability.replace('"', "'")
     );
     Some(TransportMessage {
         msg_type: TransportMessageType::Response,
-        capability: TRANSPORT_REFUSED.to_string(),
+        capability: request.capability.clone(),
         correlation_id: Some(correlation_id),
         metadata: Vec::new(),
         payload: payload.into_bytes(),
@@ -393,7 +397,7 @@ mod tests {
         };
         let refusal = refusal_message(&request).expect("a request with a correlation id can be refused");
         assert_eq!(refusal.msg_type, TransportMessageType::Response);
-        assert_eq!(refusal.capability, TRANSPORT_REFUSED);
+        assert_eq!(refusal.capability, "desktop.status", "the refusal answers on the capability that was asked");
         assert_eq!(refusal.correlation_id.as_deref(), Some("req-7"));
         let payload = String::from_utf8(refusal.payload).unwrap();
         assert!(payload.contains("\"code\":\"server_overloaded\""), "payload was {payload}");

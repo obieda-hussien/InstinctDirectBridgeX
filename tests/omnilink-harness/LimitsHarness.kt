@@ -158,8 +158,14 @@ fun main(rawArgs: Array<String>) {
             }
         }.awaitAll()
     }
-    val answered = burst.count { it.isSuccess && it.getOrNull()?.capability == "desktop.status" }
-    val refused = burst.count { it.isSuccess && it.getOrNull()?.capability == "_transport.refused" }
+    val answered = burst.withIndex().count { (index, outcome) ->
+        val message = outcome.getOrNull()
+        message != null && message.capability == "desktop.status" && String(message.payload).contains("burst-${index + 1}")
+    }
+    val refused = burst.count { outcome ->
+        val message = outcome.getOrNull()
+        message != null && String(message.payload).contains("server_overloaded")
+    }
     val broken = burst.count { it.isFailure }
     println("[kotlin] burst: answered=$answered refused=$refused failed=$broken")
     verify("a burst is either answered or refused, never silently dropped", broken == 0,

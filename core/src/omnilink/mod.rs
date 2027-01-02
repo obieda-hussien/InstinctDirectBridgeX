@@ -33,9 +33,6 @@ pub const TRANSPORT_PONG: &str = "_transport.pong";
 /// rather than by an application ACL, because "forget me" must not depend on the grants it is asking to drop.
 pub const TRANSPORT_UNPAIR: &str = "_transport.unpair";
 pub const TRANSPORT_UNPAIRED: &str = "_transport.unpaired";
-/// The answer to a request this bridge cannot take right now. Transport-level, so a client can tell "busy, retry" from
-/// "refused, do not", and so the session survives a burst instead of dying with it.
-pub const TRANSPORT_REFUSED: &str = "_transport.refused";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
